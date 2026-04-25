@@ -1,5 +1,5 @@
 """
-Follow Up Boss API Client
+Follow Up Boss API Client (project codename: Hephaestus)
 
 This module provides a comprehensive Python SDK for the Follow Up Boss API.
 """

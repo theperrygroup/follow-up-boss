@@ -1,5 +1,7 @@
 # The Perry Group Python Style Guide
 
+**Project codename:** Hephaestus (this repository)
+
 This document outlines the coding standards and practices for the Perry Group Django projects. Following these guidelines ensures consistent, maintainable, and high-quality code.
 
 ## General Principles

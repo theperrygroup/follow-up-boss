@@ -1,0 +1,81 @@
+# Project codename: Hephaestus
+
+Use **Hephaestus** as the project name in documentation, memory-bank updates, discussions, and commit messages. The published Python package name remains `follow-up-boss` (import `follow_up_boss`).
+
+## Stack
+- Node.js + Express (backend), React (frontend)
+- Prisma ORM + PostgreSQL (or MySQL)
+- REST APIs + webhook ingestion
+- Docker + Docker Compose on VPS (Hostinger)
+- Cloudflare for DNS/SSL
+
+## Folder Layout
+src/
+├── routes/       # Express route handlers grouped by resource
+├── webhooks/     # One file per webhook provider
+├── services/     # Business logic — no HTTP objects here
+├── db/           # Prisma client, schema, migrations
+├── middleware/   # Auth, error handler, rate limiter, request ID
+└── lib/          # Shared utils, axios API clients
+
+## ⚡ MANDATORY — Read Before Every Task
+Before writing any code, read these files in order:
+1. memory-bank/projectBrief.md
+2. memory-bank/techContext.md
+3. memory-bank/activeContext.md
+4. memory-bank/progress.md
+
+## ⚡ MANDATORY — Update After Every Task
+After completing any meaningful work, update:
+- memory-bank/activeContext.md  (what just happened, what is next)
+- memory-bank/progress.md       (check off done items, add new ones)
+- memory-bank/decisions.md      (log any architectural choice made)
+
+## Phase Commands
+Type these in chat to control the workflow:
+
+- VAN      → Read ALL memory-bank files, summarize current state, confirm what to do next
+- PLAN     → Break the requested feature into small tasks, write them to progress.md before touching code
+- BUILD    → Implement — one task at a time, update activeContext.md as each task completes
+- REFLECT  → Review what was just built, flag anything incomplete, broken, or inconsistent
+- BLOCKED  → Document the blocker clearly in progress.md and stop — do not guess or hack around it
+
+## Hard Rules — Never Break These
+- Always read memory-bank before starting — no exceptions
+- Work on ONE task at a time — finish and log it before moving to the next
+- If a task is too large, run PLAN first to break it down
+- Do not install packages without flagging the package name and reason first
+- Do not create new files or folders that were not asked for
+- If anything conflicts with techContext.md or decisions.md, STOP and ask — do not improvise
+- Make the smallest change that solves the problem — do not refactor unrelated code
+- Do not run dev servers — the user will do that
+
+## Code Style
+- async/await everywhere — no .then()/.catch() chains
+- Named exports only — no default exports except framework requirements
+- All secrets and config via environment variables — never hardcoded
+- Validate ALL incoming data (body, params, query) before it reaches the DB or business logic
+- Every async function must handle errors — no silent failures, no empty catch blocks
+- Structured error responses: { success: false, error: { code, message } }
+- Use a logger (pino or winston) — no console.log in production code
+
+## API Rules
+- All routes prefixed: /api/v1/
+- Resources are plural nouns: /users /events /integrations
+- Paginate all list endpoints: ?page=1&limit=20 — no unbounded queries
+- Standard response envelope:
+  Success → { success: true, data: {}, meta: { requestId, timestamp } }
+  Error   → { success: false, error: { code, message, details } }
+
+## Webhook Rules
+- ALWAYS verify webhook signatures before any processing
+- Return HTTP 200 immediately — then process async
+- Store raw event to DB first (webhook_events table), then queue for processing
+- Every webhook handler must be idempotent — check for duplicate event IDs
+
+## Database Rules
+- Singleton Prisma client — never instantiate per request
+- Every model has: id, createdAt, updatedAt
+- Use transactions for any multi-step write operations
+- Never query unbounded list results — always paginate
+- Index fields used in WHERE or ORDER BY clauses

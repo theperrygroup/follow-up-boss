@@ -1,5 +1,7 @@
 # Follow Up Boss API Endpoints
 
+**Project codename:** Hephaestus
+
 ## Events
 - [x] GET /v1/events (List events)
 - [x] POST /v1/events (Create event)

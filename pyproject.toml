@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "follow-up-boss"
 version = "0.4.0"
-description = "A Python client library for the Follow Up Boss API"
+description = "Hephaestus — a Python client library for the Follow Up Boss API"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [
     {name = "The Perry Group", email = "contact@theperry.group"},
 ]
-keywords = ["followupboss", "api", "client", "real-estate", "crm"]
+keywords = ["hephaestus", "followupboss", "api", "client", "real-estate", "crm"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -53,10 +53,10 @@ mcp = [
 follow-up-boss-mcp = "follow_up_boss.mcp_server:main"
 
 [project.urls]
-Homepage = "https://github.com/theperrygroup/follow-up-boss"
-Repository = "https://github.com/theperrygroup/follow-up-boss"
-Documentation = "https://github.com/theperrygroup/follow-up-boss#readme"
-"Bug Tracker" = "https://github.com/theperrygroup/follow-up-boss/issues"
+Homepage = "https://github.com/theperrygroup/hephaestus"
+Repository = "https://github.com/theperrygroup/hephaestus"
+Documentation = "https://github.com/theperrygroup/hephaestus#readme"
+"Bug Tracker" = "https://github.com/theperrygroup/hephaestus/issues"
 
 [tool.setuptools.packages.find]
 include = ["follow_up_boss*"]

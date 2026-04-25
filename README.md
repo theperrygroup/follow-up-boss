@@ -1,5 +1,9 @@
 # Follow Up Boss API Client
 
+**Project codename:** Hephaestus
+
+Source and issues for this effort are in **[theperrygroup/hephaestus](https://github.com/theperrygroup/hephaestus)** on GitHub, separate from the org’s **[follow-up-boss](https://github.com/theperrygroup/follow-up-boss)** repository used for other work.
+
 A comprehensive Python client library for the Follow Up Boss API, providing easy access to all Follow Up Boss endpoints with full type safety and thorough documentation.
 
 ## Features
@@ -314,8 +318,8 @@ client = FollowUpBossApiClient(
 ### Setup
 
 ```bash
-git clone https://github.com/theperrygroup/follow-up-boss.git
-cd follow-up-boss
+git clone https://github.com/theperrygroup/hephaestus.git
+cd hephaestus
 pip install -e ".[dev]"
 ```
 
@@ -358,9 +362,9 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 For questions, issues, or feature requests, please:
 
-1. Check the [documentation](https://github.com/theperrygroup/follow-up-boss#readme)
-2. Search [existing issues](https://github.com/theperrygroup/follow-up-boss/issues)
-3. Create a [new issue](https://github.com/theperrygroup/follow-up-boss/issues/new) if needed
+1. Check the [documentation](https://github.com/theperrygroup/hephaestus#readme)
+2. Search [existing issues](https://github.com/theperrygroup/hephaestus/issues)
+3. Create a [new issue](https://github.com/theperrygroup/hephaestus/issues/new) if needed
 
 ## Changelog
 
