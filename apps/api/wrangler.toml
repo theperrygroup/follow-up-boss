@@ -21,7 +21,7 @@ CF_ACCESS_AUD = ""
 [[d1_databases]]
 binding = "DB"
 database_name = "fub-isa"
-database_id = "REPLACE_WITH_D1_ID_AFTER_CREATE"
+database_id = "f8eb1d84-8ddc-4140-9e63-3cc075d4296f"
 migrations_dir = "migrations"
 
 [ai]
