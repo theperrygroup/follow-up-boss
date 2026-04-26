@@ -2,7 +2,8 @@ ENVIRONMENT=development
 
 FOLLOW_UP_BOSS_API_KEY=fka_replace_me
 FOLLOW_UP_BOSS_X_SYSTEM_KEY=replace_me
-FOLLOW_UP_BOSS_WEBHOOK_SECRET=replace_me
+# FUB signs webhooks with HMAC-SHA256(X-System-Key, base64(rawBody)); no
+# separate webhook signing secret is required.
 
 ANTHROPIC_API_KEY=
 OPENAI_API_KEY=
