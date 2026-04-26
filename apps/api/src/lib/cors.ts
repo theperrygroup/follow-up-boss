@@ -7,23 +7,26 @@ export async function corsMiddleware(
 ): Promise<Response | void> {
   const allowed = c.env.PUBLIC_WEB_ORIGIN || "*";
   const origin = c.req.header("Origin") ?? "";
-  const allow = allowed === "*" ? "*" : origin && origin === allowed ? origin : allowed;
+  const allow: string | null =
+    allowed === "*" ? "*" : origin && origin === allowed ? origin : null;
 
   if (c.req.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        "Access-Control-Allow-Origin": allow,
-        "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
-        "Access-Control-Allow-Headers":
-          "Content-Type,Authorization,Cf-Access-Jwt-Assertion,X-FUB-Signature",
-        "Access-Control-Max-Age": "86400",
-        Vary: "Origin",
-      },
+    const headers = new Headers({
+      "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+      "Access-Control-Allow-Headers":
+        "Content-Type,Authorization,Cf-Access-Jwt-Assertion,X-FUB-Signature",
+      "Access-Control-Max-Age": "86400",
     });
+    if (allow !== null) {
+      headers.set("Access-Control-Allow-Origin", allow);
+      headers.set("Vary", "Origin");
+    }
+    return new Response(null, { status: 204, headers });
   }
 
   await next();
-  c.res.headers.set("Access-Control-Allow-Origin", allow);
-  c.res.headers.set("Vary", "Origin");
+  if (allow !== null) {
+    c.res.headers.set("Access-Control-Allow-Origin", allow);
+    c.res.headers.set("Vary", "Origin");
+  }
 }

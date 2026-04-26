@@ -1,4 +1,4 @@
--- 0002_tiered_monitoring.sql
+-- 0003_tiered_monitoring.sql
 -- Adds per-row scheduling so the sweep can apply a tiered cadence
 -- (1 min / 5 min / 10 min) inside a 60-minute primary window plus a
 -- single 6-hour recheck before terminal stale.

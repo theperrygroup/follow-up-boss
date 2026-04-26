@@ -83,11 +83,12 @@ export async function handlePeopleTagsCreated(
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
 
   const occurredAt = body.eventCreated ?? nowIso();
+  const eventId = body.eventId ?? null;
   const personIds = Array.isArray(body.resourceIds) ? body.resourceIds : [];
   const fub = new FubClient(c.env);
 
   const result = await settleAll("peopleTagsCreated", personIds, (pid) =>
-    processPersonTagsChange(c.env, db, fub, pid, occurredAt),
+    processPersonTagsChange(c.env, db, fub, pid, occurredAt, eventId),
   );
 
   return c.json({ ok: true, ...result });
@@ -99,6 +100,7 @@ async function processPersonTagsChange(
   fub: FubClient,
   fubPersonId: number,
   occurredAt: string,
+  eventId: string | null,
 ): Promise<void> {
   const person = await fub.getPerson(fubPersonId);
   const currentTags = Array.isArray(person.tags) ? person.tags : [];
@@ -116,7 +118,7 @@ async function processPersonTagsChange(
       fubPersonId,
       isaUserId,
       occurredAt,
-      raw: { eventId: occurredAt, person },
+      raw: { eventId, person },
     });
 
     if (tag === "ISA_TRANSFER_SUCCESSFUL") {
