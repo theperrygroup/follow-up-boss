@@ -12,11 +12,18 @@ Use **Hephaestus** as the project name in documentation, memory-bank updates, di
 ## Folder layout
 
 ```
-follow_up_boss/   # Package: client, resource modules, pagination, MCP server, webhook helpers
-tests/            # pytest suite mirroring package structure
+follow_up_boss/   # Python package: client, resource modules, pagination, MCP server, webhook helpers
+tests/            # pytest suite mirroring follow_up_boss/
+
+apps/api/         # ISA Dashboard backend: Cloudflare Worker (Hono + D1), see DEPLOY.md
+apps/web/         # ISA Dashboard frontend: Vite + React + Recharts, deploys to Cloudflare Pages
+packages/shared/  # TS types and ISA tag constants shared between apps/api and apps/web
 ```
 
-Do not assume a Node `src/` tree, Express routes, Prisma, or a hosted app server—this repo is the **Python SDK**, not a separate web service codebase.
+The repo is **polyglot**: the Python rules below apply to `follow_up_boss/` and `tests/`. The
+TypeScript / dashboard rules below apply to `apps/` and `packages/`. Do **not** apply Python
+conventions to TS files (no black/isort, no `requests`, no `pytest` — use the dashboard's own
+toolchain).
 
 ## ⚡ MANDATORY — Read Before Every Task
 
@@ -81,3 +88,52 @@ Type these in chat to control the workflow:
 
 - Use **pytest**; run `pytest` before considering work complete
 - Add or update tests alongside any behavior change
+
+## ISA Dashboard rules (apps/, packages/)
+
+These rules apply only to the TypeScript dashboard. They do not change anything for the
+Python SDK.
+
+### Stack
+
+- **Backend:** Cloudflare Workers + Hono (`apps/api`), Cloudflare D1 (SQLite) via `env.DB`.
+  Cron triggers in `apps/api/src/cron/`.
+- **Frontend:** Vite + React + TypeScript + Recharts (`apps/web`), deploys to Cloudflare Pages.
+- **Shared:** `packages/shared` exports ISA tag constants and TS types. Import via
+  `@fub-isa/shared`, `@fub-isa/shared/tags`, `@fub-isa/shared/types`.
+- **Tests:** Vitest for `apps/api` (run `npm --workspace apps/api run test`).
+- **Tooling:** ESLint + TypeScript `strict: true`. Run `npm run typecheck` and `npm test`
+  before considering work complete.
+
+### FUB integration (must be honored)
+
+- FUB webhooks are signed `HMAC-SHA256(X-System-Key, base64(rawBody))` and arrive in the
+  `FUB-Signature` header. Use `apps/api/src/webhooks/verify.ts`. Do not reintroduce a
+  separate `FOLLOW_UP_BOSS_WEBHOOK_SECRET`.
+- The Worker enforces signature verification when `ENVIRONMENT=production`. Local dev uses
+  `apps/api/.dev.vars` with `ENVIRONMENT=development` to bypass.
+- Webhook registration requires an **account-owner** API key; runtime calls use a sub-user
+  key. Never commit either kind of key.
+
+### Deployment / config
+
+- Production URLs: API → `https://fub-isa-api.tpg-cloudflare.workers.dev`,
+  Web → `https://fub-isa-web.pages.dev`.
+- Cloudflare Access is **deferred for v1**. `accessGuard` self-disables when
+  `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` are empty. Do not remove the guard, the boot
+  warning in `apps/api/src/index.ts`, or the production signature check.
+- Pages calls the Worker cross-origin (CORS). `apps/web/public/_redirects` is a no-op kept
+  for a future same-origin custom-domain setup. Do not put back `credentials: "include"`
+  while `Access-Control-Allow-Origin: *` is in use.
+
+### Code style (TypeScript)
+
+- TypeScript `strict: true`; no `any`. Prefer `unknown` + narrowing.
+- Imports use `.js` extensions (NodeNext / ESM) — match existing files.
+- Async error isolation: when fanning out per-resource work in webhooks, use
+  `Promise.allSettled` (see `settleAll` helper in `apps/api/src/webhooks/handlers.ts`),
+  not `Promise.all`.
+- Day / hour bucketing for stats must go through `apps/api/src/lib/buckets.ts`
+  (`Intl.DateTimeFormat`-based, DST-safe). Do not call SQLite `strftime` for day buckets.
+- Avoid heavy npm dependencies; prefer the platform (Web Crypto, `Intl`, `fetch`,
+  Workers AI binding, AI Gateway unified API).
