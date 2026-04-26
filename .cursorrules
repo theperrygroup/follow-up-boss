@@ -152,6 +152,13 @@ Python SDK.
   are registered **before** `app.use("/api/*", cookieGuard)` so they remain
   publicly reachable. The login handler always runs PBKDF2 against the real or a
   dummy hash to avoid email-enumeration timing leaks.
+- **v2 self-service password reset is deferred.** Do not start v2 work without
+  re-reading [memory-bank/v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md).
+  When v2 ships, the email channel will be the Cloudflare Email Routing
+  `[[send_email]]` binding (verified destinations only) and the admin escape
+  hatch will be a CLI script (`apps/api/scripts/admin-reset.mjs`), not a
+  privileged HTTP endpoint. Both choices are recorded in the 2026-04-26
+  decisions entry "v2 password reset deferred".
 
 ### Frontend / API origin rules
 

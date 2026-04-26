@@ -4,10 +4,37 @@
 
 ## Current Focus
 
-Deploy the new Worker-side cookie auth (`AUTH_COOKIE_SECRET` + `AUTH_USERS_JSON` secrets +
-`isa-web.theperry.group/api/*` route) and verify login/logout end-to-end. Cloudflare
-Access remains **declined** — the new gate is custom and runs entirely inside the
-existing Worker. See the two 2026-04-26 entries in the decisions log.
+Live cookie auth is now in production. v2 self-service password reset is
+**deferred** per the 2026-04-26 decisions entry; full spec lives in
+[memory-bank/v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md).
+
+**Production state — 2026-04-26 PM after Plan B deploy:**
+- Worker `fub-isa-api` is on version `4c506e66-4670-420b-9df1-5f0d38cabc13`
+  (commit `fb33a0a`). New routes bound:
+  `https://fub-isa-api.tpg-cloudflare.workers.dev`,
+  `isa-web.theperry.group/api/*` (zone `theperry.group`),
+  cron `* * * * *`.
+- Pages production deploy on branch `main`, source commit `fb33a0a`,
+  alias `https://7e765375.fub-isa-web.pages.dev`. Custom domain
+  `https://isa-web.theperry.group` is serving asset hash `index-Ch8rUe9m.js`,
+  matching the local build output (relative `/api/*` calls).
+- Worker secrets after deploy: `AUTH_COOKIE_SECRET` (32-byte random hex,
+  generated via `openssl rand -hex 32 | wrangler secret put`),
+  `AUTH_USERS_JSON` (two-record array for `john@theperry.group` and
+  `john.barry@theperry.group`, each with their own PBKDF2 hash),
+  plus the existing `FOLLOW_UP_BOSS_*` trio. Legacy
+  `FOLLOW_UP_BOSS_WEBHOOK_SECRET` is unused and safe to delete.
+- Verification curls: `/api/auth/me` and `/api/isas` both return
+  `401 {"error":"auth_required"}` on both `isa-web.theperry.group` and
+  `fub-isa-api.tpg-cloudflare.workers.dev`. `POST /api/auth/login` with bogus
+  creds returns `401 {"error":"invalid_credentials"}` and is byte-identical
+  for known-but-wrong-password vs. unknown-email (no enumeration).
+- `wrangler tail` over ~45s captured 6 × 200 + 6 × 401, zero exceptions, zero
+  `Cookie auth disabled` / `Access guard disabled` warnings — both gates are
+  reading their secrets and operating cleanly.
+- Cloudflare Access remains **declined**; `accessGuard` is retained as a
+  self-disabled kill-switch. See the two 2026-04-26 entries in the decisions
+  log.
 
 ## Last Completed
 
@@ -148,43 +175,49 @@ existing Worker. See the two 2026-04-26 entries in the decisions log.
 
 ## Immediate Next Step
 
-Set the two new Worker secrets, deploy the Worker (so the
-`isa-web.theperry.group/api/*` route binding is created), redeploy Pages with
-the empty `VITE_API_BASE_URL`, and verify login + signed-cookie request flow:
+Push `feat/isa-dashboard-monorepo-deploy` to `origin` and open the PR against
+`johnbarry-tpg/follow-up-boss:main`. The Production Pages environment is
+already running this branch's tip via direct `wrangler pages deploy --branch
+main`, so the PR is for code-review hygiene rather than a hot deploy.
 
-1. Mint hashes locally:
+Lockout recovery / credential rotation playbook (use any time):
+
+1. Mint a fresh hash locally (zsh-correct form):
    ```
-   node apps/api/scripts/hash-password.mjs '<password-1>'
-   node apps/api/scripts/hash-password.mjs '<password-2>'
+   read -rs "PW?Password for <email>: "; echo
+   node apps/api/scripts/hash-password.mjs "$PW"
+   unset PW
    ```
-2. Set the cookie-signing secret (32+ random bytes):
+2. Re-push the full user list (JSON of `{ email, passwordHash }` records;
+   wrangler overwrites the existing secret):
+   ```
+   printf '%s' '[{"email":"...","passwordHash":"pbkdf2$..."}]' \
+     | npx --workspace apps/api wrangler secret put AUTH_USERS_JSON
+   ```
+3. To rotate the cookie-signing key (invalidates every active session):
    ```
    openssl rand -hex 32 | npx --workspace apps/api wrangler secret put AUTH_COOKIE_SECRET
    ```
-3. Set the user list (paste a JSON array of `{ email, passwordHash }`):
+4. Soft-disable the gate without rolling back the deploy (everyone gets in):
    ```
-   npx --workspace apps/api wrangler secret put AUTH_USERS_JSON
+   npx --workspace apps/api wrangler secret delete AUTH_COOKIE_SECRET
    ```
-4. Deploy:
-   ```
-   npm --workspace apps/api run deploy
-   npm --workspace apps/web run build && npx --workspace apps/web wrangler pages deploy dist --project-name fub-isa-web
-   ```
-5. Verify:
-   - `curl -i https://isa-web.theperry.group/api/stats/summary?from=...&to=...` → `401 auth_required`
-   - Browser visit to `https://isa-web.theperry.group` shows the Login form
-   - Successful login redirects to the dashboard, "Sign out" appears in the header
-   - `wrangler tail --format pretty` shows neither `Access guard disabled` nor
-     `Cookie auth disabled` warnings (both should fire only if a secret is missing)
-
-Then push `feat/isa-dashboard-monorepo-deploy` and open the PR against
-`johnbarry-tpg/follow-up-boss:main`.
+   `cookieGuard` self-disables on empty secret with a `Cookie auth disabled`
+   boot warning visible in `wrangler tail`.
 
 ## Open Questions
 
-(none — AI UI, hardening v2, and the optional Worker custom domain on
-`theperry.group` will be tracked as separate post-merge follow-ups. Cloudflare
-Access is declined per the 2026-04-26 decisions entry.)
+- v1 user provisioning resolved 2026-04-26 PM: `AUTH_USERS_JSON` contains
+  separate records for `john@theperry.group` and `john.barry@theperry.group`
+  with **different** PBKDF2 hashes (different passwords each). Caterina was
+  intentionally skipped at this round; add her by re-running the
+  `wrangler secret put AUTH_USERS_JSON` command with a three-record JSON
+  array when ready. `findUser` is case-insensitive on the email key.
+- AI UI, hardening v2 (self-service password reset, see
+  [memory-bank/v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md)),
+  and the optional Worker custom domain on `theperry.group` are tracked as
+  separate post-merge follow-ups. Cloudflare Access is declined per the
+  2026-04-26 decisions entry.
 
 ## Notes for Next Session
 

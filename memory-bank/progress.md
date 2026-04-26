@@ -62,16 +62,27 @@
       `apps/api/scripts/hash-password.mjs` mints PBKDF2 strings locally for
       `AUTH_USERS_JSON`. Vitest suite is now 52/52 passing (18 new
       `cookieAuth.test.ts` cases).
+- [x] **v1 cookie auth is live in production (2026-04-26 PM).**
+      `AUTH_COOKIE_SECRET` (32-byte hex from `openssl rand`) and
+      `AUTH_USERS_JSON` (two distinct PBKDF2 hashes for `john@theperry.group`
+      and `john.barry@theperry.group`) set via `wrangler secret put`. Worker
+      redeployed (version `4c506e66`, route binding for
+      `isa-web.theperry.group/api/*` attached). Pages redeployed to
+      Production / branch `main` from commit `fb33a0a`. Verified:
+      `GET /api/auth/me` and `GET /api/isas` return `401 auth_required` on
+      both `isa-web.theperry.group` and `fub-isa-api.tpg-cloudflare.workers.dev`;
+      `POST /api/auth/login` with bad creds returns
+      `401 invalid_credentials` byte-identically for known-but-wrong-password
+      vs. unknown-email (no enumeration); `wrangler tail` shows zero
+      `Cookie auth disabled` / `Access guard disabled` warnings and zero
+      exceptions.
 
 ## In progress
 
-- [ ] Set `AUTH_COOKIE_SECRET` and `AUTH_USERS_JSON` Worker secrets, redeploy
-      the Worker (so the `isa-web.theperry.group/api/*` route attaches),
-      redeploy Pages, and verify login + signed-cookie request flow in
-      production. See **Immediate Next Step** in `activeContext.md` for the
-      exact commands.
 - [ ] Open PR for `feat/isa-dashboard-monorepo-deploy` against
-      `johnbarry-tpg/follow-up-boss:main`.
+      `johnbarry-tpg/follow-up-boss:main`. Production is already running this
+      branch's tip (Pages direct-deploy with `--branch main`); the PR is for
+      review hygiene rather than a deploy gate.
 
 ## Up next
 
@@ -102,4 +113,23 @@
 
 ## Backlog / phase 2
 
+- [ ] **Auth v2 — self-service password reset.** Deferred 2026-04-26 (see
+      decisions log). Full plan lives in
+      [memory-bank/v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md):
+      promote users from `AUTH_USERS_JSON` to a D1 `users` table, add
+      `password_resets` + `password_version`, ship `/api/auth/reset-request` /
+      `/api/auth/reset/check` / `/api/auth/reset` endpoints, send mail via the
+      Cloudflare Email Routing `[[send_email]]` binding (verified
+      destinations), CLI-only admin escape hatch for recovery and new-user
+      provisioning. ~11-13 hours. Re-read the plan file before starting.
 - [ ] Add future roadmap items only when explicitly requested
+- [ ] **Post–v1-stable — FUB webhook health check (Option B):** After the v1 ISA
+      dashboard is working and stable in production, run
+      `WORKER_URL=<live *.workers.dev base> npm run register:webhooks` once
+      (see `DEPLOY.md`) as an idempotent check that FUB subscriptions still
+      match the Worker for `peopleTagsCreated`, `peopleUpdated`, and
+      `callsCreated`. We skipped this at Worker deploy when adding only
+      `isa-web.theperry.group/api/*` (existing webhook IDs 250/251/252 remain
+      on `*.workers.dev` — no URL change required). Keep `WORKER_URL` aligned
+      with how webhooks are actually delivered unless routes for `/webhooks/*`
+      on another host are added first.
