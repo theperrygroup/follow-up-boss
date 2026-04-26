@@ -25,7 +25,7 @@ without hand-writing HTTP calls.
 - Optional MCP runtime dependencies (`fastmcp`, `pydantic`, `uvloop`) for `follow_up_boss/mcp_server.py`
 
 ## Non-Negotiables
-- Keep the canonical repository remote as `theperrygroup/follow-up-boss` (private)
+- Use **`origin`** for the primary private workspace remote (`johnbarry-tpg/follow-up-boss`) and **`upstream`** for the organization copy (`theperrygroup/follow-up-boss`) when syncing; do not drop `upstream` without an explicit decision
 - Preserve backward compatibility for public methods unless a versioned break is documented
 - Keep core client behavior synchronous `requests`-based unless explicitly scoped otherwise
 - Require test updates for behavior changes and maintain code quality tooling (`black`, `isort`, `mypy`, `flake8`)

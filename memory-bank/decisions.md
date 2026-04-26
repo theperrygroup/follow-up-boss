@@ -32,3 +32,11 @@
 **Reason:** Contradictory remote names in internal docs cause contributor confusion and conflict with actual git configuration.
 **Rejected alternatives:** Keeping a codename-based remote alias in memory-bank while using `theperrygroup/follow-up-boss` in README and package metadata.
 **Do not suggest:** Treating the internal codename as a separate repository remote unless the repository is explicitly renamed.
+
+---
+
+### 2026-04-25: Personal private `origin` plus org `upstream`
+**Decided:** This checkout uses **`origin` → johnbarry-tpg/follow-up-boss** (private, full history pushed) and **`upstream` → theperrygroup/follow-up-boss** for optional fetch/merge or cross-repo PRs. README and `pyproject.toml` continue to link **theperrygroup/follow-up-boss** unless a deliberate publication change is requested.
+**Reason:** Satisfies a personal private GitHub home for day-to-day pushes while preserving a clear path to stay aligned with the organization repository.
+**Rejected alternatives:** Replacing all README/pyproject URLs with the personal repo without an explicit product decision (would confuse PyPI users if the “official” repo stays under the org).
+**Do not suggest:** Removing `upstream` or force-pushing to it from this workspace without explicit instruction.
