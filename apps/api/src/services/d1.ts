@@ -37,7 +37,7 @@ export class Db {
     if (!person.assignedUserId) return;
     await this.env.DB.prepare(
       `INSERT INTO isas (fub_user_id, name, active)
-       VALUES (?, ?, 1)
+       VALUES (?, ?, 0)
        ON CONFLICT(fub_user_id) DO UPDATE SET
          name = COALESCE(excluded.name, isas.name)`,
     )
@@ -48,7 +48,7 @@ export class Db {
   async upsertIsa(opts: { id: number; name?: string | null; email?: string | null }): Promise<void> {
     await this.env.DB.prepare(
       `INSERT INTO isas (fub_user_id, name, email, active)
-       VALUES (?, ?, ?, 1)
+       VALUES (?, ?, ?, 0)
        ON CONFLICT(fub_user_id) DO UPDATE SET
          name = COALESCE(excluded.name, isas.name),
          email = COALESCE(excluded.email, isas.email)`,

@@ -6,9 +6,12 @@ import { FubClient } from "../services/fub.js";
 export const isasRoute = new Hono<AppContext>();
 
 isasRoute.get("/", async (c) => {
-  const rows = await c.env.DB.prepare(
-    `SELECT fub_user_id, name, email, active, created_at FROM isas ORDER BY name ASC`,
-  ).all<{
+  const include = c.req.query("include");
+  const includeAll = include === "all";
+  const sql = includeAll
+    ? `SELECT fub_user_id, name, email, active, created_at FROM isas ORDER BY name ASC`
+    : `SELECT fub_user_id, name, email, active, created_at FROM isas WHERE active = 1 ORDER BY name ASC`;
+  const rows = await c.env.DB.prepare(sql).all<{
     fub_user_id: number;
     name: string | null;
     email: string | null;

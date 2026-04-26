@@ -36,37 +36,54 @@ eventsRoute.get("/stream", async (c) => {
       let lastSeenId = 0;
       const seed = await c.env.DB.prepare(`SELECT MAX(id) AS m FROM tag_events`).first<{ m: number | null }>();
       lastSeenId = seed?.m ?? 0;
-      const interval = setInterval(async () => {
-        try {
-          const rows = await c.env.DB.prepare(
-            `SELECT te.id, te.tag, te.fub_person_id, te.isa_user_id, te.occurred_at,
-                    i.name AS isa_name
-             FROM tag_events te
-             LEFT JOIN isas i ON i.fub_user_id = te.isa_user_id
-             WHERE te.id > ?
-             ORDER BY te.id ASC
-             LIMIT 50`,
-          )
-            .bind(lastSeenId)
-            .all<{
-              id: number;
-              tag: string;
-              fub_person_id: number;
-              isa_user_id: number | null;
-              occurred_at: string;
-              isa_name: string | null;
-            }>();
-          for (const r of rows.results ?? []) {
-            send("tag_event", r);
-            lastSeenId = r.id;
-          }
-          send("ping", { ts: new Date().toISOString() });
-        } catch (err) {
-          console.error("SSE poll error", err);
-        }
-      }, 5000);
+
+      const POLL_MS = 5000;
+      let pollTimeout: ReturnType<typeof setTimeout> | undefined;
+      let stopped = false;
+
+      const schedulePoll = () => {
+        if (stopped) return;
+        pollTimeout = setTimeout(() => {
+          void (async () => {
+            if (stopped) return;
+            try {
+              const rows = await c.env.DB.prepare(
+                `SELECT te.id, te.tag, te.fub_person_id, te.isa_user_id, te.occurred_at,
+                        i.name AS isa_name
+                 FROM tag_events te
+                 LEFT JOIN isas i ON i.fub_user_id = te.isa_user_id
+                 WHERE te.id > ?
+                 ORDER BY te.id ASC
+                 LIMIT 50`,
+              )
+                .bind(lastSeenId)
+                .all<{
+                  id: number;
+                  tag: string;
+                  fub_person_id: number;
+                  isa_user_id: number | null;
+                  occurred_at: string;
+                  isa_name: string | null;
+                }>();
+              for (const r of rows.results ?? []) {
+                send("tag_event", r);
+                lastSeenId = r.id;
+              }
+              send("ping", { ts: new Date().toISOString() });
+            } catch (err) {
+              console.error("SSE poll error", err);
+            } finally {
+              if (!stopped) schedulePoll();
+            }
+          })();
+        }, POLL_MS);
+      };
+
+      schedulePoll();
+
       c.req.raw.signal.addEventListener("abort", () => {
-        clearInterval(interval);
+        stopped = true;
+        if (pollTimeout !== undefined) clearTimeout(pollTimeout);
         controller.close();
       });
     },

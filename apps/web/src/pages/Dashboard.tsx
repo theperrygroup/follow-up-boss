@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type {
   IsaRow,
   KpiSummary,
@@ -10,6 +10,7 @@ import { api } from "../lib/api.js";
 import { KpiStrip } from "../components/KpiStrip.js";
 import { Leaderboard } from "../components/Leaderboard.js";
 import { LiveFeed } from "../components/LiveFeed.js";
+import { ManageIsasModal } from "../components/ManageIsasModal.js";
 import { TransferTable } from "../components/TransferTable.js";
 import { RangeControls, defaultRange, type RangeState } from "../components/RangeControls.js";
 
@@ -30,8 +31,9 @@ export function Dashboard() {
   const [details, setDetails] = useState<TransferEventDetail[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const [manageOpen, setManageOpen] = useState<boolean>(false);
 
-  useEffect(() => {
+  const loadActiveIsas = useCallback(() => {
     let cancelled = false;
     api
       .isas()
@@ -43,6 +45,10 @@ export function Dashboard() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    return loadActiveIsas();
+  }, [loadActiveIsas]);
 
   useEffect(() => {
     let cancelled = false;
@@ -84,13 +90,21 @@ export function Dashboard() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 lg:px-8">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          ISA Live Transfer Dashboard
-        </h1>
-        <p className="text-sm text-slate-400">
-          Follow Up Boss · {rangeLabel}
-        </p>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            ISA Live Transfer Dashboard
+          </h1>
+          <p className="text-sm text-slate-400">
+            Follow Up Boss · {rangeLabel}
+          </p>
+        </div>
+        <button
+          onClick={() => setManageOpen(true)}
+          className="self-start rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+        >
+          Manage ISAs
+        </button>
       </header>
 
       <RangeControls value={range} onChange={setRange} isas={isas} />
@@ -123,6 +137,14 @@ export function Dashboard() {
           {error}
         </div>
       )}
+
+      <ManageIsasModal
+        open={manageOpen}
+        onClose={() => {
+          setManageOpen(false);
+          loadActiveIsas();
+        }}
+      />
     </div>
   );
 }

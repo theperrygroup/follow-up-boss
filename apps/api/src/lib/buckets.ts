@@ -54,6 +54,11 @@ export function bucketKey(
   const y = parts.year;
   const m = parts.month;
   const day = parts.day;
+  if (!y || !m || !day) {
+    throw new TypeError(
+      `bucketKey: missing year/month/day from Intl parts (iso=${iso}, granularity=${granularity}, appTz=${appTz}): ${JSON.stringify(parts)}`,
+    );
+  }
   if (granularity === "hour") {
     const h = parts.hour ?? "00";
     return `${y}-${m}-${day}T${h === "24" ? "00" : h}:00:00`;
