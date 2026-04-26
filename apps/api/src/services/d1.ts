@@ -1,6 +1,7 @@
 import type { Env } from "../env.js";
 import type { FubPerson } from "./fub.js";
 import type { IsaTag } from "@fub-isa/shared/tags";
+import { isoPlusMinutes } from "../lib/time.js";
 
 export class Db {
   constructor(private readonly env: Env) {}
@@ -140,9 +141,13 @@ export class Db {
     leadSnapshot: unknown;
     monitorUntil: string;
   }): Promise<number> {
+    const firstCheckAt = isoPlusMinutes(1, new Date(args.transferredAt));
     const result = await this.env.DB.prepare(
-      `INSERT INTO transfer_events (fub_person_id, isa_user_id, transferred_at, lead_snapshot_json, monitor_until)
-       VALUES (?, ?, ?, ?, ?)
+      `INSERT INTO transfer_events (
+         fub_person_id, isa_user_id, transferred_at,
+         lead_snapshot_json, monitor_until, next_check_at, monitor_phase
+       )
+       VALUES (?, ?, ?, ?, ?, ?, 'primary')
        RETURNING id`,
     )
       .bind(
@@ -151,6 +156,7 @@ export class Db {
         args.transferredAt,
         JSON.stringify(args.leadSnapshot),
         args.monitorUntil,
+        firstCheckAt,
       )
       .first<{ id: number }>();
     if (!result) throw new Error("Failed to insert transfer_events row");
@@ -191,7 +197,8 @@ export class Db {
       `UPDATE transfer_events
        SET status = 'resolved',
            transferred_to_agent_id = ?,
-           agent_assigned_at = ?
+           agent_assigned_at = ?,
+           next_check_at = NULL
        WHERE id = ?
          AND status = 'monitoring'`,
     )
@@ -199,21 +206,22 @@ export class Db {
       .run();
   }
 
-  async listExpiredMonitoring(limit = 50): Promise<
+  async listDueMonitoring(limit = 50): Promise<
     Array<{
       id: number;
       fub_person_id: number;
       isa_user_id: number | null;
       transferred_at: string;
-      monitor_until: string;
+      monitor_phase: "primary" | "recheck";
     }>
   > {
     const r = await this.env.DB.prepare(
-      `SELECT id, fub_person_id, isa_user_id, transferred_at, monitor_until
+      `SELECT id, fub_person_id, isa_user_id, transferred_at, monitor_phase
        FROM transfer_events
        WHERE status = 'monitoring'
-         AND monitor_until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-       ORDER BY monitor_until ASC
+         AND next_check_at IS NOT NULL
+         AND next_check_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       ORDER BY next_check_at ASC
        LIMIT ?`,
     )
       .bind(limit)
@@ -222,14 +230,38 @@ export class Db {
         fub_person_id: number;
         isa_user_id: number | null;
         transferred_at: string;
-        monitor_until: string;
+        monitor_phase: "primary" | "recheck";
       }>();
     return r.results ?? [];
   }
 
+  async advanceNextCheck(transferId: number, nextCheckAt: string): Promise<void> {
+    await this.env.DB.prepare(
+      `UPDATE transfer_events
+       SET next_check_at = ?
+       WHERE id = ? AND status = 'monitoring'`,
+    )
+      .bind(nextCheckAt, transferId)
+      .run();
+  }
+
+  async enterRecheckPhase(transferId: number, nextCheckAt: string): Promise<void> {
+    await this.env.DB.prepare(
+      `UPDATE transfer_events
+       SET monitor_phase = 'recheck',
+           next_check_at = ?
+       WHERE id = ? AND status = 'monitoring'`,
+    )
+      .bind(nextCheckAt, transferId)
+      .run();
+  }
+
   async markStale(transferId: number): Promise<void> {
     await this.env.DB.prepare(
-      `UPDATE transfer_events SET status = 'stale' WHERE id = ? AND status = 'monitoring'`,
+      `UPDATE transfer_events
+       SET status = 'stale',
+           next_check_at = NULL
+       WHERE id = ? AND status = 'monitoring'`,
     )
       .bind(transferId)
       .run();

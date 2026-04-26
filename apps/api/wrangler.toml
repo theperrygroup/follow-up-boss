@@ -10,7 +10,7 @@ enabled = true
 [vars]
 FUB_BASE_URL = "https://api.followupboss.com/v1"
 FUB_X_SYSTEM = "ThePerryGroupBarry"
-MONITOR_WINDOW_MINUTES = "15"
+MONITOR_WINDOW_MINUTES = "60"
 WEBHOOK_LOG_RETENTION_DAYS = "30"
 APP_TZ = "America/Denver"
 ENVIRONMENT = "production"

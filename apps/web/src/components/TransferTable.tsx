@@ -21,6 +21,25 @@ function formatDuration(seconds: number): string {
   return m > 0 ? `${m}m ${s}s` : `${s}s`;
 }
 
+function formatReceivingAgent(r: TransferEventDetail): {
+  label: string;
+  muted: boolean;
+} {
+  if (r.transferred_to_agent_name) {
+    return { label: r.transferred_to_agent_name, muted: false };
+  }
+  if (r.transferred_to_agent_id != null) {
+    return { label: `(Agent #${r.transferred_to_agent_id})`, muted: true };
+  }
+  if (r.status === "monitoring") {
+    return { label: "Awaiting agent…", muted: true };
+  }
+  if (r.status === "stale") {
+    return { label: "(No agent recorded)", muted: true };
+  }
+  return { label: "(Unknown agent)", muted: true };
+}
+
 export function TransferTable({ rows }: Props) {
   if (rows.length === 0) {
     return (
@@ -47,6 +66,7 @@ export function TransferTable({ rows }: Props) {
         <tbody>
           {rows.map((r) => {
             const status = formatStatus(r.status);
+            const agent = formatReceivingAgent(r);
             return (
               <tr key={r.id} className="border-t border-slate-800 align-top">
                 <td className="px-3 py-2 text-slate-300">
@@ -67,10 +87,10 @@ export function TransferTable({ rows }: Props) {
                 </td>
                 <td className="px-3 py-2 text-slate-400">{r.lead.source ?? "—"}</td>
                 <td className="px-3 py-2">
-                  {r.transferred_to_agent_name ?? (
-                    <span className="text-slate-500">
-                      {r.status === "monitoring" ? "Watching…" : "—"}
-                    </span>
+                  {agent.muted ? (
+                    <span className="text-slate-500 italic">{agent.label}</span>
+                  ) : (
+                    agent.label
                   )}
                 </td>
                 <td className="px-3 py-2">

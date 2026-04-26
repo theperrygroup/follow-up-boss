@@ -10,6 +10,12 @@ export function isoPlusMinutes(minutes: number, base: Date = new Date()): string
   return new Date(base.getTime() + minutes * 60_000).toISOString();
 }
 
+export function nextCheckDelayMinutes(ageMinutes: number): 1 | 5 | 10 {
+  if (ageMinutes < 10) return 1;
+  if (ageMinutes < 30) return 5;
+  return 10;
+}
+
 export function isoFloor(value: string, granularity: "hour" | "day"): string {
   const d = new Date(value);
   if (granularity === "hour") {
