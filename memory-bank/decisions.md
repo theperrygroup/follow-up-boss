@@ -72,3 +72,46 @@
 **Reason:** Cloudflare Pages `_redirects` with status `200` only routes within the same zone; it cannot proxy `*.pages.dev → *.workers.dev`. Empirically confirmed during deploy: `/api/...` returned the SPA shell instead of JSON.
 **Rejected alternatives:** Continuing to fight `_redirects` (impossible by design); putting Pages and Worker behind a Worker route on a custom domain (correct long-term answer; deferred until we own a domain to point at this).
 **Do not suggest:** Re-enabling `credentials: "include"` while `Access-Control-Allow-Origin: *` is in use, or putting `_redirects` back as the cross-origin path.
+
+---
+
+### 2026-04-25: Separate operational status from human QA review status
+**Decided:** Keep `transfer_events.status` strictly for monitoring lifecycle (`monitoring` / `resolved` / `stale`) and add a separate durable QA field (`qa_status` with `pending` / `approved` / `rejected`, plus `qa_status_at`) for human call-audit labeling and downstream reporting.
+**Reason:** One column cannot safely represent both automation lifecycle state and human quality disposition without ambiguity, reporting errors, and brittle UI behavior.
+**Rejected alternatives:** Reusing `transfer_events.status` for QA labels (breaks sweep logic and existing status filters); storing QA only in front-end state (not durable for audit/reporting).
+**Do not suggest:** Overloading lifecycle `status` with QA outcomes or adding a manual save workflow for QA selection.
+
+---
+
+### 2026-04-26: Preserve `leads.tag_state_json` outside the `peopleTagsCreated` path
+**Decided:** Split the lead upsert into two methods on `Db` (`apps/api/src/services/d1.ts`): `upsertLeadFromPerson(person)` is the only caller allowed to mutate `tag_state_json` and is used exclusively from `processPersonTagsChange` (the `peopleTagsCreated` handler); a new sibling `upsertLeadProfile(person)` refreshes phone / email / source / `last_seen_assigned_user_id` only and is used by the `peopleUpdated` handler (`maybeResolveTransfer` for both the monitoring and no-monitoring branches) and by the `sweepMonitoring` cron. New rows are still seeded with the literal `'[]'` empty tag list on insert; the conflict UPDATE clause for `upsertLeadProfile` does not list `tag_state_json` at all.
+**Reason:** FUB does not guarantee delivery order between `peopleTagsCreated` and `peopleUpdated` (or between either and the next sweep tick). The previous single-method upsert overwrote `tag_state_json` with FUB's then-current tag list on every call, so any non-tag webhook (or sweep cycle) that landed before the matching `peopleTagsCreated` would push the diff baseline forward and cause `diffNewIsaTags` to return empty — silently dropping the `tag_events` insert and (for `ISA_TRANSFER_SUCCESSFUL`) the `transfer_events` monitoring start.
+**Rejected alternatives:** Adding a boolean opts flag (e.g. `{ syncTagState }`) to the existing method (subtle conditional behavior; default would either keep the bug or quietly change the sole tag-aware caller); moving the diff into `peopleUpdated` as a fallback (adds dedupe complexity that D1 cannot do atomically without a carefully designed unique constraint on `tag_events` — see the separate decision on accepting that residual risk); writing `tag_state_json = COALESCE(...)` in the existing path (still fragile under cross-handler races).
+**Do not suggest:** Reintroducing `tag_state_json = excluded.tag_state_json` in `upsertLeadProfile`'s conflict UPDATE; calling `upsertLeadFromPerson` from `peopleUpdated`, the cron sweep, or any other path that did not just observe a tag-creation event; collapsing the two methods back into one without an alternative cross-handler tag-state guard.
+
+---
+
+### 2026-04-26: No `peopleUpdated` tag-diff fallback (accepted residual risk)
+**Decided:** Do not run `diffNewIsaTags` from the `peopleUpdated` webhook as a defensive fallback for the case where FUB might fail to emit `peopleTagsCreated` for an ISA tag. Continue to rely on `peopleTagsCreated` as the sole authoritative tag-event source.
+**Reason:** All observed FUB traffic during smoke testing fired `peopleTagsCreated` reliably (579 entries in `webhook_log` during the audit window), and the bug fix above (preserving `tag_state_json` outside that path) is sufficient to keep the diff baseline stable across out-of-order deliveries. Adding a second tag-diff site would require dedupe protection on both `tag_events` and `transfer_events` to avoid duplicate inserts when both webhooks land with non-empty diffs, and D1 cannot do a transactional check-then-insert across statements; any safe implementation needs a deliberately designed compound unique index that accommodates legitimate re-tagging.
+**Rejected alternatives:** Running `processPersonTagsChange` from `peopleUpdated` immediately (creates duplicate `tag_events` / `transfer_events` rows on simultaneous deliveries); adding a coarse `(fub_person_id, tag, day)` unique constraint without further design (would block legitimate same-day re-applies that the analytics depend on).
+**Revisit when:** `webhook_log` shows `peopleUpdated` events for an ISA-tagged person without a matching `peopleTagsCreated` for the same tag in a sustained way, OR the FUB API contract changes to make `peopleTagsCreated` non-authoritative.
+**Do not suggest:** Wiring `processPersonTagsChange` (or any tag-diff logic) into the `peopleUpdated` handler without first landing a vetted dedupe key.
+
+---
+
+### 2026-04-26: `eventId`-based dedupe is the canonical webhook-replay defense
+**Decided:** Continue to rely solely on the existing `webhook_log (event, event_id)` partial-unique index (`uq_webhook_log_event_id`, defined in `0001_init.sql` and short-circuited at the top of each handler via `Db.logWebhook`) for FUB webhook replay protection. No additional dedupe layer (e.g. body hashing, time-bucketed compound keys) will be added.
+**Reason:** Every FUB delivery observed against the live Worker has carried a non-null `eventId`, so the existing partial-unique index plus the early `Db.logWebhook` short-circuit already protect against the realistic replay path. Commit `567616d` additionally tightened the downstream traceability story by fixing `processPersonTagsChange` to record the real `body.eventId` in `tag_events.raw_json` (it had previously stored `occurredAt` under the `eventId` key), so the in-app trail and the dedupe key now agree.
+**Rejected alternatives:** Hashing the full body as a fallback dedupe key for null-`eventId` deliveries (no observed traffic; adds storage and CPU cost); using a `(event, person_id, occurred_at)` tuple as a secondary key (false positives on legitimate re-applies, especially at coarse occurred_at resolution).
+**Revisit when:** FUB starts delivering webhooks with a missing or empty `eventId`, OR `webhook_log` shows duplicate-row accidents that slip past the existing partial-unique index.
+**Do not suggest:** Removing the `event_id`-based duplicate check at the top of `Db.logWebhook`, dropping `uq_webhook_log_event_id`, or adding a hand-rolled body-hash dedupe column without a concrete failure mode justifying it.
+
+---
+
+### 2026-04-26: Empty `webhook_log` rows for `callsCreated` is the expected baseline
+**Decided:** Treat the absence of `callsCreated` rows in `webhook_log` as expected when no inbound calls have happened in the window. Verification of the `callsCreated` subscription's *health* must come from the FUB owner-API listing (`GET /v1/webhooks` keyed by event/url), not from row counts in our database.
+**Reason:** During the audit, `webhook_log` had 0 `callsCreated` rows for the smoke window even though the subscription was live and correctly registered (verified via the owner API as id `252` pointing at `/webhooks/callsCreated` on the live Worker). Inferring "subscription is broken" from "0 rows" would be a category error: an inactive call queue produces zero deliveries by design.
+**Rejected alternatives:** Adding a synthetic heartbeat call from the Worker to FUB to keep the row count non-zero (pollutes real call analytics); building a dashboard alert that fires on "no `callsCreated` in N hours" (high false-positive rate during quiet periods).
+**Revisit when:** A real call is placed in FUB (e.g. via the dialer) and no matching `callsCreated` row appears in `webhook_log` within minutes — that *would* indicate a subscription or signature regression and should be investigated.
+**Do not suggest:** Treating `SELECT COUNT(*) FROM webhook_log WHERE event = 'callsCreated'` as a liveness probe, or removing the `callsCreated` subscription because the count is zero.

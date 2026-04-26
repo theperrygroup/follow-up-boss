@@ -12,7 +12,7 @@ export async function corsMiddleware(
 
   if (c.req.method === "OPTIONS") {
     const headers = new Headers({
-      "Access-Control-Allow-Methods": "GET,POST,PUT,DELETE,OPTIONS",
+      "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
       "Access-Control-Allow-Headers":
         "Content-Type,Authorization,Cf-Access-Jwt-Assertion,X-FUB-Signature",
       "Access-Control-Max-Age": "86400",

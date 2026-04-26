@@ -1,10 +1,13 @@
 import { Hono } from "hono";
 import type { AppContext } from "../env.js";
+import { Db } from "../services/d1.js";
 import { ISA_TAGS, isIsaTag } from "@fub-isa/shared/tags";
 import type { IsaTag } from "@fub-isa/shared/tags";
 import type {
+  AgentReceiveLeaderboardRow,
   KpiSummary,
   LeaderboardRow,
+  TransferQaStatus,
   TransferEventDetail,
   TransferStatBucket,
 } from "@fub-isa/shared/types";
@@ -12,6 +15,7 @@ import { clampRange } from "../lib/time.js";
 import { bucketKey } from "../lib/buckets.js";
 
 export const statsRoute = new Hono<AppContext>();
+const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
 
 statsRoute.get("/transfers", async (c) => {
   const url = new URL(c.req.url);
@@ -90,6 +94,7 @@ statsRoute.get("/leaderboard", async (c) => {
   const url = new URL(c.req.url);
   const fromParam = url.searchParams.get("from") ?? undefined;
   const toParam = url.searchParams.get("to") ?? undefined;
+  const isaIdParam = url.searchParams.get("isaId");
   let range: { from: string; to: string };
   try {
     range = clampRange(fromParam, toParam);
@@ -97,7 +102,16 @@ statsRoute.get("/leaderboard", async (c) => {
     return c.json({ error: (err as Error).message }, 400);
   }
 
-  const sql = `
+  const params: (string | number)[] = [range.from, range.to];
+  let isaClause = "";
+  if (isaIdParam) {
+    const id = parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    isaClause = "AND te.isa_user_id = ?";
+    params.push(id);
+  }
+
+  const isaSql = `
     SELECT te.isa_user_id AS isa_user_id,
            i.name AS isa_name,
            SUM(CASE WHEN te.tag = 'ISA_TRANSFER_SUCCESSFUL' THEN 1 ELSE 0 END) AS successful,
@@ -108,18 +122,42 @@ statsRoute.get("/leaderboard", async (c) => {
            SUM(CASE WHEN te.tag = 'ISA-Viewed' THEN 1 ELSE 0 END) AS viewed,
            COUNT(*) AS total_touches
     FROM tag_events te
-    LEFT JOIN isas i ON i.fub_user_id = te.isa_user_id
+    INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
     WHERE te.occurred_at >= ?
       AND te.occurred_at < ?
       AND te.isa_user_id IS NOT NULL
+      ${isaClause}
     GROUP BY te.isa_user_id, i.name
     ORDER BY successful DESC, total_touches DESC
   `;
-  const rows = await c.env.DB.prepare(sql)
-    .bind(range.from, range.to)
+  const rows = await c.env.DB.prepare(isaSql)
+    .bind(...params)
     .all<LeaderboardRow>();
 
-  return c.json({ from: range.from, to: range.to, rows: rows.results ?? [] });
+  const agentSql = `
+    SELECT te.transferred_to_agent_id AS agent_user_id,
+           ag.name AS agent_name,
+           COUNT(*) AS transfers_received
+    FROM transfer_events te
+    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1
+    LEFT JOIN isas ag ON ag.fub_user_id = te.transferred_to_agent_id
+    WHERE te.transferred_at >= ?
+      AND te.transferred_at < ?
+      AND te.transferred_to_agent_id IS NOT NULL
+      ${isaClause}
+    GROUP BY te.transferred_to_agent_id, ag.name
+    ORDER BY transfers_received DESC
+  `;
+  const agentRows = await c.env.DB.prepare(agentSql)
+    .bind(...params)
+    .all<AgentReceiveLeaderboardRow>();
+
+  return c.json({
+    from: range.from,
+    to: range.to,
+    rows: rows.results ?? [],
+    agent_rows: agentRows.results ?? [],
+  });
 });
 
 statsRoute.get("/summary", async (c) => {
@@ -220,6 +258,8 @@ statsRoute.get("/transfer-events", async (c) => {
     transferred_to_agent_name: string | null;
     agent_assigned_at: string | null;
     monitor_until: string;
+    qa_status: TransferQaStatus;
+    qa_status_at: string | null;
     lead_phone: string | null;
     lead_email: string | null;
     lead_source: string | null;
@@ -269,6 +309,8 @@ statsRoute.get("/transfer-events", async (c) => {
     transferred_to_agent_name: r.transferred_to_agent_name,
     agent_assigned_at: r.agent_assigned_at,
     monitor_until: r.monitor_until,
+    qa_status: r.qa_status,
+    qa_status_at: r.qa_status_at,
     lead: {
       phone: r.lead_phone,
       email: r.lead_email,
@@ -279,6 +321,26 @@ statsRoute.get("/transfer-events", async (c) => {
   }));
 
   return c.json({ from: range.from, to: range.to, rows: detail });
+});
+
+statsRoute.patch("/transfer-events/:id/qa-status", async (c) => {
+  const transferId = parseInt(c.req.param("id"), 10);
+  if (!Number.isFinite(transferId)) return c.json({ error: "bad transfer id" }, 400);
+
+  const body = await c.req.json<{ qaStatus?: string }>();
+  const qaStatus = body.qaStatus;
+  if (!qaStatus || !TRANSFER_QA_STATUSES.includes(qaStatus as TransferQaStatus)) {
+    return c.json({ error: "bad qaStatus" }, 400);
+  }
+
+  const db = new Db(c.env);
+  const updated = await db.updateTransferQaStatus({
+    transferId,
+    qaStatus: qaStatus as TransferQaStatus,
+  });
+  if (!updated) return c.json({ error: "transfer not found" }, 404);
+
+  return c.json(updated);
 });
 
 statsRoute.get("/tags", (c) => c.json({ tags: ISA_TAGS }));

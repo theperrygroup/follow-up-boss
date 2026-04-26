@@ -1,11 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type {
+  AgentReceiveLeaderboardRow,
   IsaRow,
   KpiSummary,
-  LeaderboardRow,
   TransferEventDetail,
+  TransferQaStatus,
   TransferStatBucket,
 } from "@fub-isa/shared/types";
+import { AgentReceiveLeaderboard } from "../components/AgentReceiveLeaderboard.js";
 import { api } from "../lib/api.js";
 import { KpiStrip } from "../components/KpiStrip.js";
 import { Leaderboard } from "../components/Leaderboard.js";
@@ -27,7 +29,10 @@ export function Dashboard() {
   const [isas, setIsas] = useState<IsaRow[]>([]);
   const [summary, setSummary] = useState<KpiSummary | null>(null);
   const [transfers, setTransfers] = useState<TransferStatBucket[]>([]);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [leaderboard, setLeaderboard] = useState<
+    Awaited<ReturnType<typeof api.leaderboard>>["rows"]
+  >([]);
+  const [agentLeaderboard, setAgentLeaderboard] = useState<AgentReceiveLeaderboardRow[]>([]);
   const [details, setDetails] = useState<TransferEventDetail[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +68,7 @@ export function Dashboard() {
         tag: range.tag,
         isaId: range.isaId,
       }),
-      api.leaderboard(range.fromIso, range.toIso),
+      api.leaderboard(range.fromIso, range.toIso, { isaId: range.isaId }),
       api.transferEvents({
         from: range.fromIso,
         to: range.toIso,
@@ -75,6 +80,7 @@ export function Dashboard() {
         setSummary(s);
         setTransfers(t.rows);
         setLeaderboard(lb.rows);
+        setAgentLeaderboard(lb.agent_rows);
         setDetails(det.rows);
       })
       .catch((err) => !cancelled && setError((err as Error).message))
@@ -83,6 +89,41 @@ export function Dashboard() {
       cancelled = true;
     };
   }, [range.fromIso, range.toIso, range.granularity, range.tag, range.isaId]);
+
+  const handleQaStatusChange = useCallback(
+    async (transferId: number, qaStatus: TransferQaStatus) => {
+      const previous = details;
+      setDetails((rows) =>
+        rows.map((row) =>
+          row.id === transferId
+            ? {
+                ...row,
+                qa_status: qaStatus,
+                qa_status_at: new Date().toISOString(),
+              }
+            : row,
+        ),
+      );
+      try {
+        const updated = await api.updateTransferQaStatus(transferId, qaStatus);
+        setDetails((rows) =>
+          rows.map((row) =>
+            row.id === transferId
+              ? {
+                  ...row,
+                  qa_status: updated.qa_status,
+                  qa_status_at: updated.qa_status_at,
+                }
+              : row,
+          ),
+        );
+      } catch (err) {
+        setDetails(previous);
+        setError((err as Error).message);
+      }
+    },
+    [details],
+  );
 
   const rangeLabel = useMemo(() => {
     return `${new Date(range.fromIso).toLocaleString()} → ${new Date(range.toIso).toLocaleString()}`;
@@ -119,8 +160,10 @@ export function Dashboard() {
           <Suspense fallback={ChartFallback}>
             <TransferChart rows={transfers} granularity={range.granularity} />
           </Suspense>
-          <SectionTitle>ISA leaderboard</SectionTitle>
+          <SectionTitle>ISA leaderboard (selected ISAs)</SectionTitle>
           <Leaderboard rows={leaderboard} />
+          <SectionTitle>Receiving agents leaderboard</SectionTitle>
+          <AgentReceiveLeaderboard rows={agentLeaderboard} />
         </div>
         <div className="space-y-4">
           <LiveFeed />
@@ -129,7 +172,7 @@ export function Dashboard() {
 
       <section className="space-y-3">
         <SectionTitle>Transfer detail</SectionTitle>
-        <TransferTable rows={details} />
+        <TransferTable rows={details} onQaStatusChange={handleQaStatusChange} />
       </section>
 
       {error && (

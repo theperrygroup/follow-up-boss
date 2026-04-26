@@ -184,11 +184,11 @@ async function maybeResolveTransfer(
   const monitoring = await db.listMonitoringForPerson(fubPersonId);
   if (monitoring.length === 0) {
     const person = await fub.getPerson(fubPersonId).catch(() => null);
-    if (person) await db.upsertLeadFromPerson(person);
+    if (person) await db.upsertLeadProfile(person);
     return;
   }
   const person = await fub.getPerson(fubPersonId);
-  await db.upsertLeadFromPerson(person);
+  await db.upsertLeadProfile(person);
 
   const newAssignee =
     typeof person.assignedUserId === "number" ? person.assignedUserId : null;

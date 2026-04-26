@@ -31,13 +31,18 @@ const env = {
   ...process.env,
 };
 
-const apiKey = env.FOLLOW_UP_BOSS_API_KEY;
+// FUB restricts /webhooks (list / create / delete) to account-owner API
+// keys. Prefer the owner key if it's available locally so this script
+// works against `apps/api/.env` without manual key swapping; fall back to
+// the runtime sub-user key when an owner key isn't provided.
+const apiKey = env.FOLLOW_UP_BOSS_OWNER_API_KEY ?? env.FOLLOW_UP_BOSS_API_KEY;
+const apiKeyKind = env.FOLLOW_UP_BOSS_OWNER_API_KEY ? "owner" : "standard";
 const xSystem = env.FOLLOW_UP_BOSS_X_SYSTEM ?? "ThePerryGroupBarry";
 const xSystemKey = env.FOLLOW_UP_BOSS_X_SYSTEM_KEY;
 
 if (!apiKey || !xSystemKey) {
   console.error(
-    "Missing FOLLOW_UP_BOSS_API_KEY or FOLLOW_UP_BOSS_X_SYSTEM_KEY in environment / .env / .dev.vars.",
+    "Missing FUB API key (set FOLLOW_UP_BOSS_OWNER_API_KEY for owner-only webhook admin, or FOLLOW_UP_BOSS_API_KEY) and/or FOLLOW_UP_BOSS_X_SYSTEM_KEY in environment / .env / .dev.vars.",
   );
   process.exit(1);
 }
@@ -91,6 +96,7 @@ async function createWebhook(event, url) {
 
 async function main() {
   console.log(`Target Worker: ${WORKER_URL}`);
+  console.log(`FUB API key kind: ${apiKeyKind}`);
   const existing = await listWebhooks();
   console.log(`Existing webhooks: ${existing.length}`);
 

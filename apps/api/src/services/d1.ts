@@ -1,6 +1,7 @@
 import type { Env } from "../env.js";
 import type { FubPerson } from "./fub.js";
 import type { IsaTag } from "@fub-isa/shared/tags";
+import type { TransferQaStatus } from "@fub-isa/shared/types";
 import { isoPlusMinutes } from "../lib/time.js";
 
 export class Db {
@@ -57,6 +58,13 @@ export class Db {
       .run();
   }
 
+  /**
+   * Tag-aware lead upsert. Reads the prior `tag_state_json` so callers can
+   * compute a tag diff, then overwrites `tag_state_json` with the person's
+   * current tag list. Only call this from the `peopleTagsCreated` path —
+   * other webhook/cron paths must use {@link upsertLeadProfile} so they do
+   * not race with the tag-diff and silently drop newly-applied ISA tags.
+   */
   async upsertLeadFromPerson(
     person: FubPerson,
   ): Promise<{ previousTags: string[] }> {
@@ -111,6 +119,39 @@ export class Db {
       .run();
 
     return { previousTags };
+  }
+
+  /**
+   * Profile-only lead upsert. Refreshes phone / email / source / assignment
+   * fields without touching `tag_state_json`, so a `peopleUpdated` webhook
+   * (or the monitoring sweep) can land out-of-order with `peopleTagsCreated`
+   * without invalidating the tag-diff baseline. New rows are seeded with the
+   * default empty tag list `'[]'`; existing rows preserve their stored tag
+   * state.
+   */
+  async upsertLeadProfile(person: FubPerson): Promise<void> {
+    const phone = person.phones?.find((p) => p.value)?.value ?? null;
+    const email = person.emails?.find((e) => e.value)?.value ?? null;
+    const leadUrl = person.sourceUrl ?? null;
+    const sourceId = typeof person.sourceId === "number" ? person.sourceId : null;
+    const source = person.source ?? null;
+    const assignedUserId =
+      typeof person.assignedUserId === "number" ? person.assignedUserId : null;
+
+    await this.env.DB.prepare(
+      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+       ON CONFLICT(fub_person_id) DO UPDATE SET
+         phone = COALESCE(excluded.phone, leads.phone),
+         email = COALESCE(excluded.email, leads.email),
+         source = COALESCE(excluded.source, leads.source),
+         source_id = COALESCE(excluded.source_id, leads.source_id),
+         lead_url = COALESCE(excluded.lead_url, leads.lead_url),
+         last_seen_assigned_user_id = excluded.last_seen_assigned_user_id,
+         updated_at = excluded.updated_at`,
+    )
+      .bind(person.id, phone, email, source, sourceId, leadUrl, assignedUserId)
+      .run();
   }
 
   async insertTagEvent(args: {
@@ -265,6 +306,22 @@ export class Db {
     )
       .bind(transferId)
       .run();
+  }
+
+  async updateTransferQaStatus(args: {
+    transferId: number;
+    qaStatus: TransferQaStatus;
+  }): Promise<{ id: number; qa_status: TransferQaStatus; qa_status_at: string } | null> {
+    const updated = await this.env.DB.prepare(
+      `UPDATE transfer_events
+       SET qa_status = ?,
+           qa_status_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       WHERE id = ?
+       RETURNING id, qa_status, qa_status_at`,
+    )
+      .bind(args.qaStatus, args.transferId)
+      .first<{ id: number; qa_status: TransferQaStatus; qa_status_at: string }>();
+    return updated ?? null;
   }
 
   async upsertCall(args: {

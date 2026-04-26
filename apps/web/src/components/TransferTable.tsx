@@ -1,7 +1,8 @@
-import type { TransferEventDetail } from "@fub-isa/shared/types";
+import type { TransferEventDetail, TransferQaStatus } from "@fub-isa/shared/types";
 
 interface Props {
   rows: TransferEventDetail[];
+  onQaStatusChange: (transferId: number, qaStatus: TransferQaStatus) => void;
 }
 
 function formatStatus(s: TransferEventDetail["status"]): { label: string; cls: string } {
@@ -40,7 +41,18 @@ function formatReceivingAgent(r: TransferEventDetail): {
   return { label: "(Unknown agent)", muted: true };
 }
 
-export function TransferTable({ rows }: Props) {
+function formatQaStatusLabel(status: TransferQaStatus): string {
+  switch (status) {
+    case "approved":
+      return "Approved";
+    case "rejected":
+      return "Rejected";
+    default:
+      return "Pending";
+  }
+}
+
+export function TransferTable({ rows, onQaStatusChange }: Props) {
   if (rows.length === 0) {
     return (
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-500">
@@ -60,6 +72,7 @@ export function TransferTable({ rows }: Props) {
             <th className="px-3 py-2 text-left">Source</th>
             <th className="px-3 py-2 text-left">Transferred to</th>
             <th className="px-3 py-2 text-left">Status</th>
+            <th className="px-3 py-2 text-left">Quality review</th>
             <th className="px-3 py-2 text-left">Calls</th>
           </tr>
         </thead>
@@ -99,6 +112,24 @@ export function TransferTable({ rows }: Props) {
                   >
                     {status.label}
                   </span>
+                </td>
+                <td className="px-3 py-2">
+                  <label className="sr-only" htmlFor={`qa-status-${r.id}`}>
+                    Quality review status
+                  </label>
+                  <select
+                    id={`qa-status-${r.id}`}
+                    className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                    value={r.qa_status}
+                    onChange={(event) => {
+                      void onQaStatusChange(r.id, event.target.value as TransferQaStatus);
+                    }}
+                    aria-label={`Quality review status for transfer ${r.id}`}
+                  >
+                    <option value="pending">{formatQaStatusLabel("pending")}</option>
+                    <option value="approved">{formatQaStatusLabel("approved")}</option>
+                    <option value="rejected">{formatQaStatusLabel("rejected")}</option>
+                  </select>
                 </td>
                 <td className="px-3 py-2 text-slate-300">
                   {r.calls.length === 0 ? (

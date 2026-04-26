@@ -1,7 +1,8 @@
 import type {
   IsaRow,
   KpiSummary,
-  LeaderboardRow,
+  LeaderboardResponse,
+  TransferQaStatus,
   TransferEventDetail,
   TransferStatBucket,
 } from "@fub-isa/shared/types";
@@ -52,8 +53,14 @@ export const api = {
     if (opts.isaId) sp.set("isaId", String(opts.isaId));
     return get(`/api/stats/transfers?${sp.toString()}`);
   },
-  leaderboard(from: string, to: string): Promise<{ rows: LeaderboardRow[] }> {
-    return get(`/api/stats/leaderboard?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  leaderboard(
+    from: string,
+    to: string,
+    opts?: { isaId?: number },
+  ): Promise<LeaderboardResponse> {
+    const sp = new URLSearchParams({ from, to });
+    if (opts?.isaId) sp.set("isaId", String(opts.isaId));
+    return get(`/api/stats/leaderboard?${sp.toString()}`);
   },
   transferEvents(opts: {
     from: string;
@@ -65,6 +72,12 @@ export const api = {
     if (opts.status) sp.set("status", opts.status);
     if (opts.isaId) sp.set("isaId", String(opts.isaId));
     return get(`/api/stats/transfer-events?${sp.toString()}`);
+  },
+  updateTransferQaStatus(
+    id: number,
+    qaStatus: TransferQaStatus,
+  ): Promise<{ id: number; qa_status: TransferQaStatus; qa_status_at: string }> {
+    return request("PATCH", `/api/stats/transfer-events/${id}/qa-status`, { qaStatus });
   },
   isas(): Promise<{ rows: IsaRow[] }> {
     return get("/api/isas");

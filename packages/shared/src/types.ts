@@ -3,6 +3,7 @@ import type { IsaTag } from "./tags.js";
 export type Granularity = "hour" | "day";
 
 export type TransferStatus = "monitoring" | "resolved" | "stale";
+export type TransferQaStatus = "pending" | "approved" | "rejected";
 
 export interface IsaRow {
   fub_user_id: number;
@@ -42,6 +43,8 @@ export interface TransferEventRow {
   agent_assigned_at: string | null;
   lead_snapshot_json: string;
   monitor_until: string;
+  qa_status: TransferQaStatus;
+  qa_status_at: string | null;
 }
 
 export interface CallRow {
@@ -75,6 +78,19 @@ export interface LeaderboardRow {
   total_touches: number;
 }
 
+export interface AgentReceiveLeaderboardRow {
+  agent_user_id: number;
+  agent_name: string | null;
+  transfers_received: number;
+}
+
+export interface LeaderboardResponse {
+  from: string;
+  to: string;
+  rows: LeaderboardRow[];
+  agent_rows: AgentReceiveLeaderboardRow[];
+}
+
 export interface KpiSummary {
   from: string;
   to: string;
@@ -99,6 +115,8 @@ export interface TransferEventDetail {
   transferred_to_agent_name: string | null;
   agent_assigned_at: string | null;
   monitor_until: string;
+  qa_status: TransferQaStatus;
+  qa_status_at: string | null;
   lead: {
     phone: string | null;
     email: string | null;

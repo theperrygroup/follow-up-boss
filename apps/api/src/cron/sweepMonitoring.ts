@@ -32,7 +32,7 @@ export async function sweepMonitoring(env: Env): Promise<{
     let person = null;
     try {
       person = await fub.getPerson(row.fub_person_id);
-      await db.upsertLeadFromPerson(person);
+      await db.upsertLeadProfile(person);
     } catch (err) {
       console.error("sweepMonitoring fetch error", row.id, err);
       errors++;

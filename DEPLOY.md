@@ -70,6 +70,32 @@ npm run deploy:api
 
 Note the printed Worker URL, e.g. `https://fub-isa-api.<sub>.workers.dev`.
 
+### Re-deploys after schema changes
+
+Whenever a change adds files under `apps/api/migrations/`, treat the
+migration application **and** the file commit as part of the same change as
+the Worker deploy. Skipping either side leaves the repo, the deployed code,
+and the live D1 schema out of step:
+
+1. **Commit the migration file in the same PR as any code that depends on
+   its columns.** The migration file is the source of truth for the remote
+   schema; an applied-but-uncommitted migration leaves fresh clones out of
+   step.
+2. **Run `npm run migrate:remote` before `npm run deploy:api`.** Skipping
+   this leaves the Worker reading or writing columns that don't exist in
+   D1, which surfaces as `SQLITE_ERROR: no such column …` at request time.
+3. **Verify the schema landed:**
+
+   ```bash
+   npx wrangler d1 execute fub-isa --remote --command "SELECT name FROM d1_migrations ORDER BY id"
+   npx wrangler d1 execute fub-isa --remote --command "PRAGMA table_info(transfer_events)"
+   ```
+
+   (or `PRAGMA table_info(<changed-table>)`).
+4. **Sanity-check git:** `git ls-files apps/api/migrations/` should match
+   `ls apps/api/migrations/` — no `??` (untracked) migration files in
+   `git status`.
+
 ## 6. Sync the ISA roster from FUB
 
 ```bash
@@ -158,6 +184,16 @@ Visit `https://fub-isa-web.pages.dev/`. You should:
 - **Webhooks aren't firing**: `npx wrangler tail` and look for the
   `peopleTagsCreated` POSTs. Confirm the URL matches what FUB is sending using
   `npm run register:webhooks` again.
+- **`npm run register:webhooks` returns `403 Only the account owner may access webhooks`**:
+  the FUB `/webhooks` endpoint is owner-only. Set
+  `FOLLOW_UP_BOSS_OWNER_API_KEY` in `apps/api/.env` (the script prefers it
+  automatically). The runtime sub-user `FOLLOW_UP_BOSS_API_KEY` cannot list
+  or repair webhook subscriptions.
+- **Worker logs `SQLITE_ERROR: no such column …`**: the deployed Worker is
+  reading/writing a column that hasn't been applied to remote D1. See
+  "[Re-deploys after schema changes](#re-deploys-after-schema-changes)" — run
+  `npm run migrate:remote`, verify with `PRAGMA table_info(<table>)`, then
+  redeploy.
 - **Cron isn't running locally**: Miniflare doesn't trigger crons by default.
   Use `npx wrangler dev --test-scheduled`, then visit
   `http://localhost:8787/__scheduled`.
