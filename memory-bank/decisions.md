@@ -16,3 +16,19 @@
 **Reason:** Single internal name for the project while keeping the PyPI distribution name `follow-up-boss` unchanged.
 **Rejected alternatives:** Renaming the PyPI package to match the codename (would break installs and imports).
 **Do not suggest:** Dropping the codename from new docs or referring to the repo only by the folder name when a human-facing label is appropriate.
+
+---
+
+### 2026-04-25: README and Cursor rules match Python client reality
+**Decided:** README states clearly that **theperrygroup/follow-up-boss** is the canonical remote for *this* codebase (not a parallel “effort elsewhere”). `.cursorrules` and `memory-bank/techContext.md` describe the Python `follow_up_boss` / `tests` layout and stack, not Node/Express/Prisma.
+**Reason:** Avoid misleading contributors and assistants about repo identity and technology.
+**Rejected alternatives:** Leaving a Node-oriented `.cursorrules` “for future app work” (would contradict the actual repository contents).
+**Do not suggest:** Reintroducing an Express/`src/` stack description for this repo without an explicit project scope change.
+
+---
+
+### 2026-04-25: Memory-bank canonical remote references corrected
+**Decided:** Memory-bank files must use **theperrygroup/follow-up-boss** as the canonical GitHub remote; **Hephaestus** remains an internal codename only.
+**Reason:** Contradictory remote names in internal docs cause contributor confusion and conflict with actual git configuration.
+**Rejected alternatives:** Keeping a codename-based remote alias in memory-bank while using `theperrygroup/follow-up-boss` in README and package metadata.
+**Do not suggest:** Treating the internal codename as a separate repository remote unless the repository is explicitly renamed.

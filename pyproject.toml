@@ -53,10 +53,10 @@ mcp = [
 follow-up-boss-mcp = "follow_up_boss.mcp_server:main"
 
 [project.urls]
-Homepage = "https://github.com/theperrygroup/hephaestus"
-Repository = "https://github.com/theperrygroup/hephaestus"
-Documentation = "https://github.com/theperrygroup/hephaestus#readme"
-"Bug Tracker" = "https://github.com/theperrygroup/hephaestus/issues"
+Homepage = "https://github.com/theperrygroup/follow-up-boss"
+Repository = "https://github.com/theperrygroup/follow-up-boss"
+Documentation = "https://github.com/theperrygroup/follow-up-boss#readme"
+"Bug Tracker" = "https://github.com/theperrygroup/follow-up-boss/issues"
 
 [tool.setuptools.packages.find]
 include = ["follow_up_boss*"]

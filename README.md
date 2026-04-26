@@ -2,7 +2,9 @@
 
 **Project codename:** Hephaestus
 
-Source and issues for this effort are in **[theperrygroup/hephaestus](https://github.com/theperrygroup/hephaestus)** on GitHub, separate from the org’s **[follow-up-boss](https://github.com/theperrygroup/follow-up-boss)** repository used for other work.
+**Hephaestus** is the internal codename for *this* Python client library. Source code, issues, and pull requests live in **[theperrygroup/follow-up-boss](https://github.com/theperrygroup/follow-up-boss)** on GitHub (same repository you clone for development). The PyPI package name remains **`follow-up-boss`**.
+
+**Visibility:** **Private** on GitHub — only organization members and invited collaborators can clone the repo or open issues and pull requests.
 
 A comprehensive Python client library for the Follow Up Boss API, providing easy access to all Follow Up Boss endpoints with full type safety and thorough documentation.
 
@@ -317,9 +319,11 @@ client = FollowUpBossApiClient(
 
 ### Setup
 
+Clone **this** repository from GitHub: **[theperrygroup/follow-up-boss](https://github.com/theperrygroup/follow-up-boss)**. You need access if the repository is private.
+
 ```bash
-git clone https://github.com/theperrygroup/hephaestus.git
-cd hephaestus
+git clone https://github.com/theperrygroup/follow-up-boss.git
+cd follow-up-boss
 pip install -e ".[dev]"
 ```
 
@@ -344,15 +348,14 @@ mypy follow_up_boss
 
 ## Contributing
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes
-4. Add tests for your changes
-5. Ensure all tests pass (`pytest`)
-6. Format your code (`black` and `isort`)
-7. Commit your changes (`git commit -m 'Add amazing feature'`)
-8. Push to the branch (`git push origin feature/amazing-feature`)
-9. Open a Pull Request
+1. Clone **this** repo (`theperrygroup/follow-up-boss`) with access granted, then create a feature branch (`git checkout -b feature/amazing-feature`)
+2. Make your changes
+3. Add tests for your changes
+4. Ensure all tests pass (`pytest`)
+5. Format your code (`black` and `isort`)
+6. Commit your changes (`git commit -m 'Add amazing feature'`)
+7. Push to the branch (`git push origin feature/amazing-feature`)
+8. Open a Pull Request on **theperrygroup/follow-up-boss**
 
 ## License
 
@@ -362,9 +365,9 @@ This project is licensed under the MIT License - see the LICENSE file for detail
 
 For questions, issues, or feature requests, please:
 
-1. Check the [documentation](https://github.com/theperrygroup/hephaestus#readme)
-2. Search [existing issues](https://github.com/theperrygroup/hephaestus/issues)
-3. Create a [new issue](https://github.com/theperrygroup/hephaestus/issues/new) if needed
+1. Check the [documentation](https://github.com/theperrygroup/follow-up-boss#readme)
+2. Search [existing issues](https://github.com/theperrygroup/follow-up-boss/issues)
+3. Create a [new issue](https://github.com/theperrygroup/follow-up-boss/issues/new) if needed
 
 ## Changelog
 

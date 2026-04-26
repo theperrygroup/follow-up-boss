@@ -2,28 +2,30 @@
 
 **Codename:** Hephaestus
 
-## Confirmed Stack
-| Layer        | Choice          | Notes                        |
-|--------------|-----------------|------------------------------|
-| Runtime      | Node.js LTS     |                              |
-| Framework    | Express.js      |                              |
-| Frontend     | React           |                              |
-| ORM          | Prisma          |                              |
-| Database     | PostgreSQL      | Running in Docker container  |
-| Auth         | [JWT / Session] | Decide and fill in           |
-| Logger       | Pino            |                              |
-| Validation   | Zod             |                              |
-| HTTP Client  | Axios           | Configured per service       |
-| Infra        | Docker + VPS    | Hostinger, Cloudflare DNS    |
+## Confirmed stack
 
-## Package Manager
-npm (do not switch to pnpm/yarn mid-project without updating this)
+| Layer        | Choice                         | Notes                                                |
+|--------------|--------------------------------|------------------------------------------------------|
+| Language     | Python 3.8+                    | See `pyproject.toml`                                 |
+| Distribution | `follow-up-boss` (PyPI name)   | Import package `follow_up_boss`                      |
+| HTTP client  | `requests`                     | Sync API calls in `follow_up_boss/client.py`       |
+| Config       | `python-dotenv` / env vars   | e.g. `FOLLOW_UP_BOSS_API_KEY`, optional X-System     |
+| Tests        | pytest, pytest-cov           | Under `tests/`                                       |
+| Quality      | black, isort, mypy, flake8   | Dev optional-deps in `pyproject.toml`              |
+| Optional     | fastmcp, pydantic, uvloop    | `[project.optional-dependencies]` → `mcp`          |
 
-## Environment Files
-- .env.local → local dev
-- .env.production → prod (never committed to git)
-- .env.example → committed, all keys no values
+## Package layout
 
-## Key Architectural Decisions
-[Cursor will read this to avoid re-suggesting things already decided. Fill in as you go.]
-See decisions.md for full log.
+- **`follow_up_boss/`** — SDK modules (client, resources, pagination, webhooks helpers, MCP entrypoint)
+- **`tests/`** — pytest modules
+
+This repository is **not** a Node/Express/React/Prisma application; there is no `src/` Express layout or app database layer in-tree.
+
+## Environment
+
+- API credentials and optional system headers via environment variables (see README and `follow_up_boss/client.py` defaults)
+- Do not commit real `.env` files with secrets
+
+## Key architectural decisions
+
+See `memory-bank/decisions.md` for the full log. Cursor should read that file before proposing stack or layout changes that contradict this document.

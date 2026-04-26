@@ -3,24 +3,35 @@
 **Codename:** Hephaestus
 
 ## What This Is
-[Describe your dashboard in 2-3 sentences. What does it monitor, manage, or display?]
+Hephaestus is the internal codename for this Python SDK for the Follow Up Boss REST API.
+The package (`follow-up-boss`, import `follow_up_boss`) provides endpoint wrappers,
+shared client behavior, and helper utilities so integrations can automate CRM workflows
+without hand-writing HTTP calls.
 
 ## Primary Users
-[Who uses this — internal team, clients, admins only?]
+- Internal engineers at The Perry Group building Follow Up Boss automations and integrations
+- Technical collaborators with private-repo access who contribute endpoint coverage and tests
+- Tooling maintainers using the optional MCP server interface
 
 ## Core Features (Phase 1)
-- [ ] [Feature 1]
-- [ ] [Feature 2]
-- [ ] [Feature 3]
+- [x] Comprehensive Follow Up Boss endpoint coverage through resource modules in `follow_up_boss/`
+- [x] Shared client auth, pagination support, and error handling utilities for reliable API usage
+- [x] Webhook helpers and an optional MCP server entrypoint for AI/tool integrations
+- [x] Pytest suite in `tests/` that mirrors package modules and protects behavior
 
 ## Integrations / APIs
-- [List external APIs, webhooks, or data sources — e.g. Stripe, GitHub, Zapier, custom APIs]
+- Follow Up Boss REST API (`https://docs.followupboss.com/`)
+- Follow Up Boss webhook payload/signing flows (helpers in `follow_up_boss/webhook_utils.py`)
+- Optional MCP runtime dependencies (`fastmcp`, `pydantic`, `uvloop`) for `follow_up_boss/mcp_server.py`
 
 ## Non-Negotiables
-- Must run inside Docker on VPS
-- Auth required on all dashboard routes
-- Webhook providers: [list them]
-- [Add your own hard requirements here]
+- Keep the canonical repository remote as `theperrygroup/follow-up-boss` (private)
+- Preserve backward compatibility for public methods unless a versioned break is documented
+- Keep core client behavior synchronous `requests`-based unless explicitly scoped otherwise
+- Require test updates for behavior changes and maintain code quality tooling (`black`, `isort`, `mypy`, `flake8`)
+- Never commit real credentials; API keys and system headers come from env vars or constructor args
 
 ## Out of Scope (Phase 1)
-- [Things you explicitly do NOT want built yet — prevents AI from adding them]
+- Building a separate dashboard/web app, route auth layer, or VPS deployment stack
+- Introducing Node/Express/Prisma architecture into this Python SDK repository
+- Renaming the published package/import names (`follow-up-boss` / `follow_up_boss`)

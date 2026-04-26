@@ -2,22 +2,26 @@
 
 **Codename:** Hephaestus
 
-## ✅ Done
-- [ ] (nothing yet — fill as you go)
+## Done
 
-## 🔄 In Progress
-- [ ] Project scaffolding and folder structure
-- [ ] Docker Compose setup (app + db containers)
+- [x] README: Hephaestus vs GitHub remotes clarified; setup/contributing wording aligned
+- [x] `.cursorrules`: stack and folder layout match Python client (`follow_up_boss`, `tests`)
+- [x] `memory-bank/techContext.md`: Python stack table and layout (no Node/Prisma)
+- [x] `memory-bank/activeContext.md` + `memory-bank/decisions.md`: canonical GitHub remote corrected to `theperrygroup/follow-up-boss`
+- [x] `memory-bank/projectBrief.md`: replaced template placeholders with concrete Python SDK project details
 
-## 📋 Up Next
-- [ ] Database schema (initial models)
-- [ ] Auth middleware
-- [ ] First API route group
-- [ ] Webhook ingestion endpoint
-- [ ] Dashboard UI shell
+## In progress
 
-## ❌ Blocked
-(none yet)
+- [ ] (none)
 
-## 💡 Backlog / Phase 2
-- [ ] [Ideas that are out of scope for now]
+## Up next
+
+- [ ] Continue user-priority SDK work (endpoint coverage, tests, docs, MCP as requested)
+
+## Blocked
+
+(none)
+
+## Backlog / phase 2
+
+- [ ] Add future roadmap items only when explicitly requested
