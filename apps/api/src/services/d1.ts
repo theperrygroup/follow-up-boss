@@ -1,0 +1,300 @@
+import type { Env } from "../env.js";
+import type { FubPerson } from "./fub.js";
+import type { IsaTag } from "@fub-isa/shared/tags";
+
+export class Db {
+  constructor(private readonly env: Env) {}
+
+  async logWebhook(args: {
+    event: string;
+    eventId: string | null;
+    signatureOk: boolean;
+    body: unknown;
+  }): Promise<{ duplicate: boolean }> {
+    if (args.eventId) {
+      const existing = await this.env.DB.prepare(
+        `SELECT id FROM webhook_log WHERE event = ? AND event_id = ?`,
+      )
+        .bind(args.event, args.eventId)
+        .first<{ id: number }>();
+      if (existing) return { duplicate: true };
+    }
+    await this.env.DB.prepare(
+      `INSERT INTO webhook_log (event, event_id, signature_ok, body_json) VALUES (?, ?, ?, ?)`,
+    )
+      .bind(
+        args.event,
+        args.eventId,
+        args.signatureOk ? 1 : 0,
+        JSON.stringify(args.body),
+      )
+      .run();
+    return { duplicate: false };
+  }
+
+  async upsertIsaFromPerson(person: FubPerson): Promise<void> {
+    if (!person.assignedUserId) return;
+    await this.env.DB.prepare(
+      `INSERT INTO isas (fub_user_id, name, active)
+       VALUES (?, ?, 1)
+       ON CONFLICT(fub_user_id) DO UPDATE SET
+         name = COALESCE(excluded.name, isas.name)`,
+    )
+      .bind(person.assignedUserId, person.assignedTo ?? null)
+      .run();
+  }
+
+  async upsertIsa(opts: { id: number; name?: string | null; email?: string | null }): Promise<void> {
+    await this.env.DB.prepare(
+      `INSERT INTO isas (fub_user_id, name, email, active)
+       VALUES (?, ?, ?, 1)
+       ON CONFLICT(fub_user_id) DO UPDATE SET
+         name = COALESCE(excluded.name, isas.name),
+         email = COALESCE(excluded.email, isas.email)`,
+    )
+      .bind(opts.id, opts.name ?? null, opts.email ?? null)
+      .run();
+  }
+
+  async upsertLeadFromPerson(
+    person: FubPerson,
+  ): Promise<{ previousTags: string[] }> {
+    const phone = person.phones?.find((p) => p.value)?.value ?? null;
+    const email = person.emails?.find((e) => e.value)?.value ?? null;
+    const leadUrl = person.sourceUrl ?? null;
+    const sourceId = typeof person.sourceId === "number" ? person.sourceId : null;
+    const source = person.source ?? null;
+    const assignedUserId =
+      typeof person.assignedUserId === "number" ? person.assignedUserId : null;
+    const currentTags = Array.isArray(person.tags) ? person.tags : [];
+
+    const prevRow = await this.env.DB.prepare(
+      `SELECT tag_state_json FROM leads WHERE fub_person_id = ?`,
+    )
+      .bind(person.id)
+      .first<{ tag_state_json: string }>();
+
+    let previousTags: string[] = [];
+    if (prevRow?.tag_state_json) {
+      try {
+        const parsed = JSON.parse(prevRow.tag_state_json);
+        if (Array.isArray(parsed)) previousTags = parsed.map(String);
+      } catch {
+        previousTags = [];
+      }
+    }
+
+    await this.env.DB.prepare(
+      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+       ON CONFLICT(fub_person_id) DO UPDATE SET
+         phone = COALESCE(excluded.phone, leads.phone),
+         email = COALESCE(excluded.email, leads.email),
+         source = COALESCE(excluded.source, leads.source),
+         source_id = COALESCE(excluded.source_id, leads.source_id),
+         lead_url = COALESCE(excluded.lead_url, leads.lead_url),
+         last_seen_assigned_user_id = excluded.last_seen_assigned_user_id,
+         tag_state_json = excluded.tag_state_json,
+         updated_at = excluded.updated_at`,
+    )
+      .bind(
+        person.id,
+        phone,
+        email,
+        source,
+        sourceId,
+        leadUrl,
+        assignedUserId,
+        JSON.stringify(currentTags),
+      )
+      .run();
+
+    return { previousTags };
+  }
+
+  async insertTagEvent(args: {
+    tag: IsaTag;
+    fubPersonId: number;
+    isaUserId: number | null;
+    occurredAt: string;
+    raw: unknown;
+  }): Promise<void> {
+    await this.env.DB.prepare(
+      `INSERT INTO tag_events (tag, fub_person_id, isa_user_id, occurred_at, raw_json)
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        args.tag,
+        args.fubPersonId,
+        args.isaUserId,
+        args.occurredAt,
+        JSON.stringify(args.raw),
+      )
+      .run();
+  }
+
+  async openTransferEvent(args: {
+    fubPersonId: number;
+    isaUserId: number | null;
+    transferredAt: string;
+    leadSnapshot: unknown;
+    monitorUntil: string;
+  }): Promise<number> {
+    const result = await this.env.DB.prepare(
+      `INSERT INTO transfer_events (fub_person_id, isa_user_id, transferred_at, lead_snapshot_json, monitor_until)
+       VALUES (?, ?, ?, ?, ?)
+       RETURNING id`,
+    )
+      .bind(
+        args.fubPersonId,
+        args.isaUserId,
+        args.transferredAt,
+        JSON.stringify(args.leadSnapshot),
+        args.monitorUntil,
+      )
+      .first<{ id: number }>();
+    if (!result) throw new Error("Failed to insert transfer_events row");
+    return result.id;
+  }
+
+  async listMonitoringForPerson(fubPersonId: number): Promise<
+    Array<{
+      id: number;
+      isa_user_id: number | null;
+      transferred_at: string;
+      monitor_until: string;
+    }>
+  > {
+    const r = await this.env.DB.prepare(
+      `SELECT id, isa_user_id, transferred_at, monitor_until
+       FROM transfer_events
+       WHERE fub_person_id = ?
+         AND status = 'monitoring'
+       ORDER BY transferred_at DESC`,
+    )
+      .bind(fubPersonId)
+      .all<{
+        id: number;
+        isa_user_id: number | null;
+        transferred_at: string;
+        monitor_until: string;
+      }>();
+    return r.results ?? [];
+  }
+
+  async resolveTransfer(args: {
+    transferId: number;
+    agentId: number;
+    assignedAt: string;
+  }): Promise<void> {
+    await this.env.DB.prepare(
+      `UPDATE transfer_events
+       SET status = 'resolved',
+           transferred_to_agent_id = ?,
+           agent_assigned_at = ?
+       WHERE id = ?
+         AND status = 'monitoring'`,
+    )
+      .bind(args.agentId, args.assignedAt, args.transferId)
+      .run();
+  }
+
+  async listExpiredMonitoring(limit = 50): Promise<
+    Array<{
+      id: number;
+      fub_person_id: number;
+      isa_user_id: number | null;
+      transferred_at: string;
+      monitor_until: string;
+    }>
+  > {
+    const r = await this.env.DB.prepare(
+      `SELECT id, fub_person_id, isa_user_id, transferred_at, monitor_until
+       FROM transfer_events
+       WHERE status = 'monitoring'
+         AND monitor_until <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+       ORDER BY monitor_until ASC
+       LIMIT ?`,
+    )
+      .bind(limit)
+      .all<{
+        id: number;
+        fub_person_id: number;
+        isa_user_id: number | null;
+        transferred_at: string;
+        monitor_until: string;
+      }>();
+    return r.results ?? [];
+  }
+
+  async markStale(transferId: number): Promise<void> {
+    await this.env.DB.prepare(
+      `UPDATE transfer_events SET status = 'stale' WHERE id = ? AND status = 'monitoring'`,
+    )
+      .bind(transferId)
+      .run();
+  }
+
+  async upsertCall(args: {
+    fubCallId: number;
+    fubPersonId: number;
+    transferEventId: number | null;
+    calledAt: string;
+    durationSeconds: number;
+    outcome: string | null;
+    isIncoming: boolean;
+    recordingUrl: string | null;
+    raw: unknown;
+  }): Promise<void> {
+    await this.env.DB.prepare(
+      `INSERT INTO calls (fub_call_id, fub_person_id, transfer_event_id, called_at, duration_seconds, outcome, is_incoming, recording_url, raw_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(fub_call_id) DO UPDATE SET
+         transfer_event_id = COALESCE(excluded.transfer_event_id, calls.transfer_event_id),
+         called_at = excluded.called_at,
+         duration_seconds = excluded.duration_seconds,
+         outcome = COALESCE(excluded.outcome, calls.outcome),
+         is_incoming = excluded.is_incoming,
+         recording_url = COALESCE(excluded.recording_url, calls.recording_url),
+         raw_json = excluded.raw_json`,
+    )
+      .bind(
+        args.fubCallId,
+        args.fubPersonId,
+        args.transferEventId,
+        args.calledAt,
+        args.durationSeconds,
+        args.outcome,
+        args.isIncoming ? 1 : 0,
+        args.recordingUrl,
+        JSON.stringify(args.raw),
+      )
+      .run();
+  }
+
+  async findRecentTransferForPerson(
+    fubPersonId: number,
+    sinceIso: string,
+  ): Promise<{ id: number } | null> {
+    const r = await this.env.DB.prepare(
+      `SELECT id FROM transfer_events
+       WHERE fub_person_id = ?
+         AND transferred_at >= ?
+       ORDER BY transferred_at DESC
+       LIMIT 1`,
+    )
+      .bind(fubPersonId, sinceIso)
+      .first<{ id: number }>();
+    return r ?? null;
+  }
+
+  async pruneWebhookLog(retentionDays: number): Promise<number> {
+    const days = Number.isFinite(retentionDays) && retentionDays > 0 ? Math.floor(retentionDays) : 30;
+    const r = await this.env.DB.prepare(
+      `DELETE FROM webhook_log WHERE received_at < datetime('now', ?)`,
+    )
+      .bind(`-${days} days`)
+      .run();
+    return r.meta?.changes ?? 0;
+  }
+}

@@ -1,0 +1,3 @@
+/api/*       https://fub-isa-api.YOUR-WORKERS-SUBDOMAIN.workers.dev/api/:splat   200
+/webhooks/*  https://fub-isa-api.YOUR-WORKERS-SUBDOMAIN.workers.dev/webhooks/:splat 200
+/healthz     https://fub-isa-api.YOUR-WORKERS-SUBDOMAIN.workers.dev/healthz 200

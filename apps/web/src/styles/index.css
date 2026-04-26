@@ -1,0 +1,15 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  font-family: theme("fontFamily.sans");
+  background: linear-gradient(180deg, #020617 0%, #0f172a 100%);
+  min-height: 100vh;
+}

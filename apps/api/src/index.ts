@@ -1,0 +1,63 @@
+import { Hono } from "hono";
+import type { AppContext, Env } from "./env.js";
+import { corsMiddleware } from "./lib/cors.js";
+import { statsRoute } from "./routes/stats.js";
+import { isasRoute } from "./routes/isas.js";
+import { eventsRoute } from "./routes/events.js";
+import { aiRoute } from "./routes/ai.js";
+import {
+  handleCallsCreated,
+  handlePeopleTagsCreated,
+  handlePeopleUpdated,
+} from "./webhooks/handlers.js";
+import { sweepMonitoring } from "./cron/sweepMonitoring.js";
+import { accessGuard } from "./lib/access.js";
+
+const app = new Hono<AppContext>();
+
+app.use("*", corsMiddleware);
+
+app.get("/", (c) =>
+  c.json({
+    service: "fub-isa-api",
+    version: "0.1.0",
+    env: c.env.ENVIRONMENT,
+    time: new Date().toISOString(),
+  }),
+);
+
+app.get("/healthz", async (c) => {
+  try {
+    const r = await c.env.DB.prepare("SELECT 1 AS ok").first<{ ok: number }>();
+    return c.json({ ok: r?.ok === 1 });
+  } catch (err) {
+    return c.json({ ok: false, error: (err as Error).message }, 500);
+  }
+});
+
+app.post("/webhooks/peopleTagsCreated", handlePeopleTagsCreated);
+app.post("/webhooks/peopleUpdated", handlePeopleUpdated);
+app.post("/webhooks/callsCreated", handleCallsCreated);
+
+app.use("/api/*", async (c, next) => {
+  const guard = accessGuard({
+    teamDomain: c.env.CF_ACCESS_TEAM_DOMAIN,
+    audience: c.env.CF_ACCESS_AUD,
+  });
+  return guard(c, next);
+});
+app.route("/api/stats", statsRoute);
+app.route("/api/isas", isasRoute);
+app.route("/api/events", eventsRoute);
+app.route("/api/ai", aiRoute);
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      sweepMonitoring(env)
+        .then((r) => console.log("sweepMonitoring", r))
+        .catch((err) => console.error("sweepMonitoring failed", err)),
+    );
+  },
+};

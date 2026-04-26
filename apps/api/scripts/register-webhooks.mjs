@@ -1,0 +1,124 @@
+#!/usr/bin/env node
+import process from "node:process";
+import { readFileSync } from "node:fs";
+
+const WORKER_URL = process.env.WORKER_URL;
+if (!WORKER_URL) {
+  console.error("WORKER_URL env var is required (e.g. https://fub-isa-api.<sub>.workers.dev).");
+  process.exit(1);
+}
+
+function loadDotenv(path) {
+  try {
+    const text = readFileSync(path, "utf8");
+    const out = {};
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq < 0) continue;
+      out[trimmed.slice(0, eq)] = trimmed.slice(eq + 1);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+const env = {
+  ...loadDotenv(`${process.cwd()}/.dev.vars`),
+  ...loadDotenv(`${process.cwd()}/.env`),
+  ...process.env,
+};
+
+const apiKey = env.FOLLOW_UP_BOSS_API_KEY;
+const xSystem = env.FOLLOW_UP_BOSS_X_SYSTEM ?? "ThePerryGroupBarry";
+const xSystemKey = env.FOLLOW_UP_BOSS_X_SYSTEM_KEY;
+
+if (!apiKey || !xSystemKey) {
+  console.error(
+    "Missing FOLLOW_UP_BOSS_API_KEY or FOLLOW_UP_BOSS_X_SYSTEM_KEY in environment / .env / .dev.vars.",
+  );
+  process.exit(1);
+}
+
+const TARGET_EVENTS = [
+  { event: "peopleTagsCreated", path: "/webhooks/peopleTagsCreated" },
+  { event: "peopleUpdated", path: "/webhooks/peopleUpdated" },
+  { event: "callsCreated", path: "/webhooks/callsCreated" },
+];
+
+function authHeader() {
+  return `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}`;
+}
+
+function headers() {
+  return {
+    Accept: "application/json",
+    "Content-Type": "application/json",
+    Authorization: authHeader(),
+    "X-System": xSystem,
+    "X-System-Key": xSystemKey,
+  };
+}
+
+async function listWebhooks() {
+  const res = await fetch("https://api.followupboss.com/v1/webhooks", { headers: headers() });
+  if (!res.ok) throw new Error(`GET /webhooks -> ${res.status}: ${await res.text()}`);
+  const json = await res.json();
+  return json.webhooks ?? [];
+}
+
+async function deleteWebhook(id) {
+  const res = await fetch(`https://api.followupboss.com/v1/webhooks/${id}`, {
+    method: "DELETE",
+    headers: headers(),
+  });
+  if (!res.ok && res.status !== 204) {
+    throw new Error(`DELETE /webhooks/${id} -> ${res.status}: ${await res.text()}`);
+  }
+}
+
+async function createWebhook(event, url) {
+  const res = await fetch("https://api.followupboss.com/v1/webhooks", {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify({ event, url }),
+  });
+  if (!res.ok) throw new Error(`POST /webhooks -> ${res.status}: ${await res.text()}`);
+  return res.json();
+}
+
+async function main() {
+  console.log(`Target Worker: ${WORKER_URL}`);
+  const existing = await listWebhooks();
+  console.log(`Existing webhooks: ${existing.length}`);
+
+  for (const target of TARGET_EVENTS) {
+    const desiredUrl = `${WORKER_URL}${target.path}`;
+    const matches = existing.filter(
+      (w) => w.event === target.event && w.url.startsWith(WORKER_URL.replace(/\/+$/, "")),
+    );
+
+    let kept = false;
+    for (const m of matches) {
+      if (m.url === desiredUrl && !kept) {
+        console.log(`OK  ${target.event} -> ${m.url}`);
+        kept = true;
+        continue;
+      }
+      console.log(`DEL ${target.event} (stale) ${m.url}`);
+      await deleteWebhook(m.id);
+    }
+
+    if (!kept) {
+      const created = await createWebhook(target.event, desiredUrl);
+      console.log(`NEW ${target.event} -> ${created.url} (id=${created.id})`);
+    }
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

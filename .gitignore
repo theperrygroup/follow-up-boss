@@ -137,3 +137,11 @@ Thumbs.db
 
 # Cursor
 .cursor/
+
+# JS / TS workspace (apps/api Worker, apps/web Pages, packages/shared)
+node_modules/
+.wrangler/
+.dev.vars
+apps/web/dist/
+packages/*/dist/
+coverage/

@@ -8,6 +8,8 @@
 
 A comprehensive Python client library for the Follow Up Boss API, providing easy access to all Follow Up Boss endpoints with full type safety and thorough documentation.
 
+> **Polyglot monorepo:** This repository now also hosts the **ISA Live Transfer Dashboard** — a Cloudflare-native (Workers + Pages + D1) TypeScript app under `apps/` and `packages/`. See [ISA Live Transfer Dashboard](#isa-live-transfer-dashboard) below and [`DEPLOY.md`](DEPLOY.md) for runbooks.
+
 ## Features
 
 - **Complete API Coverage**: Support for all Follow Up Boss API endpoints
@@ -423,6 +425,39 @@ For questions, issues, or feature requests, please:
 
 - [Follow Up Boss API Documentation](https://followupboss.com/api/)
 - [Follow Up Boss](https://followupboss.com/) - The official Follow Up Boss platform
+
+---
+
+## ISA Live Transfer Dashboard
+
+A Cloudflare-native real-time dashboard for tracking Inside Sales Agent (ISA) live-transfer performance in Follow Up Boss. The dashboard ingests FUB webhooks (`peopleTagsCreated`, `peopleUpdated`, `callsCreated`), persists structured events in Cloudflare D1, and renders metrics through a React + Vite UI hosted on Cloudflare Pages.
+
+### Stack
+
+- **Frontend:** Cloudflare Pages (Vite + React + TypeScript + Recharts)
+- **Backend:** Cloudflare Workers (Hono)
+- **Database:** Cloudflare D1 (SQLite)
+- **AI (scaffolded):** Cloudflare Workers AI + AI Gateway (`/compat/chat/completions` for Anthropic / OpenAI / DeepSeek; direct fetch for Kimi)
+
+### Layout
+
+```
+apps/api          # Cloudflare Worker (Hono) — webhooks, REST API, cron
+apps/web          # Cloudflare Pages — React dashboard
+packages/shared   # Shared TypeScript types and tag enums
+```
+
+### Quick reference
+
+```bash
+npm install
+npm run typecheck
+npm test
+npm run dev:api    # http://localhost:8787
+npm run dev:web    # http://localhost:5173
+```
+
+For the full first-time setup, deploy steps, secrets, D1 provisioning, FUB webhook registration, and end-to-end verification, see [`DEPLOY.md`](DEPLOY.md).
 
 ---
 

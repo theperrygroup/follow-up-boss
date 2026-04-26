@@ -1,0 +1,143 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import type {
+  IsaRow,
+  KpiSummary,
+  LeaderboardRow,
+  TransferEventDetail,
+  TransferStatBucket,
+} from "@fub-isa/shared/types";
+import { api } from "../lib/api.js";
+import { KpiStrip } from "../components/KpiStrip.js";
+import { Leaderboard } from "../components/Leaderboard.js";
+import { LiveFeed } from "../components/LiveFeed.js";
+import { TransferTable } from "../components/TransferTable.js";
+import { RangeControls, defaultRange, type RangeState } from "../components/RangeControls.js";
+
+const TransferChart = lazy(() =>
+  import("../components/TransferChart.js").then((m) => ({ default: m.TransferChart })),
+);
+
+const ChartFallback = (
+  <div className="h-80 rounded-xl border border-slate-800 bg-slate-900/60 animate-pulse" />
+);
+
+export function Dashboard() {
+  const [range, setRange] = useState<RangeState>(() => defaultRange());
+  const [isas, setIsas] = useState<IsaRow[]>([]);
+  const [summary, setSummary] = useState<KpiSummary | null>(null);
+  const [transfers, setTransfers] = useState<TransferStatBucket[]>([]);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
+  const [details, setDetails] = useState<TransferEventDetail[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .isas()
+      .then((r) => {
+        if (!cancelled) setIsas(r.rows);
+      })
+      .catch((err) => !cancelled && setError((err as Error).message));
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    Promise.all([
+      api.summary(range.fromIso, range.toIso),
+      api.transfers({
+        from: range.fromIso,
+        to: range.toIso,
+        granularity: range.granularity,
+        tag: range.tag,
+        isaId: range.isaId,
+      }),
+      api.leaderboard(range.fromIso, range.toIso),
+      api.transferEvents({
+        from: range.fromIso,
+        to: range.toIso,
+        isaId: range.isaId,
+      }),
+    ])
+      .then(([s, t, lb, det]) => {
+        if (cancelled) return;
+        setSummary(s);
+        setTransfers(t.rows);
+        setLeaderboard(lb.rows);
+        setDetails(det.rows);
+      })
+      .catch((err) => !cancelled && setError((err as Error).message))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [range.fromIso, range.toIso, range.granularity, range.tag, range.isaId]);
+
+  const rangeLabel = useMemo(() => {
+    return `${new Date(range.fromIso).toLocaleString()} → ${new Date(range.toIso).toLocaleString()}`;
+  }, [range.fromIso, range.toIso]);
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 lg:px-8">
+      <header className="flex flex-col gap-1">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          ISA Live Transfer Dashboard
+        </h1>
+        <p className="text-sm text-slate-400">
+          Follow Up Boss · {rangeLabel}
+        </p>
+      </header>
+
+      <RangeControls value={range} onChange={setRange} isas={isas} />
+
+      <KpiStrip summary={summary} loading={loading} />
+
+      <section className="grid gap-4 lg:grid-cols-3">
+        <div className="lg:col-span-2 space-y-4">
+          <SectionTitle subtitle={`${summary?.successful ?? 0} successful transfers in range`}>
+            Successful transfers by ISA
+          </SectionTitle>
+          <Suspense fallback={ChartFallback}>
+            <TransferChart rows={transfers} granularity={range.granularity} />
+          </Suspense>
+          <SectionTitle>ISA leaderboard</SectionTitle>
+          <Leaderboard rows={leaderboard} />
+        </div>
+        <div className="space-y-4">
+          <LiveFeed />
+        </div>
+      </section>
+
+      <section className="space-y-3">
+        <SectionTitle>Transfer detail</SectionTitle>
+        <TransferTable rows={details} />
+      </section>
+
+      {error && (
+        <div className="fixed bottom-4 right-4 rounded-lg border border-red-700 bg-red-950/80 px-3 py-2 text-sm text-red-200">
+          {error}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SectionTitle({
+  children,
+  subtitle,
+}: {
+  children: React.ReactNode;
+  subtitle?: string;
+}) {
+  return (
+    <div>
+      <h2 className="text-lg font-semibold">{children}</h2>
+      {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+    </div>
+  );
+}

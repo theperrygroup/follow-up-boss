@@ -1,0 +1,31 @@
+name = "fub-isa-api"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[observability]
+enabled = true
+
+[vars]
+FUB_BASE_URL = "https://api.followupboss.com/v1"
+FUB_X_SYSTEM = "ThePerryGroupBarry"
+MONITOR_WINDOW_MINUTES = "15"
+WEBHOOK_LOG_RETENTION_DAYS = "30"
+APP_TZ = "America/Denver"
+ENVIRONMENT = "production"
+PUBLIC_WEB_ORIGIN = "*"
+CF_ACCESS_TEAM_DOMAIN = ""
+CF_ACCESS_AUD = ""
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fub-isa"
+database_id = "REPLACE_WITH_D1_ID_AFTER_CREATE"
+migrations_dir = "migrations"
+
+[ai]
+binding = "AI"
+
+[triggers]
+crons = ["* * * * *"]

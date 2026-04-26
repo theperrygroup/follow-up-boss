@@ -1,0 +1,30 @@
+{
+  "name": "fub-isa-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "ISA live-transfer dashboard for Follow Up Boss, running on Cloudflare Workers + Pages + D1.",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace apps/api run dev",
+    "dev:web": "npm --workspace apps/web run dev",
+    "build:web": "npm --workspace apps/web run build",
+    "deploy:api": "npm --workspace apps/api run deploy",
+    "deploy:web": "npm --workspace apps/web run deploy",
+    "migrate:local": "npm --workspace apps/api run migrate:local",
+    "migrate:remote": "npm --workspace apps/api run migrate:remote",
+    "register:webhooks": "npm --workspace apps/api run register:webhooks",
+    "lint": "npm --workspace apps/api run lint && npm --workspace apps/web run lint",
+    "typecheck": "npm --workspace apps/api run typecheck && npm --workspace apps/web run typecheck",
+    "test": "npm --workspace apps/api run test"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "wrangler": "^3.95.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
