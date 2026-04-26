@@ -1,0 +1,77 @@
+import type {
+  IsaRow,
+  KpiSummary,
+  LeaderboardRow,
+  TransferEventDetail,
+  TransferStatBucket,
+} from "@fub-isa/shared/types";
+import type { IsaTag } from "@fub-isa/shared/tags";
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, { credentials: "include" });
+  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  return (await res.json()) as T;
+}
+
+export const api = {
+  summary(from: string, to: string): Promise<KpiSummary> {
+    return get(`/api/stats/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  },
+  transfers(opts: {
+    from: string;
+    to: string;
+    granularity: "hour" | "day";
+    tag?: IsaTag;
+    isaId?: number;
+  }): Promise<{
+    from: string;
+    to: string;
+    granularity: "hour" | "day";
+    tag: IsaTag;
+    rows: TransferStatBucket[];
+  }> {
+    const sp = new URLSearchParams({
+      from: opts.from,
+      to: opts.to,
+      granularity: opts.granularity,
+    });
+    if (opts.tag) sp.set("tag", opts.tag);
+    if (opts.isaId) sp.set("isaId", String(opts.isaId));
+    return get(`/api/stats/transfers?${sp.toString()}`);
+  },
+  leaderboard(from: string, to: string): Promise<{ rows: LeaderboardRow[] }> {
+    return get(`/api/stats/leaderboard?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+  },
+  transferEvents(opts: {
+    from: string;
+    to: string;
+    status?: string;
+    isaId?: number;
+  }): Promise<{ rows: TransferEventDetail[] }> {
+    const sp = new URLSearchParams({ from: opts.from, to: opts.to });
+    if (opts.status) sp.set("status", opts.status);
+    if (opts.isaId) sp.set("isaId", String(opts.isaId));
+    return get(`/api/stats/transfer-events?${sp.toString()}`);
+  },
+  isas(): Promise<{ rows: IsaRow[] }> {
+    return get("/api/isas");
+  },
+  recentEvents(limit = 50): Promise<{
+    rows: Array<{
+      id: number;
+      tag: IsaTag;
+      fub_person_id: number;
+      isa_user_id: number | null;
+      occurred_at: string;
+      isa_name: string | null;
+      lead_phone: string | null;
+      lead_email: string | null;
+      lead_source: string | null;
+      lead_url: string | null;
+    }>;
+  }> {
+    return get(`/api/events/recent?limit=${limit}`);
+  },
+};

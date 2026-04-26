@@ -14,8 +14,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib602/
+/lib/
+/lib602/
 parts/
 sdist/
 var/

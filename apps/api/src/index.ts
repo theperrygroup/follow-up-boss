@@ -39,7 +39,18 @@ app.post("/webhooks/peopleTagsCreated", handlePeopleTagsCreated);
 app.post("/webhooks/peopleUpdated", handlePeopleUpdated);
 app.post("/webhooks/callsCreated", handleCallsCreated);
 
+let warnedAccessDisabled = false;
 app.use("/api/*", async (c, next) => {
+  if (
+    !warnedAccessDisabled &&
+    c.env.ENVIRONMENT === "production" &&
+    (!c.env.CF_ACCESS_TEAM_DOMAIN || !c.env.CF_ACCESS_AUD)
+  ) {
+    warnedAccessDisabled = true;
+    console.warn(
+      "Access guard disabled: CF_ACCESS_TEAM_DOMAIN / CF_ACCESS_AUD not set.",
+    );
+  }
   const guard = accessGuard({
     teamDomain: c.env.CF_ACCESS_TEAM_DOMAIN,
     audience: c.env.CF_ACCESS_AUD,
