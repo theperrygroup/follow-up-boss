@@ -10,14 +10,20 @@ import type { IsaTag } from "@fub-isa/shared/tags";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
 
+// `include` so the auth cookie is sent both same-origin (Worker route on
+// isa-web.theperry.group) and cross-origin (e.g. *.pages.dev hitting
+// fub-isa-api.workers.dev directly). For same-origin it is a no-op.
+const FETCH_OPTS: RequestInit = { credentials: "include" };
+
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`);
+  const res = await fetch(`${API_BASE}${path}`, FETCH_OPTS);
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
   return (await res.json()) as T;
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
+    ...FETCH_OPTS,
     method,
     headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -93,6 +99,17 @@ export const api = {
     patch: { active?: boolean; name?: string; email?: string },
   ): Promise<{ ok: boolean }> {
     return request("PUT", `/api/isas/${id}`, patch);
+  },
+  auth: {
+    me(): Promise<{ email: string }> {
+      return get("/api/auth/me");
+    },
+    login(email: string, password: string): Promise<{ email: string }> {
+      return request("POST", "/api/auth/login", { email, password });
+    },
+    logout(): Promise<void> {
+      return request("POST", "/api/auth/logout").then(() => undefined);
+    },
   },
   recentEvents(limit = 50): Promise<{
     rows: Array<{

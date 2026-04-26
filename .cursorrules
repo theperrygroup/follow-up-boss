@@ -117,14 +117,52 @@ Python SDK.
 
 ### Deployment / config
 
-- Production URLs: API → `https://fub-isa-api.tpg-cloudflare.workers.dev`,
-  Web → `https://fub-isa-web.pages.dev`.
-- Cloudflare Access is **deferred for v1**. `accessGuard` self-disables when
-  `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` are empty. Do not remove the guard, the boot
-  warning in `apps/api/src/index.ts`, or the production signature check.
-- Pages calls the Worker cross-origin (CORS). `apps/web/public/_redirects` is a no-op kept
-  for a future same-origin custom-domain setup. Do not put back `credentials: "include"`
-  while `Access-Control-Allow-Origin: *` is in use.
+- Production URLs:
+  - API → `https://fub-isa-api.tpg-cloudflare.workers.dev` (webhooks + workers.dev fallback).
+  - Web → `https://isa-web.theperry.group` (primary, Pages custom domain on
+    `fub-isa-web`) and `https://fub-isa-web.pages.dev` (fallback, same Pages
+    project).
+  - The Worker is also bound to `isa-web.theperry.group/api/*` via a `[[routes]]`
+    block in `apps/api/wrangler.toml`, so the SPA reaches the API same-origin.
+- Cloudflare Access / Zero Trust is **intentionally not used**. `accessGuard`
+  self-disables when `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` are empty (which
+  they are in `[vars]`). Do not remove the guard, the boot warning in
+  `apps/api/src/index.ts`, or the production signature check — the guard is
+  retained as a future kill-switch. Do not `wrangler secret put CF_ACCESS_*`
+  (secrets override vars and would re-enable the gate).
+
+### Auth (Worker-side cookie auth — see 2026-04-26 decision)
+
+- `/api/*` is gated by `cookieGuard` in `apps/api/src/lib/cookieAuth.ts`.
+  Requests must carry a `auth=<base64url-payload>.<hex-hmac>` cookie signed with
+  `AUTH_COOKIE_SECRET` (HMAC-SHA-256). The cookie is HttpOnly, Secure,
+  SameSite=Lax, Path=/, Max-Age=7d.
+- Users live in the `AUTH_USERS_JSON` Worker secret as
+  `[{ "email", "passwordHash" }]`, where `passwordHash` is the
+  `pbkdf2$<iter>$<salt-hex>$<hash-hex>` string emitted by
+  `apps/api/scripts/hash-password.mjs` (Web Crypto PBKDF2-SHA-256, 100k
+  iterations, 16-byte salt, 32-byte derived key). Do not check user records or
+  password hashes into git.
+- `cookieGuard` self-disables (`/api/*` open + boot warning) when either
+  `AUTH_COOKIE_SECRET` or `AUTH_USERS_JSON` is empty in production, mirroring
+  the `accessGuard` kill-switch shape. Local dev (`ENVIRONMENT !== "production"`)
+  also passes through. Webhook signature verification on `/webhooks/*` is
+  unchanged and not gated by this cookie.
+- Auth routes `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`
+  are registered **before** `app.use("/api/*", cookieGuard)` so they remain
+  publicly reachable. The login handler always runs PBKDF2 against the real or a
+  dummy hash to avoid email-enumeration timing leaks.
+
+### Frontend / API origin rules
+
+- `apps/web/.env.production` ships with **`VITE_API_BASE_URL=`** (empty) so the
+  SPA calls `/api/*` same-origin. Do not bake an absolute API URL back in — the
+  Worker route on `isa-web.theperry.group/api/*` and the Pages `_redirects`
+  200-proxy on `*.pages.dev` keep both deployments same-origin. Cookies (and
+  CORS) only behave correctly under that contract.
+- `apps/web/src/lib/api.ts` sends `credentials: "include"` for explicit intent;
+  it is a no-op for same-origin and necessary if a future deployment ever needs
+  cross-origin requests.
 
 ### Code style (TypeScript)
 

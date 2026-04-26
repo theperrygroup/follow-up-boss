@@ -12,6 +12,12 @@ import {
 } from "./webhooks/handlers.js";
 import { sweepMonitoring } from "./cron/sweepMonitoring.js";
 import { accessGuard } from "./lib/access.js";
+import {
+  cookieGuard,
+  loginHandler,
+  logoutHandler,
+  meHandler,
+} from "./lib/cookieAuth.js";
 
 const app = new Hono<AppContext>();
 
@@ -39,24 +45,46 @@ app.post("/webhooks/peopleTagsCreated", handlePeopleTagsCreated);
 app.post("/webhooks/peopleUpdated", handlePeopleUpdated);
 app.post("/webhooks/callsCreated", handleCallsCreated);
 
+app.post("/api/auth/login", loginHandler);
+app.post("/api/auth/logout", logoutHandler);
+app.get("/api/auth/me", meHandler);
+
 let warnedAccessDisabled = false;
+let warnedCookieAuthDisabled = false;
 app.use("/api/*", async (c, next) => {
-  if (
-    !warnedAccessDisabled &&
-    c.env.ENVIRONMENT === "production" &&
-    (!c.env.CF_ACCESS_TEAM_DOMAIN || !c.env.CF_ACCESS_AUD)
-  ) {
-    warnedAccessDisabled = true;
-    console.warn(
-      "Access guard disabled: CF_ACCESS_TEAM_DOMAIN / CF_ACCESS_AUD not set.",
-    );
+  if (c.env.ENVIRONMENT === "production") {
+    if (
+      !warnedAccessDisabled &&
+      (!c.env.CF_ACCESS_TEAM_DOMAIN || !c.env.CF_ACCESS_AUD)
+    ) {
+      warnedAccessDisabled = true;
+      console.warn(
+        "Access guard disabled: CF_ACCESS_TEAM_DOMAIN / CF_ACCESS_AUD not set.",
+      );
+    }
+    if (
+      !warnedCookieAuthDisabled &&
+      (!c.env.AUTH_COOKIE_SECRET || !c.env.AUTH_USERS_JSON)
+    ) {
+      warnedCookieAuthDisabled = true;
+      console.warn(
+        "Cookie auth disabled: AUTH_COOKIE_SECRET / AUTH_USERS_JSON not set. /api/* is wide open.",
+      );
+    }
   }
-  const guard = accessGuard({
+  // accessGuard is retained as a future kill-switch per the 2026-04-26
+  // decisions entry. It self-disables when CF_ACCESS_* are empty.
+  return accessGuard({
     teamDomain: c.env.CF_ACCESS_TEAM_DOMAIN,
     audience: c.env.CF_ACCESS_AUD,
-  });
-  return guard(c, next);
+  })(c, next);
 });
+app.use("/api/*", async (c, next) =>
+  cookieGuard({
+    secret: c.env.AUTH_COOKIE_SECRET,
+    users: c.env.AUTH_USERS_JSON,
+  })(c, next),
+);
 app.route("/api/stats", statsRoute);
 app.route("/api/isas", isasRoute);
 app.route("/api/events", eventsRoute);

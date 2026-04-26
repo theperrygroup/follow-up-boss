@@ -29,7 +29,8 @@
       consolidated `.env.example`, `.gitignore` updated (root-anchored Python
       `lib/` rule).
 - [x] First Cloudflare deploy: Worker (`fub-isa-api.tpg-cloudflare.workers.dev`),
-      D1 (`fub-isa`), Pages (`fub-isa-web.pages.dev`), CORS path for cross-zone
+      D1 (`fub-isa`), Pages (`isa-web.theperry.group` primary +
+      `fub-isa-web.pages.dev` fallback), CORS path for cross-zone
       Pages → Worker calls.
 - [x] FUB webhook reconciliation: switched signing to FUB's actual scheme
       `HMAC-SHA256(X-System-Key, base64(rawBody))` with the `FUB-Signature`
@@ -42,9 +43,33 @@
       `Quality review` selector, CORS allows `PATCH`). Migrations applied to
       remote and local D1 on 2026-04-26; both report no pending migrations and
       `qa_status` / `qa_status_at` columns confirmed on remote.
+- [x] Added "Open in Follow Up Boss" external-link icon to each row in
+      `LiveFeed` and `TransferTable`, alongside the existing source-URL
+      anchor on the lead phone/email. Hardcoded base
+      `https://theperry2.followupboss.com/2/people/view/{id}` via new
+      `apps/web/src/lib/fub.ts` + `apps/web/src/components/FubLeadLink.tsx`
+      (UI-only; typecheck clean).
+- [x] Worker-side signed-cookie auth (Plan B) lands in code, replacing the
+      briefly-considered Cloudflare Access path. New
+      `apps/api/src/lib/cookieAuth.ts` (PBKDF2-SHA-256 hash + verify, HMAC-SHA-256
+      cookie sign + verify, `cookieGuard` middleware mirroring the `accessGuard`
+      kill-switch shape), wired in `apps/api/src/index.ts` so
+      `POST /api/auth/login`, `POST /api/auth/logout`, and `GET /api/auth/me` are
+      public and `/api/*` is gated. Same-origin Worker route added in
+      `apps/api/wrangler.toml` (`isa-web.theperry.group/api/*`); SPA shipped
+      with `VITE_API_BASE_URL=` (empty) plus a new `<AuthGate>` + `<Login>` and
+      a "Sign out" button in the dashboard header. New
+      `apps/api/scripts/hash-password.mjs` mints PBKDF2 strings locally for
+      `AUTH_USERS_JSON`. Vitest suite is now 52/52 passing (18 new
+      `cookieAuth.test.ts` cases).
 
 ## In progress
 
+- [ ] Set `AUTH_COOKIE_SECRET` and `AUTH_USERS_JSON` Worker secrets, redeploy
+      the Worker (so the `isa-web.theperry.group/api/*` route attaches),
+      redeploy Pages, and verify login + signed-cookie request flow in
+      production. See **Immediate Next Step** in `activeContext.md` for the
+      exact commands.
 - [ ] Open PR for `feat/isa-dashboard-monorepo-deploy` against
       `johnbarry-tpg/follow-up-boss:main`.
 
@@ -56,15 +81,16 @@
 
 ### Dashboard follow-ups (post-merge)
 
-- [ ] Lock the dashboard behind Cloudflare Access (Zero Trust) — set
-      `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` and create the Access app.
-- [ ] Custom domain in front of Pages + Worker (so `_redirects` can replace CORS
-      with same-origin proxying).
+- [x] Pages custom domain `isa-web.theperry.group` attached to the
+      `fub-isa-web` project (see 2026-04-26 decisions entry).
+- [ ] Optional: add a Worker custom domain on `theperry.group` (e.g.
+      `isa-api.theperry.group`) so `_redirects` can replace CORS with
+      same-origin proxying and `PUBLIC_WEB_ORIGIN` can be tightened.
 - [ ] AI UI (per-row "Summarize", per-ISA "Coach Notes") wired through Workers AI
       with AI Gateway fallback.
-- [ ] Hardening v2: real-time SSE feed (only when behind Access), additional
-      Vitest coverage for stats route + cron, Sentry-style error reporting, retry
-      semantics for `fetchPerson` enrichment.
+- [ ] Hardening v2: real-time SSE feed, additional Vitest coverage for stats
+      route + cron, Sentry-style error reporting, retry semantics for
+      `fetchPerson` enrichment.
 - [ ] After transfer QA statusing is stable in production, add reporting powered by
       `transfer_events.qa_status` / `qa_status_at` (aggregations + charts + tables
       + exportable reports endpoints).

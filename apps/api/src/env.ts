@@ -29,6 +29,21 @@ export interface Env {
 
   CF_ACCESS_TEAM_DOMAIN?: string;
   CF_ACCESS_AUD?: string;
+
+  /**
+   * 32-byte hex (or any high-entropy string) used to HMAC-sign the auth cookie.
+   * Set via `wrangler secret put AUTH_COOKIE_SECRET`. When empty, cookieGuard
+   * self-disables and meHandler returns `{ email: "auth-disabled" }` so the SPA
+   * does not get stuck on an unsatisfiable login form.
+   */
+  AUTH_COOKIE_SECRET?: string;
+  /**
+   * JSON array of `{ email, passwordHash }` records, where passwordHash is the
+   * `pbkdf2$<iter>$<salt-hex>$<hash-hex>` string emitted by
+   * `apps/api/scripts/hash-password.mjs`. Set via
+   * `wrangler secret put AUTH_USERS_JSON`.
+   */
+  AUTH_USERS_JSON?: string;
 }
 
 export interface AccessIdentity {
@@ -37,9 +52,14 @@ export interface AccessIdentity {
   aud?: string | string[];
 }
 
+export interface CookieUser {
+  email: string;
+}
+
 export type AppContext = {
   Bindings: Env;
   Variables: {
     accessIdentity?: AccessIdentity;
+    user?: CookieUser;
   };
 };

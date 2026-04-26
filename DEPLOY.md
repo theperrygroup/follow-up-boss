@@ -102,8 +102,8 @@ and the live D1 schema out of step:
 curl -X POST https://fub-isa-api.<sub>.workers.dev/api/isas/sync
 ```
 
-(Behind Cloudflare Access in production — run this once before turning Access on,
-or scope your Access bypass to your IP for the initial seed.)
+`/api/*` is intentionally publicly reachable (see §9 — Cloudflare Access is
+not used), so this `curl` works without any extra auth.
 
 ## 7. Register FUB webhooks
 
@@ -127,11 +127,15 @@ at the Worker.
 
 ## 8. Build & deploy the dashboard (Pages)
 
-Update `apps/web/public/_redirects` and replace
-`fub-isa-api.YOUR-WORKERS-SUBDOMAIN.workers.dev` with your real Worker hostname
-(this proxies `/api/*`, `/webhooks/*`, `/healthz` from the Pages domain to the
-Worker so the browser stays same-origin and Cloudflare Access JWTs flow
-through).
+The dashboard calls the Worker **cross-origin via CORS**. Set the API base URL
+the SPA bakes in:
+
+```bash
+# apps/web/.env.production
+VITE_API_BASE_URL=https://fub-isa-api.<sub>.workers.dev
+```
+
+Then build and deploy:
 
 ```bash
 npm run build:web
@@ -140,47 +144,56 @@ npm run deploy:web
 
 (First-time only: when prompted, accept the project name `fub-isa-web`.)
 
-## 9. Cloudflare Access policy
+`apps/web/public/_redirects` is intentionally a no-op today: Pages on
+`*.pages.dev` (or on a custom domain in a different zone from the Worker)
+cannot proxy `_redirects 200` to a Worker on `*.workers.dev` — see the
+2026-04-25 entry in `memory-bank/decisions.md`. The file is preserved for a
+future same-origin setup where the Worker is also on `theperry.group`.
 
-In the Cloudflare Zero Trust dashboard:
+## 9. Authentication / Cloudflare Access
 
-1. Settings → Custom Pages → choose your team domain (`<team>.cloudflareaccess.com`).
-2. Access → Applications → Add application → **Self-hosted**.
-3. Application domain: your Pages domain (e.g. `fub-isa-web.pages.dev` or your
-   custom hostname).
-4. Add a policy: e.g. allow emails ending in `@theperry.group`.
-5. Note the **Audience (AUD) tag** for the application.
+Cloudflare Access (Zero Trust) is **intentionally not used** for this
+deployment. The relevant facts:
 
-Then set the Worker vars so it can validate the JWT:
+- `apps/api/wrangler.toml` ships with `CF_ACCESS_TEAM_DOMAIN = ""` and
+  `CF_ACCESS_AUD = ""` in `[vars]`.
+- `apps/api/src/lib/access.ts` `accessGuard` short-circuits to `next()` when
+  either var is empty, so `/api/*` is publicly reachable.
+- The Worker still boots with `ENVIRONMENT=production`, so the
+  `verifyFubSignature` HMAC check on `/webhooks/*` remains enforced.
+- `apps/api/src/index.ts` logs `"Access guard disabled: …"` once at boot so
+  the no-Access state is obvious in `wrangler tail`.
 
-```bash
-cd apps/api
-npx wrangler secret put CF_ACCESS_TEAM_DOMAIN   # e.g. theperry.cloudflareaccess.com
-npx wrangler secret put CF_ACCESS_AUD           # AUD tag from the Access app
-npx wrangler deploy
-```
+Threat model with Access off:
 
-While `CF_ACCESS_TEAM_DOMAIN` and `CF_ACCESS_AUD` are unset, `/api/*` routes
-are still gated (they will return 401) — set them before you flip the Access
-policy on or you'll be unable to load the dashboard.
+- `/webhooks/*` — protected by FUB's HMAC-SHA256 signature
+  (`X-System-Key`, base64(rawBody) → `FUB-Signature`). Spoofed webhooks are
+  rejected.
+- `/api/*` — public read API. Anyone who knows the Worker URL can call it.
+  This is the accepted tradeoff for the dashboard.
+- `accessGuard` is **retained in code** as a kill-switch: setting both vars
+  (or both as secrets) at any time re-enables Access without a code change.
+
+If you ever decide to turn Access back on, do not `wrangler secret put` the
+`CF_ACCESS_*` values blindly — secrets override vars, and you will lock
+yourself out until you create the matching Access application + policy in the
+Cloudflare Zero Trust dashboard first.
 
 ## 10. Smoke test
 
-Visit `https://fub-isa-web.pages.dev/`. You should:
+Visit `https://isa-web.theperry.group/` (primary) or
+`https://fub-isa-web.pages.dev/` (fallback — same Pages project). You should:
 
-1. Be redirected through `<team>.cloudflareaccess.com` and authenticated.
-2. See the dashboard with a KPI strip (zeros at first) and "No data" charts.
-3. In FUB, apply `ISA-Viewed` to a test lead. Within ~10 seconds you should
+1. See the dashboard with a KPI strip (zeros at first) and "No data" charts.
+2. In FUB, apply `ISA-Viewed` to a test lead. Within ~10 seconds you should
    see the Live Activity feed pick it up and the leaderboard increment.
-4. Apply `ISA_TRANSFER_SUCCESSFUL` to the same lead. A `monitoring` row will
+3. Apply `ISA_TRANSFER_SUCCESSFUL` to the same lead. A `monitoring` row will
    appear in the Transfer Detail table. After the lead is reassigned in FUB
    (or after the 15-minute monitor window expires), the row will move to
    `resolved` (or `stale`).
 
 ## Troubleshooting
 
-- **`/api/*` returns `access_required`**: set `CF_ACCESS_TEAM_DOMAIN` and
-  `CF_ACCESS_AUD`, or set `ENVIRONMENT=development` for local testing.
 - **Webhooks aren't firing**: `npx wrangler tail` and look for the
   `peopleTagsCreated` POSTs. Confirm the URL matches what FUB is sending using
   `npm run register:webhooks` again.

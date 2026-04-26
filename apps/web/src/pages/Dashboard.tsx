@@ -8,6 +8,7 @@ import type {
   TransferStatBucket,
 } from "@fub-isa/shared/types";
 import { AgentReceiveLeaderboard } from "../components/AgentReceiveLeaderboard.js";
+import { useAuth } from "../components/AuthGate.js";
 import { api } from "../lib/api.js";
 import { KpiStrip } from "../components/KpiStrip.js";
 import { Leaderboard } from "../components/Leaderboard.js";
@@ -37,6 +38,7 @@ export function Dashboard() {
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState<boolean>(false);
+  const auth = useAuth();
 
   const loadActiveIsas = useCallback(() => {
     let cancelled = false;
@@ -140,12 +142,25 @@ export function Dashboard() {
             Follow Up Boss · {rangeLabel}
           </p>
         </div>
-        <button
-          onClick={() => setManageOpen(true)}
-          className="self-start rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-        >
-          Manage ISAs
-        </button>
+        <div className="flex items-center gap-2 self-start">
+          <button
+            onClick={() => setManageOpen(true)}
+            className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+          >
+            Manage ISAs
+          </button>
+          {auth && auth.email !== "auth-disabled" && auth.email !== "dev@local" && (
+            <button
+              onClick={() => {
+                void auth.signOut();
+              }}
+              title={`Signed in as ${auth.email}`}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+            >
+              Sign out
+            </button>
+          )}
+        </div>
       </header>
 
       <RangeControls value={range} onChange={setRange} isas={isas} />

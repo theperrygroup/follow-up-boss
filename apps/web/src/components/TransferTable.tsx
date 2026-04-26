@@ -1,4 +1,5 @@
 import type { TransferEventDetail, TransferQaStatus } from "@fub-isa/shared/types";
+import { FubLeadLink } from "./FubLeadLink.js";
 
 interface Props {
   rows: TransferEventDetail[];
@@ -97,6 +98,7 @@ export function TransferTable({ rows, onQaStatusChange }: Props) {
                   >
                     {r.lead.phone ?? r.lead.email ?? `#${r.fub_person_id}`}
                   </a>
+                  <FubLeadLink fubPersonId={r.fub_person_id} />
                 </td>
                 <td className="px-3 py-2 text-slate-400">{r.lead.source ?? "—"}</td>
                 <td className="px-3 py-2">

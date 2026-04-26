@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
 import type { IsaTag } from "@fub-isa/shared/tags";
 import { api } from "../lib/api.js";
+import { FubLeadLink } from "./FubLeadLink.js";
 
 interface Row {
   id: number;
@@ -85,6 +86,7 @@ export function LiveFeed() {
               >
                 {r.lead_phone ?? r.lead_email ?? `#${r.fub_person_id}`}
               </a>
+              <FubLeadLink fubPersonId={r.fub_person_id} />
               {r.lead_source ? ` · ${r.lead_source}` : ""}
             </p>
           </li>

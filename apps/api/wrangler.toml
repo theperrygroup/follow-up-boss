@@ -4,6 +4,14 @@ compatibility_date = "2025-04-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
+# Worker route on the Pages custom domain so the SPA at
+# https://isa-web.theperry.group can call /api/* same-origin (no CORS, cookie
+# scope is naturally clean). Webhooks continue to arrive via *.workers.dev so
+# FUB subscriptions 250 / 251 / 252 do not need to be re-registered.
+[[routes]]
+pattern = "isa-web.theperry.group/api/*"
+zone_name = "theperry.group"
+
 [observability]
 enabled = true
 

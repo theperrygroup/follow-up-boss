@@ -4,11 +4,68 @@
 
 ## Current Focus
 
-Open the PR for `feat/isa-dashboard-monorepo-deploy` and pick the first dashboard follow-up
-(Cloudflare Access lockdown, custom domain, AI UI, hardening v2).
+Deploy the new Worker-side cookie auth (`AUTH_COOKIE_SECRET` + `AUTH_USERS_JSON` secrets +
+`isa-web.theperry.group/api/*` route) and verify login/logout end-to-end. Cloudflare
+Access remains **declined** — the new gate is custom and runs entirely inside the
+existing Worker. See the two 2026-04-26 entries in the decisions log.
 
 ## Last Completed
 
+- Locked `/api/*` behind a Worker-side signed-cookie auth (Plan B, replaces the
+  briefly-considered Cloudflare Access path). New `apps/api/src/lib/cookieAuth.ts`
+  exposes `hashPassword` / `verifyPassword` (PBKDF2-SHA-256, 100k iterations,
+  16-byte random salt, 32-byte derived key — Web Crypto only, no new deps),
+  `signCookie` / `verifyCookie` (HMAC-SHA-256 over a base64url
+  `{ email, exp }` payload), `findUser` (case-insensitive lookup against the
+  `AUTH_USERS_JSON` secret), and a `cookieGuard` middleware that mirrors the
+  `accessGuard` self-disable shape. `apps/api/src/index.ts` registers
+  `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` **before**
+  the guard so they remain publicly reachable, then mounts both `accessGuard`
+  (kept as a kill-switch, still self-disables on empty `CF_ACCESS_*`) and
+  `cookieGuard` on `/api/*`. The login handler always runs PBKDF2 (real or
+  dummy hash) to neutralize email-enumeration timing leaks. New
+  [apps/api/scripts/hash-password.mjs](apps/api/scripts/hash-password.mjs)
+  mints `pbkdf2$100000$<salt-hex>$<hash-hex>` strings locally with `node:crypto`,
+  byte-for-byte compatible with the Worker. New
+  [apps/api/test/cookieAuth.test.ts](apps/api/test/cookieAuth.test.ts) covers 18
+  cases (round-trip + tamper + expiry + malformed-input + `findUser` +
+  cookie-header parsing); the full Vitest suite is now 52/52 passing.
+- Same-origin routing for the API: added a `[[routes]]` block in
+  `apps/api/wrangler.toml` (`pattern = "isa-web.theperry.group/api/*"`,
+  `zone_name = "theperry.group"`) and switched
+  `apps/web/.env.production` to `VITE_API_BASE_URL=` (empty) so the SPA hits
+  `/api/*` relative. Pages's existing `_redirects` 200-proxy keeps the
+  `*.pages.dev` fallback same-origin too, so the `auth` cookie flows on both
+  hostnames without any CORS or `SameSite=None` games.
+- Frontend SPA gate: new
+  [apps/web/src/components/AuthGate.tsx](apps/web/src/components/AuthGate.tsx)
+  calls `GET /api/auth/me` on mount, renders
+  [apps/web/src/components/Login.tsx](apps/web/src/components/Login.tsx) when
+  unauthenticated, and exposes a `useAuth()` context with `email` + `signOut()`.
+  [apps/web/src/main.tsx](apps/web/src/main.tsx) wraps `<Dashboard/>` in
+  `<AuthGate/>`; the dashboard header now shows a small "Sign out" button (with
+  the signed-in email as its tooltip). `apps/web/src/lib/api.ts` gained an
+  `auth.{login,logout,me}` namespace and sets `credentials: "include"` for
+  explicit intent (no-op same-origin).
+- `meHandler` and `cookieGuard` both pass through in dev (`ENVIRONMENT !==
+  "production"`) and surface a `{ email: "auth-disabled" }` identity in
+  production when `AUTH_COOKIE_SECRET` / `AUTH_USERS_JSON` are unset, so a
+  misconfigured deploy never traps the SPA on an unsatisfiable login form (a
+  `console.warn` boot message at the top of `app.use("/api/*", ...)` makes the
+  state visible in `wrangler tail`). `accessGuard` is retained in code as a
+  future kill-switch but is not the active gate.
+- Added an "Open in Follow Up Boss" link to the Live activity feed and Transfer
+  detail rows. The existing source-URL anchor on the lead phone/email (often a
+  `zillow.com` listing — populated from FUB `person.sourceUrl`) is preserved
+  unchanged; a new tiny external-link icon is rendered next to it pointing at
+  `https://theperry2.followupboss.com/2/people/view/{fub_person_id}`. New files
+  [apps/web/src/lib/fub.ts](apps/web/src/lib/fub.ts) (single `fubLeadUrl`
+  helper) and [apps/web/src/components/FubLeadLink.tsx](apps/web/src/components/FubLeadLink.tsx)
+  (inline Lucide-style SVG, no new dependency); inserted in
+  [apps/web/src/components/LiveFeed.tsx](apps/web/src/components/LiveFeed.tsx)
+  and [apps/web/src/components/TransferTable.tsx](apps/web/src/components/TransferTable.tsx).
+  `npm --workspace apps/web run typecheck` passes. UI-only — no API, schema, or
+  shared-types changes.
 - Closed the ISA-monitoring blindspot pass surfaced by the post-`ISA_TRANSFER_SUCCESSFUL`
   audit:
   - Bug fix: split `Db.upsertLeadFromPerson` so only the `peopleTagsCreated` path
@@ -59,10 +116,13 @@ Open the PR for `feat/isa-dashboard-monorepo-deploy` and pick the first dashboar
   - Worker → `https://fub-isa-api.tpg-cloudflare.workers.dev` (cron `* * * * *` for
     `sweepMonitoring`, which also probabilistically prunes `webhook_log`).
   - D1 → `fub-isa` (`f8eb1d84-8ddc-4140-9e63-3cc075d4296f`), all migrations applied.
-  - Pages → `https://fub-isa-web.pages.dev`, calling the Worker directly via CORS
-    (Pages `_redirects` does not support cross-zone proxying, so we baked
+  - Pages → `https://isa-web.theperry.group` (primary, Pages custom domain on
+    the `fub-isa-web` project) and `https://fub-isa-web.pages.dev` (fallback,
+    same project). Both call the Worker directly via CORS — Pages `_redirects`
+    does not support cross-zone proxying, so we baked
     `VITE_API_BASE_URL=https://fub-isa-api.tpg-cloudflare.workers.dev` into
-    `apps/web/.env.production`).
+    `apps/web/.env.production`. The Worker's `PUBLIC_WEB_ORIGIN="*"` already
+    accepts the new origin without any code change.
 - Registered FUB webhooks idempotently against the live Worker for `peopleTagsCreated`,
   `peopleUpdated`, `callsCreated` (ids 250 / 251 / 252); initial registration required an
   account-owner API key. The Worker runtime continues to use the sub-user
@@ -80,19 +140,51 @@ Open the PR for `feat/isa-dashboard-monorepo-deploy` and pick the first dashboar
   `/api/events/recent` returns the events fully enriched (ISA name, lead phone,
   email, source, lead URL), `/api/stats/summary` reflects the live counts, and
   `/api/isas` auto-discovered the active ISA roster.
-- Cloudflare Access is **deferred**: `accessGuard` self-disables when
-  `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` are empty so the dashboard can be public
-  for v1; a boot-time `console.warn` makes the state visible in `wrangler tail`.
+- Cloudflare Access / Zero Trust is **declined** (not deferred): `accessGuard`
+  self-disables when `CF_ACCESS_TEAM_DOMAIN` / `CF_ACCESS_AUD` are empty (which
+  they are in `apps/api/wrangler.toml` `[vars]`); the active gate is now
+  `cookieGuard` (see the new 2026-04-26 cookie-auth decisions entry). The
+  middleware is retained in code as a future kill-switch.
 
 ## Immediate Next Step
 
-Push `feat/isa-dashboard-monorepo-deploy` and open a PR against `johnbarry-tpg/follow-up-boss:main`
-that summarizes deployed URLs, secrets set, and the follow-up backlog.
+Set the two new Worker secrets, deploy the Worker (so the
+`isa-web.theperry.group/api/*` route binding is created), redeploy Pages with
+the empty `VITE_API_BASE_URL`, and verify login + signed-cookie request flow:
+
+1. Mint hashes locally:
+   ```
+   node apps/api/scripts/hash-password.mjs '<password-1>'
+   node apps/api/scripts/hash-password.mjs '<password-2>'
+   ```
+2. Set the cookie-signing secret (32+ random bytes):
+   ```
+   openssl rand -hex 32 | npx --workspace apps/api wrangler secret put AUTH_COOKIE_SECRET
+   ```
+3. Set the user list (paste a JSON array of `{ email, passwordHash }`):
+   ```
+   npx --workspace apps/api wrangler secret put AUTH_USERS_JSON
+   ```
+4. Deploy:
+   ```
+   npm --workspace apps/api run deploy
+   npm --workspace apps/web run build && npx --workspace apps/web wrangler pages deploy dist --project-name fub-isa-web
+   ```
+5. Verify:
+   - `curl -i https://isa-web.theperry.group/api/stats/summary?from=...&to=...` → `401 auth_required`
+   - Browser visit to `https://isa-web.theperry.group` shows the Login form
+   - Successful login redirects to the dashboard, "Sign out" appears in the header
+   - `wrangler tail --format pretty` shows neither `Access guard disabled` nor
+     `Cookie auth disabled` warnings (both should fire only if a secret is missing)
+
+Then push `feat/isa-dashboard-monorepo-deploy` and open the PR against
+`johnbarry-tpg/follow-up-boss:main`.
 
 ## Open Questions
 
-(none — Access lockdown, custom domain, AI UI, and hardening v2 will be tracked as
-separate post-merge follow-ups.)
+(none — AI UI, hardening v2, and the optional Worker custom domain on
+`theperry.group` will be tracked as separate post-merge follow-ups. Cloudflare
+Access is declined per the 2026-04-26 decisions entry.)
 
 ## Notes for Next Session
 
@@ -102,10 +194,14 @@ separate post-merge follow-ups.)
 - Internal codename remains **Hephaestus**; PyPI name remains **follow-up-boss**.
 - Dashboard live URLs:
   - API / Worker: `https://fub-isa-api.tpg-cloudflare.workers.dev`
-  - Web / Pages: `https://fub-isa-web.pages.dev`
+  - Web / Pages: `https://isa-web.theperry.group` (primary, custom domain) and
+    `https://fub-isa-web.pages.dev` (fallback, same Pages project)
 - Dashboard secrets stored in the Worker (`wrangler secret list` for current names):
-  `FOLLOW_UP_BOSS_API_KEY`, `FOLLOW_UP_BOSS_X_SYSTEM_KEY`. The legacy
-  `FOLLOW_UP_BOSS_WEBHOOK_SECRET` is still there but unused — safe to delete.
+  `FOLLOW_UP_BOSS_API_KEY`, `FOLLOW_UP_BOSS_X_SYSTEM_KEY`, plus the new
+  `AUTH_COOKIE_SECRET` (32-byte random hex) and `AUTH_USERS_JSON` (JSON array of
+  `{ email, passwordHash }` records — see the new 2026-04-26 cookie-auth
+  decisions entry). The legacy `FOLLOW_UP_BOSS_WEBHOOK_SECRET` is still there
+  but unused — safe to delete.
 - Owner-level FUB API key is now stored locally in `apps/api/.env` as
   `FOLLOW_UP_BOSS_OWNER_API_KEY` for owner-only webhook administration and audits
   (e.g. listing/repairing webhook subscriptions). Do not commit this secret.
