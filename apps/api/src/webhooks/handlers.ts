@@ -40,7 +40,12 @@ async function readSignedPayload(
   | { ok: false; status: number; reason: string }
 > {
   const raw = await c.req.text();
-  const signature = c.req.header("X-FUB-Signature") ?? c.req.header("x-fub-signature") ?? null;
+  const signature =
+    c.req.header("FUB-Signature") ??
+    c.req.header("fub-signature") ??
+    c.req.header("X-FUB-Signature") ??
+    c.req.header("x-fub-signature") ??
+    null;
   const signatureOk = await verifyFubSignature(c.env, raw, signature);
 
   if (c.env.ENVIRONMENT === "production" && !signatureOk) {

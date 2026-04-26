@@ -49,7 +49,9 @@ npm run migrate:remote
 cd apps/api
 npx wrangler secret put FOLLOW_UP_BOSS_API_KEY
 npx wrangler secret put FOLLOW_UP_BOSS_X_SYSTEM_KEY
-npx wrangler secret put FOLLOW_UP_BOSS_WEBHOOK_SECRET   # any random string; we'll register it with FUB
+# Note: FUB signs webhooks with the X-System-Key above (HMAC-SHA256 of
+# base64(rawBody) per https://docs.followupboss.com/reference/webhooks-guide),
+# so no separate webhook secret is needed.
 
 # Optional (for AI Gateway fallback)
 npx wrangler secret put ANTHROPIC_API_KEY
@@ -89,12 +91,13 @@ This script reads `FOLLOW_UP_BOSS_API_KEY` / `FOLLOW_UP_BOSS_X_SYSTEM_KEY` from
 `peopleTagsCreated`, `peopleUpdated`, and `callsCreated` subscriptions pointing
 at the Worker.
 
-> Note: FUB does not currently expose a per-subscription HMAC secret. The
-> `FOLLOW_UP_BOSS_WEBHOOK_SECRET` you set in step 4 is the value the Worker uses
-> to verify `X-FUB-Signature` (HMAC-SHA256 of the raw body). If your FUB account
-> is configured to sign webhooks, drop the same shared secret in step 4. While
-> you're testing, run the Worker with `ENVIRONMENT=development` to bypass the
-> signature check.
+> Note: FUB signs webhooks with `HMAC-SHA256(X-System-Key, base64(rawBody))`
+> and sends the lowercase hex digest in the `FUB-Signature` header (see
+> [docs](https://docs.followupboss.com/reference/webhooks-guide)). The Worker
+> already has the `X-System-Key` from step 4, so signature verification works
+> out of the box — there is no separate per-subscription HMAC secret to
+> configure on FUB's side. While testing locally, set `ENVIRONMENT=development`
+> in `.dev.vars` to bypass the signature check.
 
 ## 8. Build & deploy the dashboard (Pages)
 

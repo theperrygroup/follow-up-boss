@@ -3,16 +3,25 @@ import { createHmac } from "node:crypto";
 import { verifyFubSignature } from "../src/webhooks/verify.js";
 import type { Env } from "../src/env.js";
 
-function makeEnv(secret: string): Env {
-  return { FOLLOW_UP_BOSS_WEBHOOK_SECRET: secret } as unknown as Env;
+function makeEnv(systemKey: string): Pick<Env, "FOLLOW_UP_BOSS_X_SYSTEM_KEY"> {
+  return { FOLLOW_UP_BOSS_X_SYSTEM_KEY: systemKey } as Pick<
+    Env,
+    "FOLLOW_UP_BOSS_X_SYSTEM_KEY"
+  >;
 }
 
-function hmacHex(secret: string, payload: string): string {
-  return createHmac("sha256", secret).update(payload).digest("hex");
+/**
+ * Mirrors the official PHP example from
+ * https://docs.followupboss.com/reference/webhooks-guide :
+ *   hash_hmac('sha256', base64_encode($context), YOUR_X-SYSTEM-KEY)
+ */
+function fubSign(systemKey: string, rawBody: string): string {
+  const b64 = Buffer.from(rawBody, "utf8").toString("base64");
+  return createHmac("sha256", systemKey).update(b64).digest("hex");
 }
 
-describe("verifyFubSignature", () => {
-  const secret = "test-secret-keep-it-quiet";
+describe("verifyFubSignature (FUB X-System-Key model)", () => {
+  const systemKey = "test-x-system-key-keep-it-quiet";
   const payload = JSON.stringify({
     event: "peopleTagsCreated",
     eventId: "evt_123",
@@ -21,41 +30,47 @@ describe("verifyFubSignature", () => {
   });
 
   it("accepts a correct lowercase hex signature", async () => {
-    const sig = hmacHex(secret, payload);
-    const ok = await verifyFubSignature(makeEnv(secret), payload, sig);
+    const sig = fubSign(systemKey, payload);
+    const ok = await verifyFubSignature(makeEnv(systemKey), payload, sig);
     expect(ok).toBe(true);
   });
 
   it("accepts an uppercase hex signature", async () => {
-    const sig = hmacHex(secret, payload).toUpperCase();
-    const ok = await verifyFubSignature(makeEnv(secret), payload, sig);
+    const sig = fubSign(systemKey, payload).toUpperCase();
+    const ok = await verifyFubSignature(makeEnv(systemKey), payload, sig);
     expect(ok).toBe(true);
   });
 
   it("rejects a tampered body", async () => {
-    const sig = hmacHex(secret, payload);
+    const sig = fubSign(systemKey, payload);
     const ok = await verifyFubSignature(
-      makeEnv(secret),
+      makeEnv(systemKey),
       payload + " ",
       sig,
     );
     expect(ok).toBe(false);
   });
 
-  it("rejects with the wrong secret", async () => {
-    const sig = hmacHex(secret, payload);
+  it("rejects with the wrong system key", async () => {
+    const sig = fubSign(systemKey, payload);
     const ok = await verifyFubSignature(makeEnv("nope"), payload, sig);
     expect(ok).toBe(false);
   });
 
   it("rejects when no signature header is provided", async () => {
-    const ok = await verifyFubSignature(makeEnv(secret), payload, null);
+    const ok = await verifyFubSignature(makeEnv(systemKey), payload, null);
     expect(ok).toBe(false);
   });
 
   it("rejects empty / malformed hex", async () => {
-    expect(await verifyFubSignature(makeEnv(secret), payload, "")).toBe(false);
-    expect(await verifyFubSignature(makeEnv(secret), payload, "zz")).toBe(false);
-    expect(await verifyFubSignature(makeEnv(secret), payload, "abc")).toBe(false);
+    expect(await verifyFubSignature(makeEnv(systemKey), payload, "")).toBe(
+      false,
+    );
+    expect(await verifyFubSignature(makeEnv(systemKey), payload, "zz")).toBe(
+      false,
+    );
+    expect(await verifyFubSignature(makeEnv(systemKey), payload, "abc")).toBe(
+      false,
+    );
   });
 });

@@ -12,7 +12,12 @@ export interface Env {
 
   FOLLOW_UP_BOSS_API_KEY: string;
   FOLLOW_UP_BOSS_X_SYSTEM_KEY: string;
-  FOLLOW_UP_BOSS_WEBHOOK_SECRET: string;
+  /**
+   * Deprecated: FUB signs webhooks with the X-System-Key (see verifyFubSignature),
+   * not a separate per-subscription secret. Kept optional for backwards-compat with
+   * existing wrangler.toml / .dev.vars; safe to remove.
+   */
+  FOLLOW_UP_BOSS_WEBHOOK_SECRET?: string;
 
   ANTHROPIC_API_KEY?: string;
   OPENAI_API_KEY?: string;
