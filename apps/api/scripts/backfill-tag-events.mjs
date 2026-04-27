@@ -67,10 +67,24 @@ const ISA_TAGS = [
   "ISA_TRANSFER_SUCCESSFUL",
   "ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE",
   "ISA_TRANSFER_UNSUCCESSFUL",
-  "ISA-Working",
-  "ISA-Recycle",
-  "ISA-Viewed",
+  "ISA-HANDOFF",
+  "ISA-WORKING",
+  "ISA-RECYCLE",
+  "ISA-VIEWED",
 ];
+
+/** @type {Record<string, string[]>} */
+const TAG_QUERY_ALIASES = {
+  ISA_TRANSFER_SUCCESSFUL: ["ISA_TRANSFER_SUCCESSFUL"],
+  ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE: [
+    "ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE",
+  ],
+  ISA_TRANSFER_UNSUCCESSFUL: ["ISA_TRANSFER_UNSUCCESSFUL"],
+  "ISA-HANDOFF": ["ISA-HANDOFF", "TRANSFERRED TO AGENT"],
+  "ISA-WORKING": ["ISA-WORKING", "ISA-Working"],
+  "ISA-RECYCLE": ["ISA-RECYCLE", "ISA-Recycle"],
+  "ISA-VIEWED": ["ISA-VIEWED", "ISA-Viewed"],
+};
 
 const FUB_FIELDS =
   "id,name,emails,phones,source,sourceId,sourceUrl,assignedUserId,assignedTo,tags,created,updated,lastActivity";
@@ -419,21 +433,24 @@ async function main() {
   const personMap = new Map();
   let totalApiCalls = 0;
   for (const tag of ISA_TAGS) {
-    const t0 = Date.now();
-    const { records, pages } = await paginateTag(tag);
-    totalApiCalls += pages;
-    console.log(
-      `  ${tag.padEnd(48)} ${String(records.length).padStart(6)} people  ${pages} page(s)  ${Date.now() - t0}ms`,
-    );
-    for (const p of records) {
-      const personId = p.id;
-      if (!Number.isFinite(personId)) continue;
-      const existing = personMap.get(personId);
-      if (existing) {
-        if (!existing.isaTags.has(tag)) existing.isaTags.add(tag);
-        existing.person = p;
-      } else {
-        personMap.set(personId, { person: p, isaTags: new Set([tag]) });
+    const aliases = TAG_QUERY_ALIASES[tag] ?? [tag];
+    for (const queryTag of aliases) {
+      const t0 = Date.now();
+      const { records, pages } = await paginateTag(queryTag);
+      totalApiCalls += pages;
+      console.log(
+        `  ${`${tag} (${queryTag})`.padEnd(48)} ${String(records.length).padStart(6)} people  ${pages} page(s)  ${Date.now() - t0}ms`,
+      );
+      for (const p of records) {
+        const personId = p.id;
+        if (!Number.isFinite(personId)) continue;
+        const existing = personMap.get(personId);
+        if (existing) {
+          if (!existing.isaTags.has(tag)) existing.isaTags.add(tag);
+          existing.person = p;
+        } else {
+          personMap.set(personId, { person: p, isaTags: new Set([tag]) });
+        }
       }
     }
   }

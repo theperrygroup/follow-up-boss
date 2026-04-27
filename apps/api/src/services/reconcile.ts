@@ -1,6 +1,11 @@
 import type { Env } from "../env.js";
 import { FubClient, type FubPerson } from "./fub.js";
-import { ISA_TAGS, type IsaTag } from "@fub-isa/shared/tags";
+import {
+  ISA_TAGS,
+  normalizeIsaTag,
+  TAG_QUERY_ALIASES,
+  type IsaTag,
+} from "@fub-isa/shared/tags";
 import type { ReconcileResult } from "@fub-isa/shared/types";
 
 /**
@@ -148,7 +153,7 @@ async function snapshotD1State(env: Env): Promise<{
 
 interface PersonEntry {
   person: FubPerson;
-  isaTags: Set<string>;
+  isaTags: Set<IsaTag>;
 }
 
 async function paginateAllIsaTags(
@@ -157,17 +162,23 @@ async function paginateAllIsaTags(
   const personMap = new Map<number, PersonEntry>();
   let fubApiCalls = 0;
   for (const tag of ISA_TAGS) {
-    const { records, pages } = await fub.paginatePeopleByTag(tag, FUB_FIELDS);
-    fubApiCalls += pages;
-    for (const p of records) {
-      const personId = p.id;
-      if (!Number.isFinite(personId)) continue;
-      const existing = personMap.get(personId);
-      if (existing) {
-        existing.isaTags.add(tag);
-        existing.person = p;
-      } else {
-        personMap.set(personId, { person: p, isaTags: new Set([tag]) });
+    const aliases = TAG_QUERY_ALIASES[tag];
+    for (const queryTag of aliases) {
+      const { records, pages } = await fub.paginatePeopleByTag(
+        queryTag,
+        FUB_FIELDS,
+      );
+      fubApiCalls += pages;
+      for (const p of records) {
+        const personId = p.id;
+        if (!Number.isFinite(personId)) continue;
+        const existing = personMap.get(personId);
+        if (existing) {
+          existing.isaTags.add(tag);
+          existing.person = p;
+        } else {
+          personMap.set(personId, { person: p, isaTags: new Set([tag]) });
+        }
       }
     }
   }
@@ -312,7 +323,11 @@ async function applyGhostsLeadTagStateRepair(
       } catch {
         list = [];
       }
-      const next = list.filter((t) => !ghostTagSet.has(t));
+      const next = list.filter((t) => {
+        const c = normalizeIsaTag(t);
+        if (c) return !ghostTagSet.has(c);
+        return !ghostTagSet.has(t);
+      });
       if (next.length === list.length) continue;
       stmts.push(
         env.DB.prepare(
@@ -376,8 +391,7 @@ async function applyTagEventReconcile(
       lastActivity: person.lastActivity ?? null,
       tags: Array.isArray(person.tags) ? person.tags : [],
     };
-    for (const tagStr of isaTags) {
-      const tag = tagStr as IsaTag;
+    for (const tag of isaTags) {
       candidates++;
       fubByTag.get(tag)?.add(person.id);
       const existing = existingByTag.get(tag);

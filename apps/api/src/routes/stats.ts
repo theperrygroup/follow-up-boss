@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppContext } from "../env.js";
 import { Db } from "../services/d1.js";
-import { ISA_TAGS, isIsaTag } from "@fub-isa/shared/tags";
+import { ISA_TAGS, isIsaTag, TAG_API_SLUGS } from "@fub-isa/shared/tags";
 import type { IsaTag } from "@fub-isa/shared/tags";
 import type {
   AgentReceiveLeaderboardRow,
@@ -28,6 +28,7 @@ import {
   computeSummaryCounts,
   selectFirstOccurrenceRows,
 } from "../services/tag-events-log.js";
+import { computeIsaOutcomes } from "../services/isa-outcomes.js";
 
 export const statsRoute = new Hono<AppContext>();
 const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
@@ -416,6 +417,7 @@ statsRoute.get("/leaderboard", async (c) => {
       working: r.working,
       recycled: r.recycled,
       viewed: r.viewed,
+      handoff: r.handoff,
       total_touches: r.total_touches,
       transfers_per_day: transfersPerDay,
       pct_of_target: pctOfTarget,
@@ -547,6 +549,33 @@ statsRoute.get("/summary", async (c) => {
   return c.json(summary);
 });
 
+statsRoute.get("/isa-outcomes", async (c) => {
+  const url = new URL(c.req.url);
+  const fromParam = url.searchParams.get("from") ?? undefined;
+  const toParam = url.searchParams.get("to") ?? undefined;
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
+  let range: { from: string; to: string };
+  try {
+    range = clampRange(fromParam, toParam);
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
+  }
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+  const out = await computeIsaOutcomes(c.env, range.from, range.to, filterIsaIds);
+  return c.json(out);
+});
+
 statsRoute.get("/transfer-events", async (c) => {
   let filters: TransferEventFilters;
   try {
@@ -601,7 +630,9 @@ statsRoute.patch("/transfer-events/:id/qa-status", async (c) => {
   return c.json(updated);
 });
 
-statsRoute.get("/tags", (c) => c.json({ tags: ISA_TAGS }));
+statsRoute.get("/tags", (c) =>
+  c.json({ tags: [...ISA_TAGS], slugs: TAG_API_SLUGS }),
+);
 
 /**
  * `GET /api/stats/pace`

@@ -110,13 +110,15 @@ describe("Db.upsertLeadFromPerson (tag-aware path, regression guard)", () => {
       selectFirst: () => ({ tag_state_json: JSON.stringify(["ISA-Viewed"]) }),
     });
     const { previousTags } = await new Db(env).upsertLeadFromPerson(samplePerson);
-    expect(previousTags).toEqual(["ISA-Viewed"]);
+    expect(previousTags).toEqual(["ISA-VIEWED"]);
 
     expect(queries).toHaveLength(2);
     expect(queries[0]!.sql).toMatch(/^\s*SELECT tag_state_json/);
     const insertSql = queries[1]!.sql;
     const updateClause = insertSql.split("DO UPDATE SET")[1] ?? "";
     expect(updateClause).toMatch(/tag_state_json\s*=\s*excluded\.tag_state_json/);
-    expect(queries[1]!.params).toContain(JSON.stringify(samplePerson.tags));
+    expect(queries[1]!.params).toContain(
+      JSON.stringify(["ISA-VIEWED", "Hot Lead"]),
+    );
   });
 });

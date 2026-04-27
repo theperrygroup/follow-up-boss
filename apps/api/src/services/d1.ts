@@ -1,6 +1,6 @@
 import type { Env } from "../env.js";
 import type { FubPerson } from "./fub.js";
-import type { IsaTag } from "@fub-isa/shared/tags";
+import { normalizeTagListForStorage, type IsaTag } from "@fub-isa/shared/tags";
 import type { TransferQaStatus } from "@fub-isa/shared/types";
 import { isoPlusMinutes } from "../lib/time.js";
 
@@ -75,7 +75,8 @@ export class Db {
     const source = person.source ?? null;
     const assignedUserId =
       typeof person.assignedUserId === "number" ? person.assignedUserId : null;
-    const currentTags = Array.isArray(person.tags) ? person.tags : [];
+    const rawTags = Array.isArray(person.tags) ? person.tags : [];
+    const currentTags = normalizeTagListForStorage(rawTags);
 
     const prevRow = await this.env.DB.prepare(
       `SELECT tag_state_json FROM leads WHERE fub_person_id = ?`,
@@ -87,7 +88,9 @@ export class Db {
     if (prevRow?.tag_state_json) {
       try {
         const parsed = JSON.parse(prevRow.tag_state_json);
-        if (Array.isArray(parsed)) previousTags = parsed.map(String);
+        if (Array.isArray(parsed)) {
+          previousTags = normalizeTagListForStorage(parsed.map(String));
+        }
       } catch {
         previousTags = [];
       }
@@ -171,7 +174,9 @@ export class Db {
     if (!row?.tag_state_json) return [];
     try {
       const parsed = JSON.parse(row.tag_state_json);
-      return Array.isArray(parsed) ? parsed.map(String) : [];
+      return Array.isArray(parsed)
+        ? normalizeTagListForStorage(parsed.map(String))
+        : [];
     } catch {
       return [];
     }

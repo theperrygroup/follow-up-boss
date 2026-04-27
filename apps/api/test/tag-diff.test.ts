@@ -3,8 +3,8 @@ import { diffNewIsaTags } from "../src/lib/tag-diff.js";
 
 describe("diffNewIsaTags", () => {
   it("returns ISA tags newly added vs previous state", () => {
-    const previous = ["ISA-Viewed"];
-    const current = ["ISA-Viewed", "ISA_TRANSFER_SUCCESSFUL"];
+    const previous = ["ISA-VIEWED"];
+    const current = ["ISA-VIEWED", "ISA_TRANSFER_SUCCESSFUL"];
     expect(diffNewIsaTags(current, previous)).toEqual([
       "ISA_TRANSFER_SUCCESSFUL",
     ]);
@@ -14,23 +14,23 @@ describe("diffNewIsaTags", () => {
     const previous: string[] = [];
     const current = ["Hot Lead", "ISA-Working", "Buyer", "ISA-Viewed"];
     expect(diffNewIsaTags(current, previous)).toEqual([
-      "ISA-Working",
-      "ISA-Viewed",
+      "ISA-WORKING",
+      "ISA-VIEWED",
     ]);
   });
 
   it("returns empty when no ISA tags were added", () => {
-    const previous = ["ISA_TRANSFER_SUCCESSFUL", "ISA-Viewed"];
-    const current = ["ISA_TRANSFER_SUCCESSFUL", "ISA-Viewed", "Hot Lead"];
+    const previous = ["ISA_TRANSFER_SUCCESSFUL", "ISA-VIEWED"];
+    const current = ["ISA_TRANSFER_SUCCESSFUL", "ISA-VIEWED", "Hot Lead"];
     expect(diffNewIsaTags(current, previous)).toEqual([]);
   });
 
   it("handles a tag that was removed and re-added as a fresh add", () => {
-    const previous = ["ISA-Working"];
-    const current = ["ISA_TRANSFER_SUCCESSFUL", "ISA-Recycle"];
+    const previous = ["ISA-WORKING"];
+    const current = ["ISA_TRANSFER_SUCCESSFUL", "ISA-RECYCLE"];
     expect(diffNewIsaTags(current, previous)).toEqual([
       "ISA_TRANSFER_SUCCESSFUL",
-      "ISA-Recycle",
+      "ISA-RECYCLE",
     ]);
   });
 
@@ -39,30 +39,30 @@ describe("diffNewIsaTags", () => {
     const current = [
       "ISA_TRANSFER_SUCCESSFUL",
       "ISA_TRANSFER_SUCCESSFUL",
-      "ISA-Viewed",
+      "ISA-VIEWED",
     ];
     expect(diffNewIsaTags(current, previous)).toEqual([
       "ISA_TRANSFER_SUCCESSFUL",
-      "ISA-Viewed",
+      "ISA-VIEWED",
     ]);
   });
 
   it("preserves order from `current`", () => {
     const previous: string[] = [];
     const current = [
-      "ISA-Viewed",
-      "ISA-Working",
+      "ISA-VIEWED",
+      "ISA-WORKING",
       "ISA_TRANSFER_SUCCESSFUL",
     ];
     expect(diffNewIsaTags(current, previous)).toEqual([
-      "ISA-Viewed",
-      "ISA-Working",
+      "ISA-VIEWED",
+      "ISA-WORKING",
       "ISA_TRANSFER_SUCCESSFUL",
     ]);
   });
 
   it("treats empty inputs as no diff", () => {
     expect(diffNewIsaTags([], [])).toEqual([]);
-    expect(diffNewIsaTags([], ["ISA-Viewed"])).toEqual([]);
+    expect(diffNewIsaTags([], ["ISA-VIEWED"])).toEqual([]);
   });
 });

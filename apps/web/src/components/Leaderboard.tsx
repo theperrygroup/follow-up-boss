@@ -56,6 +56,9 @@ export function Leaderboard({ rows, fromIso }: Props) {
             <th className="px-3 py-2 text-right">Working</th>
             <th className="px-3 py-2 text-right">Recycled</th>
             <th className="px-3 py-2 text-right">Viewed</th>
+            <th className="px-3 py-2 text-right" title="Non–live-transfer handoff">
+              Handoff
+            </th>
             <th className="px-3 py-2 text-right">Total</th>
           </tr>
         </thead>
@@ -106,6 +109,9 @@ export function Leaderboard({ rows, fromIso }: Props) {
                 <td className="px-3 py-2 text-right tabular-nums">{r.recycled}</td>
                 <td className="px-3 py-2 text-right tabular-nums text-slate-400">
                   {r.viewed}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums text-slate-500">
+                  {r.handoff}
                 </td>
                 <td className="px-3 py-2 text-right tabular-nums font-semibold">
                   {r.total_touches}

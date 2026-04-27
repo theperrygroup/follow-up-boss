@@ -185,7 +185,7 @@ Visit `https://isa-web.theperry.group/` (primary) or
 `https://fub-isa-web.pages.dev/` (fallback — same Pages project). You should:
 
 1. See the dashboard with a KPI strip (zeros at first) and "No data" charts.
-2. In FUB, apply `ISA-Viewed` to a test lead. Within ~10 seconds you should
+2. In FUB, apply `ISA-VIEWED` to a test lead. Within ~10 seconds you should
    see the Live Activity feed pick it up and the leaderboard increment.
 3. Apply `ISA_TRANSFER_SUCCESSFUL` to the same lead. A `monitoring` row will
    appear in the Transfer Detail table. After the lead is reassigned in FUB
@@ -212,3 +212,12 @@ Visit `https://isa-web.theperry.group/` (primary) or
   `http://localhost:8787/__scheduled`.
 - **D1 row counts drift**: query directly with
   `npx wrangler d1 execute fub-isa --remote --command "SELECT COUNT(*) FROM tag_events"`.
+
+## 11. ISA tag names in Follow Up Boss (manual; not in this repo)
+
+Smart Lists, lead views, and org filters are configured **in FUB**. The Worker stores **canonical** tag strings and normalizes legacy/case variants on ingest. After deploying code that includes migration `0009_isa_tag_canonical_names.sql` and (if needed) `node apps/api/scripts/migrate-isa-tag-json.mjs` for `leads.tag_state_json`, align the org:
+
+1. **Workflow / completion tags (ALL-CAPS after `ISA-`):** `ISA-VIEWED`, `ISA-WORKING`, `ISA-RECYCLE`, `ISA-HANDOFF`.
+2. **Retire** the legacy label `TRANSFERRED TO AGENT` in FUB in favor of `ISA-HANDOFF` (the API maps the old phrase to that tag).
+3. **Replicate** any Smart List or saved filter that still references `ISA-Viewed` / `ISA-Working` / `ISA-Recycle` (or mixed case) to the new spellings, or they will not match the same people as the dashboard’s `/api/stats/*` and reconcile queries.
+4. **Order of operations (recommended):** deploy the Worker (normalization in webhooks) → apply D1 migration `0009` → run the lead JSON script if you use it → then rename/add tags in FUB to minimize a window where D1 and FUB labels disagree (reconcile unions `TAG_QUERY_ALIASES` to stay consistent during transition).

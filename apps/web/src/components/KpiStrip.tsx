@@ -36,9 +36,10 @@ const KPIS: Array<{ key: keyof KpiSummary; label: string; color: string }> = [
     label: TAG_LABELS.ISA_TRANSFER_UNSUCCESSFUL,
     color: TAG_COLORS.ISA_TRANSFER_UNSUCCESSFUL,
   },
-  { key: "working", label: TAG_LABELS["ISA-Working"], color: TAG_COLORS["ISA-Working"] },
-  { key: "recycled", label: TAG_LABELS["ISA-Recycle"], color: TAG_COLORS["ISA-Recycle"] },
-  { key: "viewed", label: TAG_LABELS["ISA-Viewed"], color: TAG_COLORS["ISA-Viewed"] },
+  { key: "working", label: TAG_LABELS["ISA-WORKING"], color: TAG_COLORS["ISA-WORKING"] },
+  { key: "recycled", label: TAG_LABELS["ISA-RECYCLE"], color: TAG_COLORS["ISA-RECYCLE"] },
+  { key: "viewed", label: TAG_LABELS["ISA-VIEWED"], color: TAG_COLORS["ISA-VIEWED"] },
+  { key: "handoff", label: TAG_LABELS["ISA-HANDOFF"], color: TAG_COLORS["ISA-HANDOFF"] },
 ];
 
 export function isHistoryBootstrapped(
@@ -56,7 +57,7 @@ export function isHistoryBootstrapped(
 export function KpiStrip({ summary, loading, fromIso }: Props) {
   const bootstrapped = isHistoryBootstrapped(fromIso);
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
       {KPIS.map(({ key, label, color }) => {
         const value = summary ? Number(summary[key]) : 0;
         return (

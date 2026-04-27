@@ -4,6 +4,20 @@
 
 ## Current Focus
 
+**ISA tag model (2026-04-27):** FUB workflow / completion tags are canonical
+**`ISA-VIEWED` / `ISA-WORKING` / `ISA-RECYCLE` / `ISA-HANDOFF`** (see
+[packages/shared/src/tags.ts](packages/shared/src/tags.ts));
+`TRANSFERRED TO AGENT` normalizes to `ISA-HANDOFF`. Ingestion and
+`TAG_QUERY_ALIASES` (reconcile / backfill) keep D1 and FUB aligned through
+renames. Migration **`0009_isa_tag_canonical_names.sql`** rewrites
+`tag_events` / `tag_event_log`; optional
+`apps/api/scripts/migrate-isa-tag-json.mjs` for `leads.tag_state_json`.
+KPI/leaderboard include a **Handoff** column; **`GET /api/stats/isa-outcomes`**
+exposes live-transfer vs handoff first-occurrence stats; the validation panel
+adds **tagging integrity** (e.g. handoff + `transfer_events` in-window conflicts)
+and **ISA outcomes** sections. FUB Smart Lists and filters are still edited in
+FUB — [DEPLOY.md](DEPLOY.md) §11.
+
 **Full codebase audit + correction pass (2026-04-27, branch):** Plan
 [full_codebase_audit_fix_52b0d05d.plan.md](.cursor/plans/full_codebase_audit_fix_52b0d05d.plan.md)
 implemented end-to-end. Highlights: `PATCH` QA status JSON parse guard; quality
@@ -260,8 +274,9 @@ Live cookie auth is now in production. v2 self-service password reset is
   since been resolved and the full `apps/api` suite is green. New
   transfers tests pass in isolation and in full-suite runs.
 
-- **KPI tile number-alignment fix** (2026-04-26 PM, UI-only). All six
-  cards rendered by [apps/web/src/components/KpiStrip.tsx](apps/web/src/components/KpiStrip.tsx)
+- **KPI tile number-alignment fix is live in production** (2026-04-26
+  PM, UI-only). All six cards rendered by
+  [apps/web/src/components/KpiStrip.tsx](apps/web/src/components/KpiStrip.tsx)
   share the same map, but the long labels (`Transfer Successful`,
   `Attempted (Realtor Unavailable)`, `Transfer Unsuccessful`) wrap to
   two lines while the short ones (`Working`, `Recycled`, `Viewed`)
@@ -272,11 +287,17 @@ Live cookie auth is now in production. v2 self-service password reset is
   added `shrink-0` to the color dot so it never gets squashed when
   the label wraps. Result: all six numbers sit on the same baseline
   regardless of label length. `npm --workspace apps/web run typecheck`
-  and `npm --workspace apps/web run build` both clean; arbitrary class
-  `min-h-[2rem]` confirmed present in the production CSS as
-  `.min-h-\[2rem\]`. Plan source:
+  and `npm --workspace apps/web run build` both clean. The fix landed
+  in commit `f96da9b` ("feat(api): add tag event log functionality and
+  enhance event handling") and ships in the current production Pages
+  deploy — alias `https://0eac3d54.fub-isa-web.pages.dev`, bundle
+  `index-cqAr8wXL.js` + `index-CE5JHHGQ.css` on
+  `https://isa-web.theperry.group`. Live verification:
+  `curl https://isa-web.theperry.group/assets/index-CE5JHHGQ.css | grep min-h`
+  returns `.min-h-\[2rem\]{min-height:2rem}`, and the live JS bundle
+  contains `min-h-[2rem]`, `leading-tight`, `leading-none`, and
+  `shrink-0`. Plan source:
   [.cursor/plans/fix_kpi_number_alignment_e839382d.plan.md](.cursor/plans/fix_kpi_number_alignment_e839382d.plan.md).
-  Not yet deployed; piggy-backs on the next Pages re-deploy.
 
 - **`tag_event_log` first-application split** (2026-04-26 evening,
   remediation for the user-reported "39 working / 16 recycled / 10

@@ -4,7 +4,12 @@ import { Db } from "../services/d1.js";
 import { FubClient, type FubPerson } from "../services/fub.js";
 import { isoPlusMinutes, nowIso } from "../lib/time.js";
 import { diffNewIsaTags } from "../lib/tag-diff.js";
-import { isIsaTag, type IsaTag } from "@fub-isa/shared/tags";
+import {
+  isIsaTag,
+  type IsaTag,
+  normalizeIsaTag,
+  normalizeTagListForStorage,
+} from "@fub-isa/shared/tags";
 import { verifyFubSignature } from "./verify.js";
 
 interface FubWebhookPayload {
@@ -104,7 +109,7 @@ export async function processPersonTagsChange(
   eventId: string | null,
 ): Promise<void> {
   const person = await fub.getPerson(fubPersonId);
-  const currentTags = Array.isArray(person.tags) ? person.tags : [];
+  const rawTagList = Array.isArray(person.tags) ? person.tags : [];
   const isaUserId =
     typeof person.assignedUserId === "number" ? person.assignedUserId : null;
 
@@ -123,8 +128,12 @@ export async function processPersonTagsChange(
   // row. Date-range KPIs read this table via `MIN(occurred_at) GROUP BY
   // (tag, fub_person_id)` so re-applies cannot inflate the count: the
   // first observation in the range wins.
-  for (const tag of currentTags) {
-    if (!isIsaTag(tag)) continue;
+  const seenLog = new Set<IsaTag>();
+  for (const raw of rawTagList) {
+    const tag = normalizeIsaTag(raw);
+    if (tag == null) continue;
+    if (seenLog.has(tag)) continue;
+    seenLog.add(tag);
     await db.appendTagEventLog({
       tag,
       fubPersonId,
@@ -136,7 +145,7 @@ export async function processPersonTagsChange(
     });
   }
 
-  const addedIsaTags = diffNewIsaTags(currentTags, previousTags);
+  const addedIsaTags = diffNewIsaTags(rawTagList, previousTags);
 
   for (const tag of addedIsaTags) {
     await db.insertTagEvent({
@@ -265,15 +274,21 @@ export async function applyTagRemovalDiff(
   const stored = await db.readStoredTags(fubPersonId);
   if (stored.length === 0) return;
 
-  const currentTags = Array.isArray(person.tags) ? person.tags : [];
-  const currentSet = new Set(currentTags);
-  const removedFromStored = stored.filter((t) => !currentSet.has(t));
-  if (removedFromStored.length === 0) return;
-
-  const removedIsaTags = removedFromStored.filter((t): t is IsaTag =>
-    isIsaTag(t),
+  const currentNorm = normalizeTagListForStorage(
+    Array.isArray(person.tags) ? person.tags : [],
   );
-  const newStoredTags = stored.filter((t) => currentSet.has(t));
+  const curSet = new Set(currentNorm);
+  const stillInFub = (t: string) => {
+    const c = normalizeIsaTag(t);
+    if (c != null) return curSet.has(c);
+    return curSet.has(t);
+  };
+  const removed = stored.filter((t) => !stillInFub(t));
+  if (removed.length === 0) return;
+  const newStoredTags = stored.filter(stillInFub);
+  const removedIsaTags = removed
+    .map((t) => normalizeIsaTag(t))
+    .filter((t): t is IsaTag => t != null);
 
   await db.applyTagRemovals({
     fubPersonId,

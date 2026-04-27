@@ -45,7 +45,7 @@ export interface FirstOccurrenceQueryOptions {
   requireIsa?: boolean;
 }
 
-interface FirstOccurrenceFilter {
+export interface FirstOccurrenceFilter {
   fromIso: string;
   toIso: string;
   tag?: IsaTag;
@@ -58,7 +58,7 @@ interface FirstOccurrenceFilter {
  * the relevant rows. Consumers that need a single tag still get the
  * benefit because the CTE GROUP BY is narrow.
  */
-function buildCteFragment(
+export function buildCteFragment(
   filter: FirstOccurrenceFilter,
 ): { sql: string; binds: string[] } {
   const tags =
@@ -88,7 +88,7 @@ interface FromClauseFragment {
   binds: (string | number)[];
 }
 
-function buildFromClause(
+export function buildFromClause(
   filter: FirstOccurrenceFilter,
   options: FirstOccurrenceQueryOptions = {},
 ): FromClauseFragment {
@@ -153,6 +153,7 @@ export interface SummaryCounts {
   working: number;
   recycled: number;
   viewed: number;
+  handoff: number;
   unique_leads_touched: number;
   active_isas: number;
 }
@@ -192,9 +193,10 @@ export async function computeSummaryCounts(
       SUM(CASE WHEN fo.tag = 'ISA_TRANSFER_SUCCESSFUL' THEN 1 ELSE 0 END) AS successful,
       SUM(CASE WHEN fo.tag = 'ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE' THEN 1 ELSE 0 END) AS attempted_unavailable,
       SUM(CASE WHEN fo.tag = 'ISA_TRANSFER_UNSUCCESSFUL' THEN 1 ELSE 0 END) AS unsuccessful,
-      SUM(CASE WHEN fo.tag = 'ISA-Working' THEN 1 ELSE 0 END) AS working,
-      SUM(CASE WHEN fo.tag = 'ISA-Recycle' THEN 1 ELSE 0 END) AS recycled,
-      SUM(CASE WHEN fo.tag = 'ISA-Viewed' THEN 1 ELSE 0 END) AS viewed,
+      SUM(CASE WHEN fo.tag = 'ISA-WORKING' THEN 1 ELSE 0 END) AS working,
+      SUM(CASE WHEN fo.tag = 'ISA-RECYCLE' THEN 1 ELSE 0 END) AS recycled,
+      SUM(CASE WHEN fo.tag = 'ISA-VIEWED' THEN 1 ELSE 0 END) AS viewed,
+      SUM(CASE WHEN fo.tag = 'ISA-HANDOFF' THEN 1 ELSE 0 END) AS handoff,
       COUNT(DISTINCT fo.fub_person_id) AS unique_leads_touched,
       COUNT(DISTINCT fo.isa_user_id)   AS active_isas
     ${fromClause.fromSql}
@@ -210,6 +212,7 @@ export async function computeSummaryCounts(
       working: number | null;
       recycled: number | null;
       viewed: number | null;
+      handoff: number | null;
       unique_leads_touched: number | null;
       active_isas: number | null;
     }>();
@@ -220,6 +223,7 @@ export async function computeSummaryCounts(
     working: row?.working ?? 0,
     recycled: row?.recycled ?? 0,
     viewed: row?.viewed ?? 0,
+    handoff: row?.handoff ?? 0,
     unique_leads_touched: row?.unique_leads_touched ?? 0,
     active_isas: row?.active_isas ?? 0,
   };
@@ -234,6 +238,7 @@ export interface IsaLeaderboardCountsRow {
   working: number;
   recycled: number;
   viewed: number;
+  handoff: number;
   total_touches: number;
 }
 
@@ -265,9 +270,10 @@ export async function computeIsaLeaderboardCounts(
            SUM(CASE WHEN fo.tag = 'ISA_TRANSFER_SUCCESSFUL' THEN 1 ELSE 0 END) AS successful,
            SUM(CASE WHEN fo.tag = 'ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE' THEN 1 ELSE 0 END) AS attempted_unavailable,
            SUM(CASE WHEN fo.tag = 'ISA_TRANSFER_UNSUCCESSFUL' THEN 1 ELSE 0 END) AS unsuccessful,
-           SUM(CASE WHEN fo.tag = 'ISA-Working' THEN 1 ELSE 0 END) AS working,
-           SUM(CASE WHEN fo.tag = 'ISA-Recycle' THEN 1 ELSE 0 END) AS recycled,
-           SUM(CASE WHEN fo.tag = 'ISA-Viewed' THEN 1 ELSE 0 END) AS viewed,
+           SUM(CASE WHEN fo.tag = 'ISA-WORKING' THEN 1 ELSE 0 END) AS working,
+           SUM(CASE WHEN fo.tag = 'ISA-RECYCLE' THEN 1 ELSE 0 END) AS recycled,
+           SUM(CASE WHEN fo.tag = 'ISA-VIEWED' THEN 1 ELSE 0 END) AS viewed,
+           SUM(CASE WHEN fo.tag = 'ISA-HANDOFF' THEN 1 ELSE 0 END) AS handoff,
            COUNT(*)       AS total_touches
     ${fromClause.fromSql}
     ${fromClause.whereSql}

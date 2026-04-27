@@ -16,6 +16,22 @@ function logPairKey(tag: string, fubPersonId: number): string {
   return `${tag}\t${fubPersonId}`;
 }
 
+/** Reconcile queries FUB with each {@link TAG_QUERY_ALIASES} string; mirror both forms in mocks. */
+function fubTagAliases(
+  byTag: Record<string, FubPerson[]>,
+): Record<string, FubPerson[]> {
+  const out: Record<string, FubPerson[]> = { ...byTag };
+  const pairs: [string, string][] = [
+    ["ISA-Working", "ISA-WORKING"],
+    ["ISA-Viewed", "ISA-VIEWED"],
+    ["ISA-Recycle", "ISA-RECYCLE"],
+  ];
+  for (const [legacy, canonical] of pairs) {
+    if (byTag[legacy] != null) out[canonical] = byTag[legacy]!;
+  }
+  return out;
+}
+
 function createState(): InMemoryD1 {
   return {
     tagEvents: new Map(),
@@ -215,13 +231,15 @@ describe("reconcileTagEvents -- insert missing rows", () => {
   it("inserts a tag_events row for every (tag, person) FUB reports that D1 lacks", async () => {
     const state = createState();
     const env = makeEnv(state);
-    mockPaginate({
-      "ISA-Working": [person({ id: 1001, tags: ["ISA-Working"] })],
-      "ISA-Viewed": [
-        person({ id: 1001, tags: ["ISA-Working", "ISA-Viewed"] }),
-        person({ id: 1002, tags: ["ISA-Viewed"] }),
-      ],
-    });
+    mockPaginate(
+      fubTagAliases({
+        "ISA-Working": [person({ id: 1001, tags: ["ISA-Working"] })],
+        "ISA-Viewed": [
+          person({ id: 1001, tags: ["ISA-Working", "ISA-Viewed"] }),
+          person({ id: 1002, tags: ["ISA-Viewed"] }),
+        ],
+      }),
+    );
 
     const result = await reconcileTagEvents(env);
 
@@ -230,19 +248,21 @@ describe("reconcileTagEvents -- insert missing rows", () => {
     expect(result.tagEventsGhostsDeleted).toBe(0);
     expect(result.tagEventLogAppended).toBe(3);
     expect(result.leadsTagStateGhostsRepaired).toBe(0);
-    expect(state.tagEvents.get("ISA-Working")?.has(1001)).toBe(true);
-    expect(state.tagEvents.get("ISA-Viewed")?.has(1001)).toBe(true);
-    expect(state.tagEvents.get("ISA-Viewed")?.has(1002)).toBe(true);
+    expect(state.tagEvents.get("ISA-WORKING")?.has(1001)).toBe(true);
+    expect(state.tagEvents.get("ISA-VIEWED")?.has(1001)).toBe(true);
+    expect(state.tagEvents.get("ISA-VIEWED")?.has(1002)).toBe(true);
   });
 
   it("seeds leads.tag_state_json for newly-inserted leads", async () => {
     const state = createState();
     const env = makeEnv(state);
-    mockPaginate({
-      "ISA-Working": [
-        person({ id: 1001, tags: ["ISA-Working", "Hot Lead"] }),
-      ],
-    });
+    mockPaginate(
+      fubTagAliases({
+        "ISA-Working": [
+          person({ id: 1001, tags: ["ISA-Working", "Hot Lead"] }),
+        ],
+      }),
+    );
 
     const result = await reconcileTagEvents(env);
 
@@ -257,11 +277,13 @@ describe("reconcileTagEvents -- insert missing rows", () => {
   it("inserts a fresh ISA when a new assignedUserId appears", async () => {
     const state = createState();
     const env = makeEnv(state);
-    mockPaginate({
-      "ISA-Working": [
-        person({ id: 1001, tags: ["ISA-Working"], assignedUserId: 42 }),
-      ],
-    });
+    mockPaginate(
+      fubTagAliases({
+        "ISA-Working": [
+          person({ id: 1001, tags: ["ISA-Working"], assignedUserId: 42 }),
+        ],
+      }),
+    );
 
     const result = await reconcileTagEvents(env);
     expect(result.isasUpserted).toBe(1);
@@ -272,23 +294,25 @@ describe("reconcileTagEvents -- insert missing rows", () => {
 describe("reconcileTagEvents -- ghost deletion", () => {
   it("deletes (tag, person) pairs that D1 has but FUB no longer reports", async () => {
     const state = createState();
-    tagEventsKey(state, "ISA-Working").set(2001, "2025-12-01T00:00:00.000Z");
-    tagEventsKey(state, "ISA-Working").set(2002, "2025-12-02T00:00:00.000Z");
+    tagEventsKey(state, "ISA-WORKING").set(2001, "2025-12-01T00:00:00.000Z");
+    tagEventsKey(state, "ISA-WORKING").set(2002, "2025-12-02T00:00:00.000Z");
     state.leads.set(2001, { tag_state_json: '["ISA-Working"]' });
     state.leads.set(2002, { tag_state_json: '["ISA-Working"]' });
 
     const env = makeEnv(state);
-    mockPaginate({
-      "ISA-Working": [person({ id: 2001, tags: ["ISA-Working"] })],
-    });
+    mockPaginate(
+      fubTagAliases({
+        "ISA-Working": [person({ id: 2001, tags: ["ISA-Working"] })],
+      }),
+    );
 
     const result = await reconcileTagEvents(env);
 
     expect(result.tagEventsGhostsDeleted).toBe(1);
     expect(result.leadsTagStateGhostsRepaired).toBe(1);
-    expect(result.ghostsByTag["ISA-Working"]).toEqual([2002]);
-    expect(state.tagEvents.get("ISA-Working")?.has(2001)).toBe(true);
-    expect(state.tagEvents.get("ISA-Working")?.has(2002)).toBe(false);
+    expect(result.ghostsByTag["ISA-WORKING"]).toEqual([2002]);
+    expect(state.tagEvents.get("ISA-WORKING")?.has(2001)).toBe(true);
+    expect(state.tagEvents.get("ISA-WORKING")?.has(2002)).toBe(false);
   });
 
   it("leaves untouched any tag rows whose tag is not part of the ISA tag set", async () => {
@@ -309,33 +333,37 @@ describe("reconcileTagEvents -- ghost deletion", () => {
 describe("reconcileTagEvents -- tag_event_log backfill", () => {
   it("appends tag_event_log when tag_events exists but the log row is missing", async () => {
     const state = createState();
-    tagEventsKey(state, "ISA-Working").set(7001, "2025-08-01T00:00:00.000Z");
+    tagEventsKey(state, "ISA-WORKING").set(7001, "2025-08-01T00:00:00.000Z");
     state.leads.set(7001, { tag_state_json: '["ISA-Working"]' });
     state.isas.add(99);
     const env = makeEnv(state);
-    mockPaginate({
-      "ISA-Working": [person({ id: 7001, tags: ["ISA-Working"] })],
-    });
+    mockPaginate(
+      fubTagAliases({
+        "ISA-Working": [person({ id: 7001, tags: ["ISA-Working"] })],
+      }),
+    );
     const result = await reconcileTagEvents(env);
     expect(result.tagEventsInserted).toBe(0);
     expect(result.tagEventsAlreadyPresent).toBe(1);
     expect(result.tagEventLogAppended).toBe(1);
-    expect(state.tagEventLog.has(logPairKey("ISA-Working", 7001))).toBe(true);
+    expect(state.tagEventLog.has(logPairKey("ISA-WORKING", 7001))).toBe(true);
   });
 });
 
 describe("reconcileTagEvents -- no-op when in sync", () => {
   it("reports zero inserts and zero ghosts when D1 already mirrors FUB", async () => {
     const state = createState();
-    tagEventsKey(state, "ISA-Working").set(4001, "2025-09-01T00:00:00.000Z");
-    state.tagEventLog.add(logPairKey("ISA-Working", 4001));
+    tagEventsKey(state, "ISA-WORKING").set(4001, "2025-09-01T00:00:00.000Z");
+    state.tagEventLog.add(logPairKey("ISA-WORKING", 4001));
     state.leads.set(4001, { tag_state_json: '["ISA-Working"]' });
     state.isas.add(99);
 
     const env = makeEnv(state);
-    mockPaginate({
-      "ISA-Working": [person({ id: 4001, tags: ["ISA-Working"] })],
-    });
+    mockPaginate(
+      fubTagAliases({
+        "ISA-Working": [person({ id: 4001, tags: ["ISA-Working"] })],
+      }),
+    );
 
     const result = await reconcileTagEvents(env);
 
@@ -353,7 +381,7 @@ describe("reconcileTagEvents -- idempotency", () => {
   it("a second back-to-back run is a complete no-op", async () => {
     const state = createState();
     const env = makeEnv(state);
-    const peopleByTag = {
+    const peopleByTag = fubTagAliases({
       "ISA-Working": [
         person({ id: 5001, tags: ["ISA-Working"] }),
         person({ id: 5002, tags: ["ISA-Working", "ISA-Viewed"] }),
@@ -361,7 +389,7 @@ describe("reconcileTagEvents -- idempotency", () => {
       "ISA-Viewed": [
         person({ id: 5002, tags: ["ISA-Working", "ISA-Viewed"] }),
       ],
-    };
+    });
     mockPaginate(peopleByTag);
 
     const first = await reconcileTagEvents(env);
@@ -385,31 +413,33 @@ describe("reconcileTagEvents -- proxy histogram", () => {
   it("counts which proxy provided occurred_at for each new row", async () => {
     const state = createState();
     const env = makeEnv(state);
-    mockPaginate({
-      "ISA-Working": [
-        person({
-          id: 6001,
-          tags: ["ISA-Working"],
-          lastActivity: "2026-02-01T00:00:00.000Z",
-        }),
-        {
-          id: 6002,
-          name: "no-lastActivity",
-          tags: ["ISA-Working"],
-          assignedUserId: 99,
-          assignedTo: "x",
-          updated: "2026-01-01T00:00:00.000Z",
-        } as FubPerson,
-        {
-          id: 6003,
-          name: "no-lastActivity-no-updated",
-          tags: ["ISA-Working"],
-          assignedUserId: 99,
-          assignedTo: "x",
-          created: "2025-12-01T00:00:00.000Z",
-        } as FubPerson,
-      ],
-    });
+    mockPaginate(
+      fubTagAliases({
+        "ISA-Working": [
+          person({
+            id: 6001,
+            tags: ["ISA-Working"],
+            lastActivity: "2026-02-01T00:00:00.000Z",
+          }),
+          {
+            id: 6002,
+            name: "no-lastActivity",
+            tags: ["ISA-Working"],
+            assignedUserId: 99,
+            assignedTo: "x",
+            updated: "2026-01-01T00:00:00.000Z",
+          } as FubPerson,
+          {
+            id: 6003,
+            name: "no-lastActivity-no-updated",
+            tags: ["ISA-Working"],
+            assignedUserId: 99,
+            assignedTo: "x",
+            created: "2025-12-01T00:00:00.000Z",
+          } as FubPerson,
+        ],
+      }),
+    );
 
     const result: ReconcileResult = await reconcileTagEvents(env);
 

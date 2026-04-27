@@ -4,6 +4,7 @@
 
 ## Done
 
+- [x] **ISA-HANDOFF + canonical workflow tag renames + reporting (2026-04-27).** Shared `ISA_TAGS` / `normalizeIsaTag` / `TAG_QUERY_ALIASES` / `TAG_API_SLUGS`; webhooks, tag diff, D1, reconcile, and backfill scripts; D1 migration `0009` + `migrate-isa-tag-json.mjs`; KPI/leaderboard handoff column; `GET /api/stats/isa-outcomes` + validation `tag_integrity` / `isa_outcomes`; FUB checklist in [DEPLOY.md](DEPLOY.md) §11; [memory-bank/decisions.md](memory-bank/decisions.md) entry. Tests: 186/186 `apps/api` Vitest; `npm run typecheck` green.
 - [x] **Full codebase audit fix (2026-04-27, branch; see `full_codebase_audit_fix_52b0d05d` plan).**
       API/UX/perf: QA PATCH JSON guard; funnel monotonicity + parameterized SQL;
       settings D1 row sanitization; reconcile route throttle; `apps/web` error
@@ -198,8 +199,8 @@
       vs. unknown-email (no enumeration); `wrangler tail` shows zero
       `Cookie auth disabled` / `Access guard disabled` warnings and zero
       exceptions.
-- [x] **KPI tile number-alignment fix (2026-04-26 PM, UI-only, not
-      yet deployed).** All six cards in
+- [x] **KPI tile number-alignment fix is live in production
+      (2026-04-26 PM, UI-only).** All six cards in
       [apps/web/src/components/KpiStrip.tsx](apps/web/src/components/KpiStrip.tsx)
       come from one shared map, but the long labels (`Transfer
       Successful`, `Attempted (Realtor Unavailable)`, `Transfer
@@ -211,9 +212,15 @@
       `leading-tight` on the label and `leading-none` on the
       value, and `shrink-0` on the color dot so it never gets
       squashed. All six numbers now sit on the same baseline
-      regardless of label length. Web typecheck + build clean;
-      arbitrary class compiled into production CSS as
-      `.min-h-\[2rem\]`. Plan source:
+      regardless of label length. Web typecheck + build clean.
+      Shipped in commit `f96da9b` and deployed in the current
+      production Pages alias `https://0eac3d54.fub-isa-web.pages.dev`,
+      serving on `https://isa-web.theperry.group` as bundle
+      `index-cqAr8wXL.js` + `index-CE5JHHGQ.css`. Live CSS verified
+      to contain `.min-h-\[2rem\]{min-height:2rem}`, and the JS
+      bundle references all four new utility classes
+      (`min-h-[2rem]`, `leading-tight`, `leading-none`, `shrink-0`).
+      Plan source:
       [.cursor/plans/fix_kpi_number_alignment_e839382d.plan.md](.cursor/plans/fix_kpi_number_alignment_e839382d.plan.md).
 
 - [x] **`tag_event_log` first-application split (2026-04-26 evening,

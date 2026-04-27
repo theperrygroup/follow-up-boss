@@ -96,6 +96,8 @@ function ValidationReportBody({ report }: { report: ValidationReport }) {
       <Confirmation report={report} />
       <SettingsSnapshot report={report} />
       <Reconciliation report={report} />
+      <TagIntegritySection report={report} />
+      <IsaOutcomesSection report={report} />
       <Findings report={report} />
       <ConflictLog report={report} />
       <p className="text-xs text-slate-500">
@@ -176,6 +178,60 @@ function Reconciliation({ report }: { report: ValidationReport }) {
           </div>
         ))}
       </dl>
+    </Section>
+  );
+}
+
+function TagIntegritySection({ report }: { report: ValidationReport }) {
+  const n = report.tag_integrity.handoff_with_transfer_event_conflicts;
+  return (
+    <Section
+      title="Tag integrity"
+      subtitle="Leads with ISA-HANDOFF first-occurrence in range that also have a transfer_events row in the same window (review for double-counting)."
+    >
+      <p className="text-xs text-slate-300">
+        <span className="font-medium text-amber-200">Conflicts:</span>{" "}
+        <span className="tabular-nums">{n}</span>
+      </p>
+    </Section>
+  );
+}
+
+function IsaOutcomesSection({ report }: { report: ValidationReport }) {
+  const o = report.isa_outcomes;
+  return (
+    <Section
+      title="Live transfer vs handoff (first-occurrence)"
+      subtitle="Live = ISA_TRANSFER_SUCCESSFUL, ATTEMPTED, UNSUCCESSFUL. Handoff = ISA-HANDOFF. Ratio = live / handoff."
+    >
+      <dl className="mb-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-4">
+        <div>
+          <dt className="text-slate-400">Live (firsts)</dt>
+          <dd className="tabular-nums text-slate-200">{o.live_transfer_firsts}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Handoff (firsts)</dt>
+          <dd className="tabular-nums text-slate-200">{o.handoff_firsts}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-400">Live / handoff</dt>
+          <dd className="tabular-nums text-slate-200">
+            {o.live_to_handoff_ratio === null ? "—" : o.live_to_handoff_ratio.toFixed(2)}
+          </dd>
+        </div>
+      </dl>
+      {o.by_source.length > 0 && (
+        <div className="mt-2 text-xs">
+          <div className="text-slate-500">By source (top 8)</div>
+          <ul className="mt-1 max-h-32 space-y-1 overflow-y-auto text-slate-400">
+            {o.by_source.slice(0, 8).map((r, i) => (
+              <li key={i}>
+                {r.source ?? "(no source)"}: live {r.live_transfer_firsts}, handoff {r.handoff_firsts}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </Section>
   );
 }

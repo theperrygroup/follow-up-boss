@@ -21,6 +21,7 @@ import type {
   ValidationFinding,
   ValidationReport,
 } from "@fub-isa/shared/types";
+import { computeIsaOutcomes, countHandoffWithTransferEventConflicts } from "./isa-outcomes.js";
 import { reconcileTransfers } from "./reconcile-transfers.js";
 import { loadSettings } from "./settings.js";
 
@@ -31,7 +32,11 @@ export async function buildValidationReport(
   isaIds: number[] = [],
 ): Promise<ValidationReport> {
   const settings = await loadSettings(env);
-  const recon = await reconcileTransfers(env, fromIso, toIso, { isaIds });
+  const [recon, isaOutcomes, handoffTransferConflicts] = await Promise.all([
+    reconcileTransfers(env, fromIso, toIso, { isaIds }),
+    computeIsaOutcomes(env, fromIso, toIso, isaIds),
+    countHandoffWithTransferEventConflicts(env, fromIso, toIso, isaIds),
+  ]);
 
   const findings: ValidationFinding[] = [
     {
@@ -168,5 +173,9 @@ export async function buildValidationReport(
     findings,
     conflict_log: conflictLog,
     confirmation,
+    tag_integrity: {
+      handoff_with_transfer_event_conflicts: handoffTransferConflicts,
+    },
+    isa_outcomes: isaOutcomes,
   };
 }

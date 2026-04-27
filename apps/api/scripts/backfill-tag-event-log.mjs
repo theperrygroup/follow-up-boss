@@ -67,9 +67,14 @@ export const ISA_TAG_SET = new Set([
   "ISA_TRANSFER_SUCCESSFUL",
   "ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE",
   "ISA_TRANSFER_UNSUCCESSFUL",
+  "ISA-HANDOFF",
+  "ISA-WORKING",
+  "ISA-RECYCLE",
+  "ISA-VIEWED",
+  "ISA-Viewed",
   "ISA-Working",
   "ISA-Recycle",
-  "ISA-Viewed",
+  "TRANSFERRED TO AGENT",
 ]);
 
 const args = new Set(process.argv.slice(2));

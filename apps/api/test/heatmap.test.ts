@@ -270,7 +270,7 @@ describe("computeHourlyHeatmap", () => {
           occurred_at: "2026-04-20T07:00:00Z",
           isa_user_id: 1,
           isa_name: "Alex",
-          tag: "ISA-Viewed",
+          tag: "ISA-VIEWED",
         },
         {
           occurred_at: "2026-04-20T07:10:00Z",

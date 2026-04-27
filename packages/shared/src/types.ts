@@ -132,6 +132,7 @@ export interface LeaderboardRow {
   working: number;
   recycled: number;
   viewed: number;
+  handoff: number;
   total_touches: number;
   /**
    * Successful transfers / day, computed by dividing the row's
@@ -200,8 +201,45 @@ export interface KpiSummary {
   working: number;
   recycled: number;
   viewed: number;
+  handoff: number;
   unique_leads_touched: number;
   active_isas: number;
+}
+
+/** Live transfer = first-occurrence of any ISA_TRANSFER_* tag; handoff = ISA-HANDOFF. */
+export interface IsaOutcomesByIsa {
+  isa_user_id: number;
+  isa_name: string | null;
+  live_transfer_firsts: number;
+  handoff_firsts: number;
+  /** `live / handoff`, or `null` if `handoff === 0`. */
+  live_to_handoff_ratio: number | null;
+}
+
+export interface IsaOutcomesBySource {
+  source: string | null;
+  live_transfer_firsts: number;
+  handoff_firsts: number;
+  live_to_handoff_ratio: number | null;
+}
+
+export interface IsaOutcomesByAssignedUserProxy {
+  last_seen_assigned_user_id: number | null;
+  name: string | null;
+  handoff_firsts: number;
+  /** FUB assignment at ingest time; not a true “receiving agent” for handoff. */
+  is_proxy: true;
+}
+
+export interface IsaOutcomesResponse {
+  from: string;
+  to: string;
+  live_transfer_firsts: number;
+  handoff_firsts: number;
+  live_to_handoff_ratio: number | null;
+  by_isa: IsaOutcomesByIsa[];
+  by_source: IsaOutcomesBySource[];
+  by_assigned_user_proxy: IsaOutcomesByAssignedUserProxy[];
 }
 
 /**
@@ -374,6 +412,11 @@ export interface ValidationConflict {
   resolution: string;
 }
 
+export interface TagIntegritySnapshot {
+  /** First-occurrence `ISA-HANDOFF` in range, but a `transfer_events` row exists in the same window. */
+  handoff_with_transfer_event_conflicts: number;
+}
+
 export interface ValidationReport {
   generated_at: string;
   settings: {
@@ -388,6 +431,9 @@ export interface ValidationReport {
   findings: ValidationFinding[];
   conflict_log: ValidationConflict[];
   confirmation: string;
+  tag_integrity: TagIntegritySnapshot;
+  /** Same numbers as `GET /api/stats/isa-outcomes` for the active range. */
+  isa_outcomes: IsaOutcomesResponse;
 }
 
 export interface TransferEventDetail {

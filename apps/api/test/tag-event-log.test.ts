@@ -194,6 +194,7 @@ function makeEnv(state: FakeDb): Env {
               working: 0,
               recycled: 0,
               viewed: 0,
+              handoff: 0,
             };
             const grouping = /GROUP BY fo\.isa_user_id/i.test(s);
             if (!grouping) {
@@ -205,9 +206,10 @@ function makeEnv(state: FakeDb): Env {
                   sums.attempted_unavailable!++;
                 else if (r.tag === "ISA_TRANSFER_UNSUCCESSFUL")
                   sums.unsuccessful!++;
-                else if (r.tag === "ISA-Working") sums.working!++;
-                else if (r.tag === "ISA-Recycle") sums.recycled!++;
-                else if (r.tag === "ISA-Viewed") sums.viewed!++;
+                else if (r.tag === "ISA-WORKING") sums.working!++;
+                else if (r.tag === "ISA-RECYCLE") sums.recycled!++;
+                else if (r.tag === "ISA-VIEWED") sums.viewed!++;
+                else if (r.tag === "ISA-HANDOFF") sums.handoff!++;
               }
               const uniqLeads = new Set(rows.map((r) => r.fub_person_id));
               const uniqIsas = new Set(rows.map((r) => r.isa_user_id));
@@ -231,6 +233,7 @@ function makeEnv(state: FakeDb): Env {
                 working: number;
                 recycled: number;
                 viewed: number;
+                handoff: number;
                 total_touches: number;
               }
             >();
@@ -250,6 +253,7 @@ function makeEnv(state: FakeDb): Env {
                   working: 0,
                   recycled: 0,
                   viewed: 0,
+                  handoff: 0,
                   total_touches: 0,
                 };
                 byIsa.set(r.isa_user_id, entry);
@@ -260,9 +264,10 @@ function makeEnv(state: FakeDb): Env {
                 entry.attempted_unavailable++;
               else if (r.tag === "ISA_TRANSFER_UNSUCCESSFUL")
                 entry.unsuccessful++;
-              else if (r.tag === "ISA-Working") entry.working++;
-              else if (r.tag === "ISA-Recycle") entry.recycled++;
-              else if (r.tag === "ISA-Viewed") entry.viewed++;
+              else if (r.tag === "ISA-WORKING") entry.working++;
+              else if (r.tag === "ISA-RECYCLE") entry.recycled++;
+              else if (r.tag === "ISA-VIEWED") entry.viewed++;
+              else if (r.tag === "ISA-HANDOFF") entry.handoff++;
             }
             const out = [...byIsa.values()];
             // ORDER BY successful DESC, total_touches DESC
@@ -302,7 +307,7 @@ describe("Db.appendTagEventLog", () => {
     const state = makeFakeDb({ isas: ISAS });
     const env = makeEnv(state);
     await new Db(env).appendTagEventLog({
-      tag: "ISA-Working",
+      tag: "ISA-WORKING",
       fubPersonId: 100,
       isaUserId: 10,
       occurredAt: "2026-04-25T08:00:00Z",
@@ -312,7 +317,7 @@ describe("Db.appendTagEventLog", () => {
     });
     expect(state.log).toHaveLength(1);
     expect(state.log[0]).toMatchObject({
-      tag: "ISA-Working",
+      tag: "ISA-WORKING",
       fub_person_id: 100,
       isa_user_id: 10,
       occurred_at: "2026-04-25T08:00:00Z",
@@ -325,7 +330,7 @@ describe("Db.appendTagEventLog", () => {
     const state = makeFakeDb({ isas: ISAS });
     const db = new Db(makeEnv(state));
     const args = {
-      tag: "ISA-Working" as const,
+      tag: "ISA-WORKING" as const,
       fubPersonId: 100,
       isaUserId: 10,
       occurredAt: "2026-04-25T08:00:00Z",
@@ -342,7 +347,7 @@ describe("Db.appendTagEventLog", () => {
     const state = makeFakeDb({ isas: ISAS });
     const db = new Db(makeEnv(state));
     await db.appendTagEventLog({
-      tag: "ISA-Working",
+      tag: "ISA-WORKING",
       fubPersonId: 100,
       isaUserId: 10,
       occurredAt: "2026-04-20T08:00:00Z",
@@ -351,7 +356,7 @@ describe("Db.appendTagEventLog", () => {
       raw: {},
     });
     await db.appendTagEventLog({
-      tag: "ISA-Working",
+      tag: "ISA-WORKING",
       fubPersonId: 100,
       isaUserId: 10,
       occurredAt: "2026-04-25T08:00:00Z",
@@ -367,7 +372,7 @@ describe("Db.appendTagEventLog", () => {
     const db = new Db(makeEnv(state));
     for (let i = 0; i < 3; i++) {
       await db.appendTagEventLog({
-        tag: "ISA-Working",
+        tag: "ISA-WORKING",
         fubPersonId: 100,
         isaUserId: 10,
         occurredAt: `2026-04-2${i}T08:00:00Z`,
@@ -392,9 +397,9 @@ describe("first-occurrence semantics over tag_event_log", () => {
     const state = makeFakeDb({
       isas: ISAS,
       log: [
-        logRow(1, "ISA-Working", 100, 10, "2026-04-20T08:00:00Z", "evt-A"),
-        logRow(2, "ISA-Working", 100, 10, "2026-04-25T08:00:00Z", "evt-B"),
-        logRow(3, "ISA-Working", 100, 10, "2026-04-30T08:00:00Z", "evt-C"),
+        logRow(1, "ISA-WORKING", 100, 10, "2026-04-20T08:00:00Z", "evt-A"),
+        logRow(2, "ISA-WORKING", 100, 10, "2026-04-25T08:00:00Z", "evt-B"),
+        logRow(3, "ISA-WORKING", 100, 10, "2026-04-30T08:00:00Z", "evt-C"),
       ],
     });
     const env = makeEnv(state);
@@ -402,7 +407,7 @@ describe("first-occurrence semantics over tag_event_log", () => {
     // counted because the FIRST observation is 2026-04-20.
     const todayCount = await countFirstOccurrences(
       env,
-      "ISA-Working",
+      "ISA-WORKING",
       "2026-04-30T00:00:00Z",
       "2026-05-01T00:00:00Z",
     );
@@ -411,7 +416,7 @@ describe("first-occurrence semantics over tag_event_log", () => {
     // Inception-to-now range: the lead IS counted exactly once.
     const allCount = await countFirstOccurrences(
       env,
-      "ISA-Working",
+      "ISA-WORKING",
       "2026-04-01T00:00:00Z",
       "2026-05-01T00:00:00Z",
     );
@@ -425,14 +430,14 @@ describe("first-occurrence semantics over tag_event_log", () => {
     const state = makeFakeDb({
       isas: ISAS,
       log: [
-        logRow(1, "ISA-Working", 100, 10, "2026-04-25T08:00:00Z", "evt-A"),
-        logRow(2, "ISA-Working", 101, 10, "2026-04-25T09:00:00Z", "evt-B"),
-        logRow(3, "ISA-Working", 102, 11, "2026-04-25T10:00:00Z", "evt-C"),
+        logRow(1, "ISA-WORKING", 100, 10, "2026-04-25T08:00:00Z", "evt-A"),
+        logRow(2, "ISA-WORKING", 101, 10, "2026-04-25T09:00:00Z", "evt-B"),
+        logRow(3, "ISA-WORKING", 102, 11, "2026-04-25T10:00:00Z", "evt-C"),
       ],
     });
     const n = await countFirstOccurrences(
       makeEnv(state),
-      "ISA-Working",
+      "ISA-WORKING",
       "2026-04-25T00:00:00Z",
       "2026-04-26T00:00:00Z",
     );
@@ -446,14 +451,14 @@ describe("first-occurrence semantics over tag_event_log", () => {
     const state = makeFakeDb({
       isas: ISAS,
       log: [
-        logRow(1, "ISA-Working", 100, 10, "2026-04-25T08:00:00Z", "a"),
-        logRow(2, "ISA-Recycle", 100, 10, "2026-04-25T08:30:00Z", "b"),
-        logRow(3, "ISA-Viewed", 101, 11, "2026-04-25T09:00:00Z", "c"),
+        logRow(1, "ISA-WORKING", 100, 10, "2026-04-25T08:00:00Z", "a"),
+        logRow(2, "ISA-RECYCLE", 100, 10, "2026-04-25T08:30:00Z", "b"),
+        logRow(3, "ISA-VIEWED", 101, 11, "2026-04-25T09:00:00Z", "c"),
         logRow(4, "ISA_TRANSFER_SUCCESSFUL", 102, 11, "2026-04-25T10:00:00Z", "d"),
         // re-apply that should NOT inflate the working count for today
         logRow(
           5,
-          "ISA-Working",
+          "ISA-WORKING",
           100,
           10,
           "2026-04-25T20:00:00Z",
@@ -524,7 +529,7 @@ describe("first-occurrence semantics over tag_event_log", () => {
       log: [
         logRow(1, "ISA_TRANSFER_SUCCESSFUL", 100, 10, "2026-04-25T08:00:00Z", "a"),
         logRow(2, "ISA_TRANSFER_SUCCESSFUL", 101, 10, "2026-04-25T09:00:00Z", "b"),
-        logRow(3, "ISA-Working", 102, 11, "2026-04-25T10:00:00Z", "c"),
+        logRow(3, "ISA-WORKING", 102, 11, "2026-04-25T10:00:00Z", "c"),
         // ISA 12 is INACTIVE; rows for them must NOT appear.
         logRow(4, "ISA_TRANSFER_SUCCESSFUL", 103, 12, "2026-04-25T11:00:00Z", "d"),
       ],

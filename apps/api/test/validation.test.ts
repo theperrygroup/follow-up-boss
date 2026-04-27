@@ -166,8 +166,36 @@ function makeEnv(state: State): Env {
         bound = params;
         return stmt;
       },
+      first() {
+        if (
+          /AS live_transfer_firsts/.test(sql) &&
+          /AS handoff_firsts/.test(sql)
+        ) {
+          return Promise.resolve({
+            live_transfer_firsts: 0,
+            handoff_firsts: 0,
+          });
+        }
+        if (
+          /COUNT\(DISTINCT fo\.fub_person_id\) AS n/m.test(sql) &&
+          /INNER JOIN transfer_events te/m.test(sql)
+        ) {
+          return Promise.resolve({ n: 0 });
+        }
+        if (/FROM settings/i.test(sql)) {
+          return Promise.resolve(null);
+        }
+        return Promise.resolve(runScalar(sql, bound));
+      },
       all() {
         if (/FROM settings/i.test(sql)) {
+          return Promise.resolve({ results: [] });
+        }
+        if (
+          /GROUP BY fo\.isa_user_id/m.test(sql) ||
+          /GROUP BY l\.source/m.test(sql) ||
+          /GROUP BY l\.last_seen_assigned_user_id/m.test(sql)
+        ) {
           return Promise.resolve({ results: [] });
         }
         return Promise.resolve({ results: [runScalar(sql, bound)] });

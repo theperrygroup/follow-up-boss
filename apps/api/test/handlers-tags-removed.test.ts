@@ -79,8 +79,8 @@ describe("applyTagRemovalDiff", () => {
     expect(removals).toHaveLength(1);
     expect(removals[0]).toEqual({
       fubPersonId: 555,
-      removedIsaTags: ["ISA-Working"],
-      newStoredTags: ["ISA-Viewed", "Hot Lead"],
+      removedIsaTags: ["ISA-WORKING"],
+      newStoredTags: ["ISA-VIEWED", "Hot Lead"],
     });
   });
 
@@ -89,7 +89,7 @@ describe("applyTagRemovalDiff", () => {
     await applyTagRemovalDiff(db, 555, person(["ISA-Working"]));
     expect(removals).toHaveLength(1);
     expect(removals[0]!.removedIsaTags).toEqual([]);
-    expect(removals[0]!.newStoredTags).toEqual(["ISA-Working"]);
+    expect(removals[0]!.newStoredTags).toEqual(["ISA-WORKING"]);
   });
 
   it("is a no-op when stored tags equal current tags", async () => {
@@ -118,7 +118,7 @@ describe("applyTagRemovalDiff", () => {
     await applyTagRemovalDiff(db, 555, person(["Hot Lead"]));
     expect(removals).toHaveLength(1);
     expect(new Set(removals[0]!.removedIsaTags)).toEqual(
-      new Set(["ISA-Working", "ISA-Viewed", "ISA-Recycle"]),
+      new Set(["ISA-WORKING", "ISA-VIEWED", "ISA-RECYCLE"]),
     );
     expect(removals[0]!.newStoredTags).toEqual(["Hot Lead"]);
   });
@@ -136,9 +136,9 @@ describe("applyTagRemovalDiff", () => {
     await applyTagRemovalDiff(db2, 555, person(["ISA-Working"]));
     expect(rm2).toHaveLength(1);
     for (const tag of rm2[0]!.newStoredTags) {
-      expect(["ISA-Working", "ISA-Viewed"]).toContain(tag);
+      expect(["ISA-WORKING", "ISA-VIEWED"]).toContain(tag);
     }
-    expect(rm2[0]!.newStoredTags).toEqual(["ISA-Working"]);
+    expect(rm2[0]!.newStoredTags).toEqual(["ISA-WORKING"]);
   });
 
   it("is a no-op when there is no stored baseline yet", async () => {
@@ -155,7 +155,7 @@ describe("applyTagRemovalDiff", () => {
     } as FubPerson);
     expect(removals).toHaveLength(1);
     expect(new Set(removals[0]!.removedIsaTags)).toEqual(
-      new Set(["ISA-Working"]),
+      new Set(["ISA-WORKING"]),
     );
     expect(removals[0]!.newStoredTags).toEqual([]);
   });
@@ -180,7 +180,7 @@ describe("Db.applyTagRemovals (D1 batch)", () => {
 
     await new Db(env).applyTagRemovals({
       fubPersonId: 555,
-      removedIsaTags: ["ISA-Working", "ISA-Viewed"],
+      removedIsaTags: ["ISA-WORKING", "ISA-VIEWED"],
       newStoredTags: ["Hot Lead"],
     });
 
@@ -213,7 +213,7 @@ describe("Db.applyTagRemovals (D1 batch)", () => {
     await new Db(env).applyTagRemovals({
       fubPersonId: 555,
       removedIsaTags: [],
-      newStoredTags: ["ISA-Working"],
+      newStoredTags: ["ISA-WORKING"],
     });
 
     expect(sizes).toEqual([1]);
@@ -243,7 +243,7 @@ describe("Db.readStoredTags", () => {
     const tags = await new Db(
       makeReadEnv({ tag_state_json: '["ISA-Working","Hot Lead"]' }),
     ).readStoredTags(1);
-    expect(tags).toEqual(["ISA-Working", "Hot Lead"]);
+    expect(tags).toEqual(["ISA-WORKING", "Hot Lead"]);
   });
 
   it("returns [] when the row is missing", async () => {

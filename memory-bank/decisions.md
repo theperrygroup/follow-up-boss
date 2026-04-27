@@ -11,6 +11,12 @@
 
 ---
 
+### 2026-04-27: Canonical ISA tag strings, `ISA-HANDOFF`, and FUB query aliases
+**Decided:** Hyphenated FUB workflow / completion tags use **ALL-CAPS** after the `ISA-` prefix: `ISA-VIEWED`, `ISA-WORKING`, `ISA-RECYCLE`, `ISA-HANDOFF` (and legacy `TRANSFERRED TO AGENT` → `ISA-HANDOFF` via `normalizeIsaTag` in [packages/shared/src/tags.ts](packages/shared/src/tags.ts)). Live transfer outcome tags remain `ISA_TRANSFER_*` with underscores. Ingestion normalizes to these strings before D1; `TAG_QUERY_ALIASES` unions FUB `GET /people?tags=...` for legacy spellings during reconcile. API consumers use `TAG_API_SLUGS` (e.g. `isa_handoff`) in JSON where a stable key is required. `ISA-HANDOFF` is included in touch-style metrics (e.g. heatmap “touches”); **pace** and **“successful” live transfer** rates stay on `ISA_TRANSFER_SUCCESSFUL` only, so handoffs are not double-counted as live-transfer pace. Migration `0009` rewrites `tag_events` / `tag_event_log`; lead `tag_state_json` may be migrated with `apps/api/scripts/migrate-isa-tag-json.mjs` where needed. Ghost lead repair after tag deletes normalizes stored JSON tag strings when matching removed canonical tags.
+**Reason:** One spelling in D1 plus alias-tolerant FUB queries avoids false webhook diffs and makes KPI/leaderboard SQL predictable; the handoff tag represents a product completion path distinct from live `ISA_TRANSFER_*` outcomes.
+**Rejected alternatives:** A second D1 column per “logical” tag; silently deleting D1 rows when a lead had both `ISA-HANDOFF` and a transfer tag (integrity is audit-only in validation, not hard-deleted in-app).
+**Do not suggest:** Treating `ISA-HANDOFF` as part of the live-transfer **pace** series; or dropping `TAG_QUERY_ALIASES` while orgs may still have legacy FUB label text.
+
 ### 2026-04-27: SPA catch blocks use `getErrorMessage(unknown)` only
 **Decided:** Every `apps/web` `catch` / `.catch` path that surfaces a string to the user (or to `setError`, context error state, or thrown re-wraps) must extract the message with `getErrorMessage(err)` from [apps/web/src/lib/errors.ts](apps/web/src/lib/errors.ts) — not `(err as Error).message` or ad-hoc casts.
 **Reason:** Rejections may be strings, `Error` instances, or other values; the cast is both incorrect at type level and can yield empty or misleading UI text. One helper centralizes the behavior (`instanceof Error`, `typeof err === "string"`, `JSON.stringify` / `String` fallbacks) and matches the audit’s `api.ts` JSON error-body work.
