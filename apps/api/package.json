@@ -10,6 +10,7 @@
     "migrate:local": "wrangler d1 migrations apply fub-isa --local",
     "migrate:remote": "wrangler d1 migrations apply fub-isa --remote",
     "register:webhooks": "node scripts/register-webhooks.mjs",
+    "backfill:tags": "node scripts/backfill-tag-events.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "vitest run",

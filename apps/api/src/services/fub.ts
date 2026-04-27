@@ -13,7 +13,17 @@ export interface FubPerson {
   tags?: string[];
   updated?: string;
   created?: string;
+  lastActivity?: string;
   [key: string]: unknown;
+}
+
+export interface FubPeopleListResponse {
+  people?: FubPerson[];
+  _metadata?: {
+    next?: string | null;
+    nextLink?: string | null;
+    [key: string]: unknown;
+  };
 }
 
 export interface FubUser {
@@ -102,6 +112,41 @@ export class FubClient {
 
   getPerson(personId: number): Promise<FubPerson> {
     return this.request<FubPerson>("GET", `people/${personId}`);
+  }
+
+  /**
+   * Paginate `/people?tags=<tag>` until FUB stops returning a `_metadata.next`
+   * cursor, yielding every person currently carrying the supplied tag. The
+   * `fields` parameter lets the caller scope the projection so a Worker
+   * reconcile can stay well under the 30s CPU budget by avoiding the default
+   * payload bloat. Mirrors `paginateTag` in the CLI script
+   * (`apps/api/scripts/backfill-tag-events.mjs`) so both code paths produce
+   * identical reconcile inputs.
+   */
+  async paginatePeopleByTag(
+    tag: string,
+    fields?: string,
+  ): Promise<{ records: FubPerson[]; pages: number }> {
+    const records: FubPerson[] = [];
+    let next: string | null = null;
+    let pages = 0;
+    while (true) {
+      const params: Record<string, string | number> = {
+        tags: tag,
+        limit: 100,
+      };
+      if (fields) params.fields = fields;
+      if (next) params.next = next;
+      const data = await this.request<FubPeopleListResponse>("GET", "people", {
+        params,
+      });
+      pages++;
+      const people = Array.isArray(data.people) ? data.people : [];
+      for (const p of people) records.push(p);
+      next = data._metadata?.next ?? null;
+      if (!next) break;
+    }
+    return { records, pages };
   }
 
   listUsers(params: { limit?: number; offset?: number } = {}): Promise<{ users: FubUser[]; _metadata?: unknown }> {

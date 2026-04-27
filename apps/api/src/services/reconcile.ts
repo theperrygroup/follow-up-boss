@@ -1,0 +1,381 @@
+import type { Env } from "../env.js";
+import { FubClient, type FubPerson } from "./fub.js";
+import { ISA_TAGS, type IsaTag } from "@fub-isa/shared/tags";
+import type { ReconcileResult } from "@fub-isa/shared/types";
+
+/**
+ * In-Worker port of `apps/api/scripts/backfill-tag-events.mjs`. Drives a full
+ * bidirectional sync of `tag_events` against FUB:
+ *
+ *   1. Snapshot D1 (`tag_events` index, `leads.tag_state_json`, `isas`).
+ *   2. Paginate `/people?tags=<tag>` for each ISA tag.
+ *   3. Apply: ISA upserts, lead upserts (seeding `tag_state_json` only when
+ *      the existing value is the default `'[]'` to preserve live webhook
+ *      state), tag_events inserts (`ON CONFLICT DO NOTHING` so a real
+ *      `eventCreated` is never overwritten by the `lastActivity` proxy),
+ *      and ghost-row deletes for `(tag, person)` pairs that D1 has but FUB
+ *      no longer reports.
+ *
+ * Idempotent and safe to re-run: the `idx_tag_events_tag_person` UNIQUE
+ * INDEX (migration 0005) is the storage-layer safety net.
+ *
+ * Designed to fit inside a single Worker invocation (~30s CPU). Network IO
+ * dominates; D1 work is chunked into ≤50-statement batches to stay well
+ * under the per-batch limits and to give partial progress visibility in
+ * the Cloudflare dashboard.
+ */
+
+const FUB_FIELDS =
+  "id,name,emails,phones,source,sourceId,sourceUrl,assignedUserId,assignedTo,tags,created,updated,lastActivity";
+
+const D1_BATCH_SIZE = 50;
+
+type ProxySource = "lastActivity" | "updated" | "created" | "now";
+
+interface PickedProxy {
+  occurredAt: string;
+  source: ProxySource;
+}
+
+function pickProxy(person: FubPerson): PickedProxy {
+  if (typeof person.lastActivity === "string" && person.lastActivity) {
+    return { occurredAt: person.lastActivity, source: "lastActivity" };
+  }
+  if (typeof person.updated === "string" && person.updated) {
+    return { occurredAt: person.updated, source: "updated" };
+  }
+  if (typeof person.created === "string" && person.created) {
+    return { occurredAt: person.created, source: "created" };
+  }
+  return { occurredAt: new Date().toISOString(), source: "now" };
+}
+
+function pickPhone(person: FubPerson): string | null {
+  return person.phones?.find((p) => p?.value)?.value ?? null;
+}
+
+function pickEmail(person: FubPerson): string | null {
+  return person.emails?.find((e) => e?.value)?.value ?? null;
+}
+
+async function snapshotD1State(env: Env): Promise<{
+  existingByTag: Map<string, Set<number>>;
+  existingLeadStates: Map<number, string>;
+  existingIsaIds: Set<number>;
+}> {
+  const [tagEventsRes, leadsRes, isasRes] = await Promise.all([
+    env.DB.prepare(`SELECT tag, fub_person_id FROM tag_events`).all<{
+      tag: string;
+      fub_person_id: number;
+    }>(),
+    env.DB.prepare(`SELECT fub_person_id, tag_state_json FROM leads`).all<{
+      fub_person_id: number;
+      tag_state_json: string | null;
+    }>(),
+    env.DB.prepare(`SELECT fub_user_id FROM isas`).all<{
+      fub_user_id: number;
+    }>(),
+  ]);
+
+  const existingByTag = new Map<string, Set<number>>();
+  for (const r of tagEventsRes.results ?? []) {
+    let set = existingByTag.get(r.tag);
+    if (!set) {
+      set = new Set();
+      existingByTag.set(r.tag, set);
+    }
+    set.add(r.fub_person_id);
+  }
+
+  const existingLeadStates = new Map<number, string>();
+  for (const r of leadsRes.results ?? []) {
+    existingLeadStates.set(r.fub_person_id, r.tag_state_json ?? "[]");
+  }
+
+  const existingIsaIds = new Set<number>();
+  for (const r of isasRes.results ?? []) {
+    existingIsaIds.add(r.fub_user_id);
+  }
+
+  return { existingByTag, existingLeadStates, existingIsaIds };
+}
+
+interface PersonEntry {
+  person: FubPerson;
+  isaTags: Set<string>;
+}
+
+async function paginateAllIsaTags(
+  fub: FubClient,
+): Promise<{ personMap: Map<number, PersonEntry>; fubApiCalls: number }> {
+  const personMap = new Map<number, PersonEntry>();
+  let fubApiCalls = 0;
+  for (const tag of ISA_TAGS) {
+    const { records, pages } = await fub.paginatePeopleByTag(tag, FUB_FIELDS);
+    fubApiCalls += pages;
+    for (const p of records) {
+      const personId = p.id;
+      if (!Number.isFinite(personId)) continue;
+      const existing = personMap.get(personId);
+      if (existing) {
+        existing.isaTags.add(tag);
+        existing.person = p;
+      } else {
+        personMap.set(personId, { person: p, isaTags: new Set([tag]) });
+      }
+    }
+  }
+  return { personMap, fubApiCalls };
+}
+
+async function applyIsaUpserts(
+  env: Env,
+  personMap: Map<number, PersonEntry>,
+  existingIsaIds: Set<number>,
+): Promise<number> {
+  const seen = new Map<number, string | null>();
+  for (const { person } of personMap.values()) {
+    const id =
+      typeof person.assignedUserId === "number" ? person.assignedUserId : null;
+    if (id == null) continue;
+    if (existingIsaIds.has(id) || seen.has(id)) continue;
+    seen.set(id, person.assignedTo ?? null);
+  }
+  if (seen.size === 0) return 0;
+
+  const stmts = [];
+  for (const [id, name] of seen) {
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO isas (fub_user_id, name, active)
+           VALUES (?, ?, 0)
+           ON CONFLICT(fub_user_id) DO UPDATE SET
+             name = COALESCE(excluded.name, isas.name)`,
+      ).bind(id, name),
+    );
+  }
+  await runBatched(env, stmts);
+  return seen.size;
+}
+
+async function applyLeadUpserts(
+  env: Env,
+  personMap: Map<number, PersonEntry>,
+  existingLeadStates: Map<number, string>,
+): Promise<{ inserted: number; seeded: number; preserved: number }> {
+  let inserted = 0;
+  let seeded = 0;
+  let preserved = 0;
+  const stmts = [];
+  for (const { person } of personMap.values()) {
+    const personId = person.id;
+    const phone = pickPhone(person);
+    const email = pickEmail(person);
+    const leadUrl = person.sourceUrl ?? null;
+    const sourceId =
+      typeof person.sourceId === "number" ? person.sourceId : null;
+    const source = person.source ?? null;
+    const assignedUserId =
+      typeof person.assignedUserId === "number" ? person.assignedUserId : null;
+    const tagsJson = JSON.stringify(
+      Array.isArray(person.tags) ? person.tags : [],
+    );
+
+    const existing = existingLeadStates.get(personId);
+    const existingIsEmpty =
+      !existing || existing === "[]" || existing.trim() === "";
+
+    if (existing === undefined) inserted++;
+    else if (existingIsEmpty) seeded++;
+    else preserved++;
+
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+           ON CONFLICT(fub_person_id) DO UPDATE SET
+             phone = COALESCE(excluded.phone, leads.phone),
+             email = COALESCE(excluded.email, leads.email),
+             source = COALESCE(excluded.source, leads.source),
+             source_id = COALESCE(excluded.source_id, leads.source_id),
+             lead_url = COALESCE(excluded.lead_url, leads.lead_url),
+             last_seen_assigned_user_id = COALESCE(excluded.last_seen_assigned_user_id, leads.last_seen_assigned_user_id),
+             tag_state_json = CASE
+               WHEN leads.tag_state_json IS NULL OR leads.tag_state_json = '[]' OR leads.tag_state_json = ''
+               THEN excluded.tag_state_json
+               ELSE leads.tag_state_json
+             END,
+             updated_at = excluded.updated_at`,
+      ).bind(
+        personId,
+        phone,
+        email,
+        source,
+        sourceId,
+        leadUrl,
+        assignedUserId,
+        tagsJson,
+      ),
+    );
+  }
+  await runBatched(env, stmts);
+  return { inserted, seeded, preserved };
+}
+
+async function applyTagEventReconcile(
+  env: Env,
+  personMap: Map<number, PersonEntry>,
+  existingByTag: Map<string, Set<number>>,
+  runStartedAt: string,
+): Promise<{
+  candidates: number;
+  alreadyPresent: number;
+  inserted: number;
+  ghostsDeleted: number;
+  ghostsByTag: Record<string, number[]>;
+  proxyHistogram: ReconcileResult["proxyHistogram"];
+}> {
+  let candidates = 0;
+  let alreadyPresent = 0;
+  let inserted = 0;
+  const proxyHistogram = {
+    lastActivity: 0,
+    updated: 0,
+    created: 0,
+    now: 0,
+  };
+
+  const fubByTag = new Map<string, Set<number>>();
+  for (const tag of ISA_TAGS) fubByTag.set(tag, new Set());
+
+  const insertStmts = [];
+  for (const { person, isaTags } of personMap.values()) {
+    const proxy = pickProxy(person);
+    const isaUserId =
+      typeof person.assignedUserId === "number"
+        ? person.assignedUserId
+        : null;
+    for (const tagStr of isaTags) {
+      const tag = tagStr as IsaTag;
+      candidates++;
+      fubByTag.get(tag)?.add(person.id);
+      const existing = existingByTag.get(tag);
+      if (existing && existing.has(person.id)) {
+        alreadyPresent++;
+        continue;
+      }
+      proxyHistogram[proxy.source]++;
+      const raw = JSON.stringify({
+        backfill: true,
+        backfill_source: proxy.source,
+        backfill_run_at: runStartedAt,
+        person_summary: {
+          id: person.id,
+          assignedUserId: isaUserId,
+          assignedTo: person.assignedTo ?? null,
+          created: person.created ?? null,
+          updated: person.updated ?? null,
+          lastActivity: person.lastActivity ?? null,
+          tags: Array.isArray(person.tags) ? person.tags : [],
+        },
+      });
+      insertStmts.push(
+        env.DB.prepare(
+          `INSERT INTO tag_events (tag, fub_person_id, isa_user_id, occurred_at, raw_json)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(tag, fub_person_id) DO NOTHING`,
+        ).bind(tag, person.id, isaUserId, proxy.occurredAt, raw),
+      );
+      inserted++;
+    }
+  }
+
+  const ghostsByTag: Record<string, number[]> = {};
+  let ghostsDeleted = 0;
+  for (const tag of ISA_TAGS) {
+    const existing = existingByTag.get(tag);
+    if (!existing) continue;
+    const fubSet = fubByTag.get(tag) ?? new Set<number>();
+    const ghosts: number[] = [];
+    for (const pid of existing) {
+      if (!fubSet.has(pid)) ghosts.push(pid);
+    }
+    if (ghosts.length > 0) ghostsByTag[tag] = ghosts;
+    ghostsDeleted += ghosts.length;
+  }
+
+  const deleteStmts = [];
+  for (const [tag, ghosts] of Object.entries(ghostsByTag)) {
+    for (const ghostBatch of chunk(ghosts, 50)) {
+      const placeholders = ghostBatch.map(() => "?").join(",");
+      deleteStmts.push(
+        env.DB.prepare(
+          `DELETE FROM tag_events WHERE tag = ? AND fub_person_id IN (${placeholders})`,
+        ).bind(tag, ...ghostBatch),
+      );
+    }
+  }
+
+  await runBatched(env, insertStmts);
+  await runBatched(env, deleteStmts);
+
+  return {
+    candidates,
+    alreadyPresent,
+    inserted,
+    ghostsDeleted,
+    ghostsByTag,
+    proxyHistogram,
+  };
+}
+
+function chunk<T>(arr: T[], size: number): T[][] {
+  if (arr.length === 0) return [];
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+async function runBatched(
+  env: Env,
+  stmts: D1PreparedStatement[],
+): Promise<void> {
+  if (stmts.length === 0) return;
+  for (const group of chunk(stmts, D1_BATCH_SIZE)) {
+    await env.DB.batch(group);
+  }
+}
+
+export async function reconcileTagEvents(env: Env): Promise<ReconcileResult> {
+  const startedAt = Date.now();
+  const runStartedAt = new Date(startedAt).toISOString();
+
+  const fub = new FubClient(env);
+  const { existingByTag, existingLeadStates, existingIsaIds } =
+    await snapshotD1State(env);
+  const { personMap, fubApiCalls } = await paginateAllIsaTags(fub);
+
+  const isasInserted = await applyIsaUpserts(env, personMap, existingIsaIds);
+  const leadResult = await applyLeadUpserts(env, personMap, existingLeadStates);
+  const tagResult = await applyTagEventReconcile(
+    env,
+    personMap,
+    existingByTag,
+    runStartedAt,
+  );
+
+  return {
+    durationMs: Date.now() - startedAt,
+    fubApiCalls,
+    isasInserted,
+    leadsInserted: leadResult.inserted,
+    leadsTagStateSeeded: leadResult.seeded,
+    leadsTagStatePreserved: leadResult.preserved,
+    tagEventsCandidates: tagResult.candidates,
+    tagEventsAlreadyPresent: tagResult.alreadyPresent,
+    tagEventsInserted: tagResult.inserted,
+    tagEventsGhostsDeleted: tagResult.ghostsDeleted,
+    ghostsByTag: tagResult.ghostsByTag,
+    proxyHistogram: tagResult.proxyHistogram,
+  };
+}

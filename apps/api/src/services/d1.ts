@@ -154,6 +154,73 @@ export class Db {
       .run();
   }
 
+  /**
+   * Returns the lead's currently-stored tag list (parsed from
+   * `tag_state_json`). An empty array is returned when the row does not
+   * exist or the stored value is missing / malformed. Callers that need to
+   * mutate the stored list should use {@link applyTagRemovals} so the
+   * subtractive-only invariant documented in `handlePeopleUpdated` is
+   * preserved.
+   */
+  async readStoredTags(fubPersonId: number): Promise<string[]> {
+    const row = await this.env.DB.prepare(
+      `SELECT tag_state_json FROM leads WHERE fub_person_id = ?`,
+    )
+      .bind(fubPersonId)
+      .first<{ tag_state_json: string }>();
+    if (!row?.tag_state_json) return [];
+    try {
+      const parsed = JSON.parse(row.tag_state_json);
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /**
+   * Subtractive tag-state mutation triggered by `peopleUpdated` when one or
+   * more tags disappeared from FUB. Caller is responsible for computing
+   * `newStoredTags` as a strict subset of the prior stored value -- this
+   * method must never be used to add tags, otherwise the race protection
+   * documented for `upsertLeadProfile` (2026-04-26 decisions entry) is
+   * broken. The matching `tag_events` rows for the removed ISA tags are
+   * deleted in the same D1 batch so the dashboard count stays aligned with
+   * FUB without an interim window where one mutation has landed but the
+   * other has not.
+   */
+  async applyTagRemovals(args: {
+    fubPersonId: number;
+    removedIsaTags: IsaTag[];
+    newStoredTags: string[];
+  }): Promise<void> {
+    const stmts = [
+      this.env.DB.prepare(
+        `UPDATE leads
+           SET tag_state_json = ?,
+               updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE fub_person_id = ?`,
+      ).bind(JSON.stringify(args.newStoredTags), args.fubPersonId),
+    ];
+    for (const tag of args.removedIsaTags) {
+      stmts.push(
+        this.env.DB.prepare(
+          `DELETE FROM tag_events WHERE tag = ? AND fub_person_id = ?`,
+        ).bind(tag, args.fubPersonId),
+      );
+    }
+    await this.env.DB.batch(stmts);
+  }
+
+  /**
+   * Idempotent tag-event insert. The (tag, fub_person_id) pair is enforced
+   * unique by `idx_tag_events_tag_person` (migration 0005), so concurrent
+   * webhook deliveries and historical backfill cannot create duplicates.
+   *
+   * On conflict we upgrade `occurred_at` only when the incoming event is
+   * strictly later, so a re-fire reflects the most recent application date
+   * but a backfill's `lastActivity` proxy can never overwrite a real
+   * webhook `eventCreated` timestamp.
+   */
   async insertTagEvent(args: {
     tag: IsaTag;
     fubPersonId: number;
@@ -163,7 +230,12 @@ export class Db {
   }): Promise<void> {
     await this.env.DB.prepare(
       `INSERT INTO tag_events (tag, fub_person_id, isa_user_id, occurred_at, raw_json)
-       VALUES (?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(tag, fub_person_id) DO UPDATE SET
+         occurred_at = excluded.occurred_at,
+         isa_user_id = excluded.isa_user_id,
+         raw_json    = excluded.raw_json
+       WHERE excluded.occurred_at > tag_events.occurred_at`,
     )
       .bind(
         args.tag,

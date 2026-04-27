@@ -62,6 +62,62 @@
       `apps/api/scripts/hash-password.mjs` mints PBKDF2 strings locally for
       `AUTH_USERS_JSON`. Vitest suite is now 52/52 passing (18 new
       `cookieAuth.test.ts` cases).
+- [x] **`tag_events` matches FUB exactly (2026-04-26 PM).** Migration
+      `0005_tag_events_unique.sql` deduped 3 race-condition rows on test lead
+      `301635` (concurrent `peopleTagsCreated` deliveries that both saw an
+      empty `tag_state_json` baseline) and added `idx_tag_events_tag_person` as
+      a `UNIQUE INDEX (tag, fub_person_id)`. `Db.insertTagEvent` now does
+      `INSERT … ON CONFLICT(tag, fub_person_id) DO UPDATE SET … WHERE excluded.occurred_at > tag_events.occurred_at` so
+      future webhook double-fires upgrade `occurred_at` monotonically forward
+      but a backfill's `lastActivity` proxy can never overwrite a real
+      webhook `eventCreated`. New `apps/api/scripts/backfill-tag-events.mjs`
+      (npm script `backfill:tags`) is a true reconcile — inserts missing
+      `(tag, person)` pairs from FUB into D1 with `ON CONFLICT DO NOTHING`,
+      AND deletes "ghost" rows where D1 has the pair but FUB no longer
+      reports it (one such row was found and removed:
+      `(ISA-Viewed, 217300)`). Verified post-reconcile: `tag` row counts
+      and `COUNT(DISTINCT fub_person_id)` are equal for every tag and match
+      FUB exactly — `1339` ISA-Working, `592` ISA-Recycle, `455` ISA-Viewed,
+      `33` ISA_TRANSFER_SUCCESSFUL, `12` ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE,
+      `24` ISA_TRANSFER_UNSUCCESSFUL. A second dry-run reports `0` inserts
+      and `0` ghosts, so the script is now safe to re-run periodically as a
+      self-healing reconciliation. Worker re-deployed (version
+      `2485dfe4-d652-4fef-9a87-685ec1517173`); 52/52 Vitest suite still
+      passing. Generated SQL file is `.gitignore`d (lead PII).
+- [x] **Real-time tag-removal handling + dashboard reconcile button (2026-04-26 PM).**
+      Closes the two remaining gaps from the `tag_events` alignment work
+      below: silent removal drift (FUB does not publish a `peopleTagsRemoved`
+      webhook; per the [Webhooks Guide](https://docs.followupboss.com/reference/webhooks-guide)
+      removals propagate via `peopleUpdated`) and the absence of a
+      self-service reconcile lever for non-developer operators. New
+      `Db.readStoredTags` + `Db.applyTagRemovals` (single D1 batch:
+      `UPDATE leads.tag_state_json` + per-tag
+      `DELETE FROM tag_events WHERE tag = ? AND fub_person_id = ?`); new
+      `applyTagRemovalDiff` helper inside `handlePeopleUpdated` runs a
+      strictly-subtractive diff that **never adds** to `tag_state_json`,
+      preserving the 2026-04-26 race-protection invariant against
+      `peopleTagsCreated`. New `FubClient.paginatePeopleByTag(tag, fields)`,
+      `services/reconcile.ts` (in-Worker port of `backfill-tag-events.mjs`
+      that uses chunked ≤50-statement D1 batches to stay inside the 30s
+      Worker CPU budget), and `routes/admin.ts` exposing
+      `POST /api/admin/reconcile-tags` mounted after `cookieGuard`. SPA
+      gained `api.reconcileTags()` and a new `<ReconcileButton />` wired
+      into the dashboard header next to "Manage ISAs", with a modal panel
+      that mirrors the CLI's stdout report (`tagEventsInserted`,
+      `tagEventsGhostsDeleted`, `tagEventsAlreadyPresent`,
+      `leadsInserted` / `seeded` / `preserved`, `isasInserted`,
+      `proxyHistogram`, per-tag ghost breakdown). Shared `ReconcileResult`
+      type added to `packages/shared/src/types.ts`. **22 new vitest cases**
+      bring the suite to **74/74**: `handlers-tags-removed.test.ts`
+      (subtractive-only invariant, race-with-`peopleTagsCreated` no-op,
+      D1 batch shape, `Db.readStoredTags` malformed-input handling) and
+      `reconcile.test.ts` (insert-missing, ghost-deletion, no-op-when-in-sync,
+      back-to-back idempotency, proxy-histogram accounting). Two earlier
+      optional follow-ups remain deliberately deferred with explicit
+      revisit criteria in the new decisions entry: an auto-reconcile cron
+      (would burn ~28 FUB API calls/hour at 100% `signature_ok`) and
+      historical `transfer_events` reconstruction for the 33 pre-webhook
+      `ISA_TRANSFER_SUCCESSFUL` events.
 - [x] **v1 cookie auth is live in production (2026-04-26 PM).**
       `AUTH_COOKIE_SECRET` (32-byte hex from `openssl rand`) and
       `AUTH_USERS_JSON` (two distinct PBKDF2 hashes for `john@theperry.group`

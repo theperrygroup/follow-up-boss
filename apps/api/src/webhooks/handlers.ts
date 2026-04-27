@@ -4,6 +4,7 @@ import { Db } from "../services/d1.js";
 import { FubClient, type FubPerson } from "../services/fub.js";
 import { isoPlusMinutes, nowIso } from "../lib/time.js";
 import { diffNewIsaTags } from "../lib/tag-diff.js";
+import { isIsaTag, type IsaTag } from "@fub-isa/shared/tags";
 import { verifyFubSignature } from "./verify.js";
 
 interface FubWebhookPayload {
@@ -182,13 +183,24 @@ async function maybeResolveTransfer(
   occurredAt: string,
 ): Promise<void> {
   const monitoring = await db.listMonitoringForPerson(fubPersonId);
+
+  // FUB fetch policy: when a monitor is active we need the new assignee to
+  // resolve the transfer, so a fetch failure must surface to settleAll.
+  // Otherwise (no active monitor) the fetch is purely a lead-profile refresh
+  // plus the subtractive tag-removal diff, both of which can be retried on
+  // the next peopleUpdated, so we tolerate a transient fetch failure.
+  let person: FubPerson | null;
   if (monitoring.length === 0) {
-    const person = await fub.getPerson(fubPersonId).catch(() => null);
-    if (person) await db.upsertLeadProfile(person);
-    return;
+    person = await fub.getPerson(fubPersonId).catch(() => null);
+    if (!person) return;
+  } else {
+    person = await fub.getPerson(fubPersonId);
   }
-  const person = await fub.getPerson(fubPersonId);
+
   await db.upsertLeadProfile(person);
+  await applyTagRemovalDiff(db, fubPersonId, person);
+
+  if (monitoring.length === 0) return;
 
   const newAssignee =
     typeof person.assignedUserId === "number" ? person.assignedUserId : null;
@@ -202,6 +214,47 @@ async function maybeResolveTransfer(
       assignedAt: occurredAt,
     });
   }
+}
+
+/**
+ * Subtractive-only tag-state reconciliation triggered by peopleUpdated. FUB
+ * does not publish a peopleTagsRemoved webhook, so we detect removals here by
+ * diffing the lead's stored tag baseline against the current FUB tag list and
+ * deleting whatever is missing.
+ *
+ * Race-safety vs peopleTagsCreated: this routine never adds tags. If a
+ * peopleUpdated and peopleTagsCreated arrive in the same instant for the same
+ * lead, the worst case is that we observe `currentTags` already containing
+ * the new tag (so `removed = []`, no-op) -- adds remain the sole responsibility
+ * of handlePeopleTagsCreated, which keeps the existing 2026-04-26 invariant
+ * that peopleUpdated cannot clobber tag_state_json.
+ *
+ * Exported for unit tests; runtime callers should go through
+ * `handlePeopleUpdated` so the signature/dedup gates run first.
+ */
+export async function applyTagRemovalDiff(
+  db: Db,
+  fubPersonId: number,
+  person: FubPerson,
+): Promise<void> {
+  const stored = await db.readStoredTags(fubPersonId);
+  if (stored.length === 0) return;
+
+  const currentTags = Array.isArray(person.tags) ? person.tags : [];
+  const currentSet = new Set(currentTags);
+  const removedFromStored = stored.filter((t) => !currentSet.has(t));
+  if (removedFromStored.length === 0) return;
+
+  const removedIsaTags = removedFromStored.filter((t): t is IsaTag =>
+    isIsaTag(t),
+  );
+  const newStoredTags = stored.filter((t) => currentSet.has(t));
+
+  await db.applyTagRemovals({
+    fubPersonId,
+    removedIsaTags,
+    newStoredTags,
+  });
 }
 
 export async function handleCallsCreated(

@@ -5,6 +5,7 @@ import { statsRoute } from "./routes/stats.js";
 import { isasRoute } from "./routes/isas.js";
 import { eventsRoute } from "./routes/events.js";
 import { aiRoute } from "./routes/ai.js";
+import { adminRoute } from "./routes/admin.js";
 import {
   handleCallsCreated,
   handlePeopleTagsCreated,
@@ -89,6 +90,7 @@ app.route("/api/stats", statsRoute);
 app.route("/api/isas", isasRoute);
 app.route("/api/events", eventsRoute);
 app.route("/api/ai", aiRoute);
+app.route("/api/admin", adminRoute);
 
 export default {
   fetch: app.fetch,

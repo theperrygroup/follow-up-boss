@@ -38,6 +38,130 @@ Live cookie auth is now in production. v2 self-service password reset is
 
 ## Last Completed
 
+- **Real-time tag-removal handling + dashboard reconcile button** (2026-04-26
+  PM, follow-up to the FUB-aligned `tag_events` work below). Closes the two
+  remaining gaps from the alignment work — silent removal drift and the
+  dashboard's lack of a self-service "match FUB now" button — without burning
+  FUB API budget on an always-on cron. New components:
+  - **`Db.readStoredTags(personId)` and `Db.applyTagRemovals({ fubPersonId,
+    removedIsaTags, newStoredTags })`** in
+    [apps/api/src/services/d1.ts](apps/api/src/services/d1.ts).
+    `applyTagRemovals` runs a single D1 batch: one `UPDATE leads SET
+    tag_state_json = ? WHERE fub_person_id = ?` plus one `DELETE FROM
+    tag_events WHERE tag = ? AND fub_person_id = ?` per removed ISA tag, so
+    the dashboard count and the stored baseline never observe an
+    intermediate-state.
+  - **Subtractive-only diff in `handlePeopleUpdated`** (new helper
+    `applyTagRemovalDiff` in
+    [apps/api/src/webhooks/handlers.ts](apps/api/src/webhooks/handlers.ts)).
+    After the existing `upsertLeadProfile(person)` call, we read
+    `stored = Db.readStoredTags(personId)`, compute `removed = stored \
+    new Set(person.tags ?? [])`, and call `applyTagRemovals` only when
+    `removed.length > 0`. The handler **never adds** tags to
+    `tag_state_json` — adds remain the sole responsibility of
+    `processPersonTagsChange` via `peopleTagsCreated`, preserving the
+    2026-04-26 race-protection invariant. FUB does not publish a
+    `peopleTagsRemoved` webhook (verified against the
+    [Webhooks Guide](https://docs.followupboss.com/reference/webhooks-guide));
+    `peopleUpdated` is the documented removal channel.
+  - **`FubClient.paginatePeopleByTag(tag, fields)`** in
+    [apps/api/src/services/fub.ts](apps/api/src/services/fub.ts) — generic
+    `/people?tags=X&fields=...&next=cursor` walker that mirrors the CLI
+    script's `paginateTag`, so the in-Worker reconcile and the CLI reconcile
+    consume identical FUB inputs.
+  - **`reconcileTagEvents(env): Promise<ReconcileResult>`** in new
+    [apps/api/src/services/reconcile.ts](apps/api/src/services/reconcile.ts)
+    — port of `apps/api/scripts/backfill-tag-events.mjs` for the Worker.
+    Snapshots existing D1 state in three parallel `SELECT … all()` calls,
+    paginates FUB for every `ISA_TAGS` entry, applies ISA upserts,
+    `leads.tag_state_json`-preserving lead upserts, `INSERT INTO tag_events
+    … ON CONFLICT(tag, fub_person_id) DO NOTHING`, and ghost deletes via
+    chunked `DELETE … WHERE tag = ? AND fub_person_id IN (?,?,?)` batches.
+    Chunked ≤50-statement D1 batches keep the run inside the 30-second
+    Worker CPU budget.
+  - **`POST /api/admin/reconcile-tags`** in new
+    [apps/api/src/routes/admin.ts](apps/api/src/routes/admin.ts), mounted
+    after the `/api/*` `cookieGuard` in
+    [apps/api/src/index.ts](apps/api/src/index.ts) so only authenticated
+    dashboard operators can trigger it. Returns
+    `{ ok: true, result: ReconcileResult }` synchronously (~30s; idempotent
+    on browser timeout via the migration-0005 UNIQUE INDEX).
+  - **`api.reconcileTags()`** in
+    [apps/web/src/lib/api.ts](apps/web/src/lib/api.ts) and the new
+    **`<ReconcileButton />`** component
+    ([apps/web/src/components/ReconcileButton.tsx](apps/web/src/components/ReconcileButton.tsx)),
+    wired into the dashboard header next to "Manage ISAs" in
+    [apps/web/src/pages/Dashboard.tsx](apps/web/src/pages/Dashboard.tsx).
+    The button shows a live elapsed-time counter while the run is in
+    flight, then a modal panel mirroring the CLI's stdout report:
+    `tagEventsInserted`, `tagEventsGhostsDeleted`, `tagEventsAlreadyPresent`,
+    `leadsInserted` / `leadsTagStateSeeded` / `leadsTagStatePreserved`,
+    `isasInserted`, `proxyHistogram`, and a per-tag ghost breakdown when
+    non-empty. Shared `ReconcileResult` type lives in
+    [packages/shared/src/types.ts](packages/shared/src/types.ts).
+  - **22 new vitest cases** bring the suite to **74/74**:
+    [apps/api/test/handlers-tags-removed.test.ts](apps/api/test/handlers-tags-removed.test.ts)
+    covers the subtractive-only diff (single ISA removal, non-ISA removal,
+    no-op, race-with-`peopleTagsCreated`, multi-removal, never-adds
+    invariant, missing baseline, undefined `person.tags`) and the
+    `Db.applyTagRemovals` D1 batch shape; new
+    [apps/api/test/reconcile.test.ts](apps/api/test/reconcile.test.ts) drives
+    the orchestration through an in-memory D1 stub and a mocked
+    `FubClient.paginatePeopleByTag` for insert-missing, ghost-deletion,
+    no-op-when-in-sync, idempotency on a second back-to-back run, and the
+    `proxyHistogram` accounting.
+  - Two earlier optional follow-ups remain **deliberately deferred** with
+    explicit revisit criteria in the new decisions entry: an auto-reconcile
+    cron (would burn ~28 FUB API calls/hour at 100% `signature_ok`; turn on
+    only if `peopleUpdated` drift becomes routine), and historical
+    `transfer_events` reconstruction for the 33 pre-webhook
+    `ISA_TRANSFER_SUCCESSFUL` events (the dashboard's "Successful transfers
+    by ISA" chart sources `tag_events`, which is now FUB-aligned, so the
+    count is correct; reconstructing the QA table for events whose
+    monitoring window has long since lapsed would require synthesizing
+    `monitor_until` / `transferred_to_agent_id` / `qa_status='pending'`).
+
+- **`tag_events` is now FUB-aligned end-to-end** (2026-04-26 PM). Three pieces
+  ship together and remove a one-year gap between FUB UI counts and the
+  dashboard:
+  - Migration `apps/api/migrations/0005_tag_events_unique.sql` collapses
+    pre-existing duplicate `(tag, fub_person_id)` rows (3 of them, all on the
+    `ISA Webhook Audit` test lead `301635`, caused by concurrent
+    `peopleTagsCreated` deliveries reading the same empty `tag_state_json`
+    baseline before either committed) and adds `idx_tag_events_tag_person` as
+    a `UNIQUE INDEX (tag, fub_person_id)`. Applied to remote D1.
+  - `Db.insertTagEvent` (apps/api/src/services/d1.ts) now does
+    `INSERT … ON CONFLICT(tag, fub_person_id) DO UPDATE SET occurred_at = excluded.occurred_at, isa_user_id = excluded.isa_user_id, raw_json = excluded.raw_json WHERE excluded.occurred_at > tag_events.occurred_at` so concurrent webhook
+    re-fires upgrade the timestamp monotonically forward but a backfill's
+    `lastActivity` proxy can never overwrite a real webhook `eventCreated`.
+    Worker re-deployed (version `2485dfe4-d652-4fef-9a87-685ec1517173`).
+  - New script `apps/api/scripts/backfill-tag-events.mjs` (npm script
+    `backfill:tags`) is a true reconcile: insert missing `(tag, person)` pairs
+    from FUB into D1 with `ON CONFLICT DO NOTHING`, AND delete "ghost" rows
+    where D1 has the pair but FUB no longer reports the lead under that tag
+    (one such row showed up after the first run — `(ISA-Viewed, 217300)` was
+    captured by webhook then removed in FUB before reconcile). The script
+    seeds `leads.tag_state_json` only for new rows or rows still at the `'[]'`
+    default (never clobbers a webhook-populated baseline) and upserts unseen
+    `isas.fub_user_id`. Defaults to dry-run; `--apply` mutates remote D1,
+    `--apply --local` mutates the local dev DB. `tag_events.raw_json` carries
+    `{ backfill: true, backfill_source: "lastActivity"|"updated"|"created"|"now", … }`
+    on backfill rows for audit history. The generated SQL file
+    (`apps/api/scripts/backfill-tag-events.generated.sql`) is excluded by
+    `.gitignore` because it contains lead PII.
+  - Verified post-reconcile (2026-04-26): `SELECT tag, COUNT(*), COUNT(DISTINCT fub_person_id) FROM tag_events GROUP BY tag` matches FUB
+    exactly — `1339` ISA-Working, `592` ISA-Recycle, `455` ISA-Viewed, `33`
+    ISA_TRANSFER_SUCCESSFUL, `12` ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE,
+    `24` ISA_TRANSFER_UNSUCCESSFUL, with `rows == unique_people` for every
+    tag. A second dry-run reports `0` inserts and `0` ghosts to delete, so the
+    script is now safe to re-run as a periodic self-healing reconciliation.
+  - Known caveat (already documented in the new decisions entry): per-ISA
+    attribution on backfilled rows uses the lead's *current* `assignedUserId`
+    because FUB has no historical-assignment endpoint. ISAs whose leads have
+    all been re-assigned away (eg. Desiree Barbarona at the time of this
+    reconcile) will show zero `tag_events` rows attributed to them even though
+    they may have applied tags historically. New decisions entry covers the
+    full design.
 - Locked `/api/*` behind a Worker-side signed-cookie auth (Plan B, replaces the
   briefly-considered Cloudflare Access path). New `apps/api/src/lib/cookieAuth.ts`
   exposes `hashPassword` / `verifyPassword` (PBKDF2-SHA-256, 100k iterations,

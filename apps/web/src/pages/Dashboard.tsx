@@ -14,6 +14,7 @@ import { KpiStrip } from "../components/KpiStrip.js";
 import { Leaderboard } from "../components/Leaderboard.js";
 import { LiveFeed } from "../components/LiveFeed.js";
 import { ManageIsasModal } from "../components/ManageIsasModal.js";
+import { ReconcileButton } from "../components/ReconcileButton.js";
 import { TransferTable } from "../components/TransferTable.js";
 import { RangeControls, defaultRange, type RangeState } from "../components/RangeControls.js";
 
@@ -143,6 +144,7 @@ export function Dashboard() {
           </p>
         </div>
         <div className="flex items-center gap-2 self-start">
+          <ReconcileButton />
           <button
             onClick={() => setManageOpen(true)}
             className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"

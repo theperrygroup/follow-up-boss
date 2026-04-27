@@ -104,6 +104,31 @@ export interface KpiSummary {
   active_isas: number;
 }
 
+/**
+ * Outcome of a manual `POST /api/admin/reconcile-tags` run. Mirrors the
+ * report the CLI script (`apps/api/scripts/backfill-tag-events.mjs`) prints
+ * so the dashboard panel can show the same numbers.
+ */
+export interface ReconcileResult {
+  durationMs: number;
+  fubApiCalls: number;
+  isasInserted: number;
+  leadsInserted: number;
+  leadsTagStateSeeded: number;
+  leadsTagStatePreserved: number;
+  tagEventsCandidates: number;
+  tagEventsAlreadyPresent: number;
+  tagEventsInserted: number;
+  tagEventsGhostsDeleted: number;
+  ghostsByTag: Record<string, number[]>;
+  proxyHistogram: {
+    lastActivity: number;
+    updated: number;
+    created: number;
+    now: number;
+  };
+}
+
 export interface TransferEventDetail {
   id: number;
   fub_person_id: number;

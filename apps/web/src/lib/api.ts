@@ -2,6 +2,7 @@ import type {
   IsaRow,
   KpiSummary,
   LeaderboardResponse,
+  ReconcileResult,
   TransferQaStatus,
   TransferEventDetail,
   TransferStatBucket,
@@ -126,5 +127,8 @@ export const api = {
     }>;
   }> {
     return get(`/api/events/recent?limit=${limit}`);
+  },
+  reconcileTags(): Promise<{ ok: boolean; result: ReconcileResult }> {
+    return request("POST", "/api/admin/reconcile-tags");
   },
 };
