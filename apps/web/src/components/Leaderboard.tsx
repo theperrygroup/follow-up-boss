@@ -1,7 +1,7 @@
 import type { LeaderboardRow } from "@fub-isa/shared/types";
 import { TrendArrow, TrendSparkline } from "./TrendSparkline.js";
 import { colorForIsa } from "./paceChartColors.js";
-import { isHistoryBootstrapped } from "./KpiStrip.js";
+import { isHistoryBootstrapped } from "../lib/historyBootstrapped.js";
 
 interface Props {
   rows: LeaderboardRow[];

@@ -147,4 +147,20 @@ describe("GET /transfer-events/export.csv", () => {
     expect(transferQuery?.sql).not.toContain("LIMIT ?");
     expect(transferQuery?.params).toEqual([from, to, "resolved", 9, 12]);
   });
+
+  it("wires qaStatus into the transfer export query", async () => {
+    const from = "2026-04-20T00:00:00.000Z";
+    const to = "2026-04-21T00:00:00.000Z";
+    const { env, queries } = makeEnv([], []);
+
+    const res = await statsRoute.request(
+      `http://local/transfer-events/export.csv?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&qaStatus=approved&isaIds=9`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+    const transferQuery = queries.find((q) => q.sql.includes("FROM transfer_events te"));
+    expect(transferQuery?.sql).toContain("te.qa_status = ?");
+    expect(transferQuery?.params).toEqual([from, to, "approved", 9]);
+  });
 });

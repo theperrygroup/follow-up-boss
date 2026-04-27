@@ -29,6 +29,7 @@ import {
   selectFirstOccurrenceRows,
 } from "../services/tag-events-log.js";
 import { computeIsaOutcomes } from "../services/isa-outcomes.js";
+import { computeQaSummary } from "../services/qa-summary.js";
 
 export const statsRoute = new Hono<AppContext>();
 const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
@@ -38,6 +39,8 @@ const TRANSFER_EVENT_STATUSES: TransferEventStatus[] = ["monitoring", "resolved"
 interface TransferEventFilters {
   range: { from: string; to: string };
   status: TransferEventStatus | null;
+  /** When set, only transfer events with this QA status. */
+  qaStatus: TransferQaStatus | null;
   filterIsaIds: number[];
 }
 
@@ -69,6 +72,7 @@ function parseTransferEventFilters(url: URL, defaultDays = 7): TransferEventFilt
   const isaIdParam = url.searchParams.get("isaId");
   const isaIdsParam = url.searchParams.get("isaIds");
   const statusParam = url.searchParams.get("status");
+  const qaStatusParam = url.searchParams.get("qaStatus");
 
   const filterIsaIds: number[] = [];
   if (isaIdsParam) {
@@ -87,7 +91,12 @@ function parseTransferEventFilters(url: URL, defaultDays = 7): TransferEventFilt
       ? (statusParam as TransferEventStatus)
       : null;
 
-  return { range, status, filterIsaIds };
+  const qaStatus =
+    qaStatusParam && TRANSFER_QA_STATUSES.includes(qaStatusParam as TransferQaStatus)
+      ? (qaStatusParam as TransferQaStatus)
+      : null;
+
+  return { range, status, qaStatus, filterIsaIds };
 }
 
 async function loadTransferEventDetails(
@@ -100,6 +109,10 @@ async function loadTransferEventDetails(
   if (filters.status) {
     extra += " AND te.status = ?";
     params.push(filters.status);
+  }
+  if (filters.qaStatus) {
+    extra += " AND te.qa_status = ?";
+    params.push(filters.qaStatus);
   }
   if (filters.filterIsaIds.length > 0) {
     const placeholders = filters.filterIsaIds.map(() => "?").join(",");
@@ -573,6 +586,39 @@ statsRoute.get("/isa-outcomes", async (c) => {
     filterIsaIds.push(id);
   }
   const out = await computeIsaOutcomes(c.env, range.from, range.to, filterIsaIds);
+  return c.json(out);
+});
+
+/**
+ * `GET /api/stats/qa-summary` — counts of `transfer_events` by `qa_status` for
+ * the range (active ISAs only; optional `isaIds` / `isaId` like other stats).
+ */
+statsRoute.get("/qa-summary", async (c) => {
+  const url = new URL(c.req.url);
+  const fromParam = url.searchParams.get("from") ?? undefined;
+  const toParam = url.searchParams.get("to") ?? undefined;
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
+  let range: { from: string; to: string };
+  try {
+    range = clampRange(fromParam, toParam);
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
+  }
+
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
+  const out = await computeQaSummary(c.env, range.from, range.to, filterIsaIds);
   return c.json(out);
 });
 

@@ -4,6 +4,7 @@ import type {
   IsaRow,
   KpiSummary,
   PaceResponse,
+  QaSummaryResponse,
   TransferEventDetail,
   TransferQaStatus,
 } from "@fub-isa/shared/types";
@@ -21,6 +22,7 @@ import { RangeControls, defaultRange, type RangeState } from "../components/Rang
 import { HourlyHeatmap } from "../components/HourlyHeatmap.js";
 import { QualityFunnel } from "../components/QualityFunnel.js";
 import { SettingsModal } from "../components/SettingsModal.js";
+import { QaSummaryPanel } from "../components/QaSummaryPanel.js";
 import { ValidationPanel } from "../components/ValidationPanel.js";
 import { inputValueToIso, localToInputValue } from "../lib/dates.js";
 
@@ -44,6 +46,7 @@ export function Dashboard() {
   >([]);
   const [agentLeaderboard, setAgentLeaderboard] = useState<AgentReceiveLeaderboardRow[]>([]);
   const [details, setDetails] = useState<TransferEventDetail[]>([]);
+  const [qaSummary, setQaSummary] = useState<QaSummaryResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState<boolean>(false);
@@ -93,14 +96,16 @@ export function Dashboard() {
         to: range.toIso,
         isaIds: range.isaIds,
       }),
+      api.qaSummary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
     ])
-      .then(([s, p, lb, det]) => {
+      .then(([s, p, lb, det, qa]) => {
         if (cancelled) return;
         setSummary(s);
         setPace(p);
         setLeaderboard(lb.rows);
         setAgentLeaderboard(lb.agent_rows);
         setDetails(det.rows);
+        setQaSummary(qa);
       })
       .catch((err) => !cancelled && setError(getErrorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
@@ -136,12 +141,20 @@ export function Dashboard() {
               : row,
           ),
         );
+        try {
+          const qa = await api.qaSummary(range.fromIso, range.toIso, {
+            isaIds: range.isaIds,
+          });
+          setQaSummary(qa);
+        } catch {
+          // non-fatal; table row already updated
+        }
       } catch (err) {
         setDetails(previous);
         setError(getErrorMessage(err));
       }
     },
-    [details],
+    [details, range.fromIso, range.toIso, range.isaIds],
   );
 
   const rangeLabel = useMemo(() => {
@@ -266,6 +279,13 @@ export function Dashboard() {
           Transfer quality funnel
         </SectionTitle>
         <QualityFunnel fromIso={range.fromIso} toIso={range.toIso} isaIds={range.isaIds} />
+      </section>
+
+      <section className="space-y-3">
+        <SectionTitle subtitle="Roll-up of QA labels on transfer events (active ISAs; matches ISA chip filters).">
+          QA summary
+        </SectionTitle>
+        <QaSummaryPanel data={qaSummary} loading={loading} />
       </section>
 
       <section className="space-y-3">

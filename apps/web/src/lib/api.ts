@@ -10,6 +10,7 @@ import type {
   TransferEventDetail,
   TransferReconciliation,
   ValidationReport,
+  QaSummaryResponse,
 } from "@fub-isa/shared/types";
 import type { IsaTag } from "@fub-isa/shared/tags";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
@@ -107,14 +108,27 @@ export const api = {
     }
     return get(`/api/stats/leaderboard?${sp.toString()}`);
   },
+  qaSummary(
+    from: string,
+    to: string,
+    opts?: { isaIds?: number[] },
+  ): Promise<QaSummaryResponse> {
+    const sp = new URLSearchParams({ from, to });
+    if (opts?.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/stats/qa-summary?${sp.toString()}`);
+  },
   transferEvents(opts: {
     from: string;
     to: string;
     status?: string;
+    qaStatus?: string;
     isaIds?: number[];
   }): Promise<{ rows: TransferEventDetail[] }> {
     const sp = new URLSearchParams({ from: opts.from, to: opts.to });
     if (opts.status) sp.set("status", opts.status);
+    if (opts.qaStatus) sp.set("qaStatus", opts.qaStatus);
     if (opts.isaIds && opts.isaIds.length > 0) {
       sp.set("isaIds", opts.isaIds.join(","));
     }
@@ -124,10 +138,12 @@ export const api = {
     from: string;
     to: string;
     status?: string;
+    qaStatus?: string;
     isaIds?: number[];
   }): Promise<void> {
     const sp = new URLSearchParams({ from: opts.from, to: opts.to });
     if (opts.status) sp.set("status", opts.status);
+    if (opts.qaStatus) sp.set("qaStatus", opts.qaStatus);
     if (opts.isaIds && opts.isaIds.length > 0) {
       sp.set("isaIds", opts.isaIds.join(","));
     }

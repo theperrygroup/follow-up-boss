@@ -383,55 +383,36 @@
       and pushed to [johnbarry-tpg/follow-up-boss](https://github.com/johnbarry-tpg/follow-up-boss)
       `main`; default branch and Cloudflare Pages Production (build branch `main`) are aligned.
 
-## Optional work (pick by number)
+## Optional work (prioritized)
 
-Choose one item for the next BUILD; details for dashboard items are still expanded under **Up next** below.
+Active tracks (1–4 below). Deferred items are listed after; there is no separate roadmap entry for removing the legacy `FOLLOW_UP_BOSS_WEBHOOK_SECRET` (delete manually with `wrangler secret delete` when convenient).
 
-1. **Bundle split:** move `TrendSparkline` to its own module and/or stop defeating lazy
-   `TransferPaceChart` so the main JS chunk shrinks.
-2. **Worker custom domain** on `theperry.group` (e.g. `isa-api.…`) for tighter CORS / same-origin vs `*.workers.dev` only.
-3. **AI UI:** per-row "Summarize" and per-ISA "Coach Notes" (Workers AI + AI Gateway fallback).
-4. **Hardening v2 (bundle):** SSE live feed, more Vitest on stats + cron, Sentry-style reporting,
-   `fetchPerson` retry semantics.
-5. **QA reporting:** aggregations / charts / exports on `transfer_events.qa_status` / `qa_status_at`
-   (after QA is stable in production).
-6. **Ops:** delete unused Worker secret `FOLLOW_UP_BOSS_WEBHOOK_SECRET` (deprecated per decisions log).
-7. **Python SDK:** continue endpoint coverage, tests, docs, MCP as product priorities.
-8. **Auth v2:** self-service password reset, D1 `users` (~11–13 h) — [v2-password-reset-plan.md](v2-password-reset-plan.md).
-9. **FUB webhook health:** one-time `npm run register:webhooks` with live `WORKER_URL` (idempotent check; see [DEPLOY.md](../DEPLOY.md)).
+1. **Bundle split (done 2026-04-27):** `isHistoryBootstrapped` + `HISTORY_RETENTION_DAYS` live in [apps/web/src/lib/historyBootstrapped.ts](apps/web/src/lib/historyBootstrapped.ts); [Leaderboard](apps/web/src/components/Leaderboard.tsx) no longer imports [KpiStrip](apps/web/src/components/KpiStrip.tsx) for that helper.
+2. **QA reporting (done 2026-04-27):** `GET /api/stats/qa-summary` ([qa-summary.ts](apps/api/src/services/qa-summary.ts)), [QaSummaryPanel](apps/web/src/components/QaSummaryPanel.tsx) on the dashboard, `qaStatus` query param on transfer list + CSV export.
+3. **Python SDK:** continue endpoint coverage, tests, docs, and MCP in user-prioritized batches ([follow_up_boss/](../follow_up_boss/), [tests/](../tests/)).
+4. **FUB webhook health (done 2026-04-27):** `register:webhooks` against `https://fub-isa-api.tpg-cloudflare.workers.dev` — all three events OK (owner key).
+
+### Deferred (not scheduled)
+
+- **Worker custom domain** on `theperry.group` (e.g. `isa-api.…`) — CORS / same-origin tightening vs `*.workers.dev` only.
+- **AI UI** — per-row "Summarize", per-ISA "Coach Notes" (Workers AI + AI Gateway).
+- **Hardening v2** — SSE live feed, more Vitest on stats + cron, Sentry-style reporting, `fetchPerson` retries.
+- **Auth v2** — self-service password reset, D1 `users` — [v2-password-reset-plan.md](v2-password-reset-plan.md) (~11–13 h when picked up).
 
 ## Up next
 
-### Python SDK
+### Python SDK (optional work 3)
 
-- [ ] **Optional item 7** — user-priority SDK work (endpoint coverage, tests, docs, MCP as requested).
+- [ ] User-priority SDK work (endpoint coverage, tests, docs, MCP) — see **Python SDK next milestones** in [Backlog / phase 2](#backlog--phase-2) below.
 
-### Dashboard follow-ups (post-merge; see numbered list in [Optional work](#optional-work-pick-by-number) above)
+### Dashboard (optional work 1, 2, 4)
 
-- [ ] **Optional UX: split TransferPaceChart out of the main bundle.**
-      Build warning during the 2026-04-26 deploy:
-      `TransferPaceChart.tsx is dynamically imported by Dashboard.tsx but
-      also statically imported by Leaderboard.tsx, dynamic import will
-      not move module into another chunk.` `<Leaderboard />` reuses
-      `<TrendSparkline />` which lives next to the chart, so the static
-      import currently defeats the lazy-load. Either (a) move
-      `<TrendSparkline />` to its own module, or (b) drop the lazy
-      import in `Dashboard.tsx`. Bundle is 616 kB / 173 kB gzip today;
-      not blocking, but is the easiest single bundle-size win.
-- [x] Pages custom domain `isa-web.theperry.group` attached to the
-      `fub-isa-web` project (see 2026-04-26 decisions entry).
-- [ ] Optional: add a Worker custom domain on `theperry.group` (e.g.
-      `isa-api.theperry.group`) so `_redirects` can replace CORS with
-      same-origin proxying and `PUBLIC_WEB_ORIGIN` can be tightened.
-- [ ] AI UI (per-row "Summarize", per-ISA "Coach Notes") wired through Workers AI
-      with AI Gateway fallback.
-- [ ] Hardening v2: real-time SSE feed, additional Vitest coverage for stats
-      route + cron, Sentry-style error reporting, retry semantics for
-      `fetchPerson` enrichment.
-- [ ] After transfer QA statusing is stable in production, add reporting powered by
-      `transfer_events.qa_status` / `qa_status_at` (aggregations + charts + tables
-      + exportable reports endpoints).
-- [ ] Delete the unused `FOLLOW_UP_BOSS_WEBHOOK_SECRET` Worker secret.
+- [x] **1 — Bundle:** [historyBootstrapped.ts](apps/web/src/lib/historyBootstrapped.ts) + Leaderboard import path (2026-04-27).
+- [x] **2 — QA reporting:** [qa-summary](apps/api/src/services/qa-summary.ts) + [QaSummaryPanel](apps/web/src/components/QaSummaryPanel.tsx) + `qaStatus` on [stats transfer routes](apps/api/src/routes/stats.ts) (2026-04-27).
+- [x] **4 — Webhooks:** `register:webhooks` health check 2026-04-27 (see [sessions.md](sessions.md)).
+- [x] Pages custom domain `isa-web.theperry.group` on `fub-isa-web` (2026-04-26 decision).
+
+`Deferred` items (Worker `theperry.group` API host, AI UI, hardening v2, auth v2) are under [Deferred](#deferred-not-scheduled) above, not in this list.
 
 ## Blocked
 
@@ -439,23 +420,9 @@ Choose one item for the next BUILD; details for dashboard items are still expand
 
 ## Backlog / phase 2
 
-- [ ] **Auth v2 — self-service password reset (optional item 8).** Deferred 2026-04-26 (see
-      decisions log). Full plan lives in
-      [memory-bank/v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md):
-      promote users from `AUTH_USERS_JSON` to a D1 `users` table, add
-      `password_resets` + `password_version`, ship `/api/auth/reset-request` /
-      `/api/auth/reset/check` / `/api/auth/reset` endpoints, send mail via the
-      Cloudflare Email Routing `[[send_email]]` binding (verified
-      destinations), CLI-only admin escape hatch for recovery and new-user
-      provisioning. ~11-13 hours. Re-read the plan file before starting.
+- [ ] **Auth v2** — see [Deferred](#deferred-not-scheduled) and [v2-password-reset-plan.md](v2-password-reset-plan.md).
 - [ ] Add future roadmap items only when explicitly requested
-- [ ] **Post–v1-stable — FUB webhook health check (Option B; optional item 9):** After the v1 ISA
-      dashboard is working and stable in production, run
-      `WORKER_URL=<live *.workers.dev base> npm run register:webhooks` once
-      (see `DEPLOY.md`) as an idempotent check that FUB subscriptions still
-      match the Worker for `peopleTagsCreated`, `peopleUpdated`, and
-      `callsCreated`. We skipped this at Worker deploy when adding only
-      `isa-web.theperry.group/api/*` (existing webhook IDs 250/251/252 remain
-      on `*.workers.dev` — no URL change required). Keep `WORKER_URL` aligned
-      with how webhooks are actually delivered unless routes for `/webhooks/*`
-      on another host are added first.
+
+### python-sdk-next-milestones
+
+Ongoing: align [follow_up_boss/](../follow_up_boss/) with Follow Up Boss REST docs; add tests in [tests/](../tests/); extend MCP when stable. **2026-04-27:** No new endpoints shipped in this pass — **next batch** is still for TPG to prioritize (e.g. pipelines, people edge cases), then small PRs + pytest per batch.

@@ -464,3 +464,23 @@ export interface TransferEventDetail {
     recording_url: string | null;
   }>;
 }
+
+/** `GET /api/stats/qa-summary` — QA counts for transfer events (active ISAs only). */
+export interface QaSummaryIsaRow {
+  isa_user_id: number;
+  isa_name: string | null;
+  pending: number;
+  approved: number;
+  rejected: number;
+  total: number;
+}
+
+export interface QaSummaryResponse {
+  from: string;
+  to: string;
+  pending: number;
+  approved: number;
+  rejected: number;
+  total: number;
+  by_isa: QaSummaryIsaRow[];
+}

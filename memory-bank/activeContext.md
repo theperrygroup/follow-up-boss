@@ -658,11 +658,11 @@ Lockout recovery / credential rotation playbook (use any time):
   - Web / Pages: `https://isa-web.theperry.group` (primary, custom domain) and
     `https://fub-isa-web.pages.dev` (fallback, same Pages project)
 - Dashboard secrets stored in the Worker (`wrangler secret list` for current names):
-  `FOLLOW_UP_BOSS_API_KEY`, `FOLLOW_UP_BOSS_X_SYSTEM_KEY`, plus the new
-  `AUTH_COOKIE_SECRET` (32-byte random hex) and `AUTH_USERS_JSON` (JSON array of
-  `{ email, passwordHash }` records — see the new 2026-04-26 cookie-auth
-  decisions entry). The legacy `FOLLOW_UP_BOSS_WEBHOOK_SECRET` is still there
-  but unused — safe to delete.
+  `FOLLOW_UP_BOSS_API_KEY`, `FOLLOW_UP_BOSS_X_SYSTEM_KEY`, plus
+  `AUTH_COOKIE_SECRET` and `AUTH_USERS_JSON` (2026-04-26 cookie-auth decision).
+  The legacy `FOLLOW_UP_BOSS_WEBHOOK_SECRET` is deprecated; remove anytime with
+  `npx --workspace apps/api wrangler secret delete FOLLOW_UP_BOSS_WEBHOOK_SECRET`
+  (not a numbered roadmap item — cleanup only).
 - Owner-level FUB API key is now stored locally in `apps/api/.env` as
   `FOLLOW_UP_BOSS_OWNER_API_KEY` for owner-only webhook administration and audits
   (e.g. listing/repairing webhook subscriptions). Do not commit this secret.

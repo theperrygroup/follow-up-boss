@@ -1,17 +1,9 @@
 import type { KpiSummary } from "@fub-isa/shared/types";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
-
-/**
- * `tag_event_log` (migration 0008) backfills its history from the
- * `webhook_log` retention window, which is currently 30 days. Any KPI
- * range whose `fromIso` reaches further back than that lives partly
- * in "bootstrapped" territory: rows for that prefix were imported
- * from `tag_events.occurred_at`, which is the most-recent observation,
- * not the true first-application. We surface a small badge on the
- * tile so users know the count below that line is approximate, not
- * provably first-ever.
- */
-const HISTORY_RETENTION_DAYS = 30;
+import {
+  HISTORY_RETENTION_DAYS,
+  isHistoryBootstrapped,
+} from "../lib/historyBootstrapped.js";
 
 interface Props {
   summary: KpiSummary | null;
@@ -41,18 +33,6 @@ const KPIS: Array<{ key: keyof KpiSummary; label: string; color: string }> = [
   { key: "viewed", label: TAG_LABELS["ISA-VIEWED"], color: TAG_COLORS["ISA-VIEWED"] },
   { key: "handoff", label: TAG_LABELS["ISA-HANDOFF"], color: TAG_COLORS["ISA-HANDOFF"] },
 ];
-
-export function isHistoryBootstrapped(
-  fromIso: string | undefined,
-  retentionDays: number = HISTORY_RETENTION_DAYS,
-  now: Date = new Date(),
-): boolean {
-  if (!fromIso) return false;
-  const fromMs = Date.parse(fromIso);
-  if (!Number.isFinite(fromMs)) return false;
-  const cutoffMs = now.getTime() - retentionDays * 24 * 60 * 60 * 1000;
-  return fromMs < cutoffMs;
-}
 
 export function KpiStrip({ summary, loading, fromIso }: Props) {
   const bootstrapped = isHistoryBootstrapped(fromIso);
