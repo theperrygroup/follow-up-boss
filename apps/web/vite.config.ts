@@ -13,7 +13,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: process.env.PUBLIC_API_BASE_URL || "http://localhost:8787",
+        target: process.env.VITE_API_BASE_URL || "http://localhost:8787",
         changeOrigin: true,
       },
     },
