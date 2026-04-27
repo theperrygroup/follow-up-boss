@@ -18,8 +18,9 @@
 
 - **`follow_up_boss/`** — SDK modules (client, resources, pagination, webhooks helpers, MCP entrypoint)
 - **`tests/`** — pytest modules
+- **`apps/api`**, **`apps/web`**, **`packages/shared`** — ISA Live Transfer Dashboard (TypeScript, Cloudflare Worker + Pages + D1; see `.cursorrules` and `memory-bank/activeContext.md`)
 
-This repository is **not** a Node/Express/React/Prisma application; there is no `src/` Express layout or app database layer in-tree.
+The repo is **polyglot**: the Python table above covers the package only. The dashboard is **not** a Node/Express/Prisma monolith under a single `src/` Express app; it is Workers + Hono + Vite as documented in `memory-bank/decisions.md`.
 
 ## Environment
 

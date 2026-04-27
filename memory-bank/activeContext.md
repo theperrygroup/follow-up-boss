@@ -4,188 +4,9 @@
 
 ## Current Focus
 
-**ISA tag model (2026-04-27):** FUB workflow / completion tags are canonical
-**`ISA-VIEWED` / `ISA-WORKING` / `ISA-RECYCLE` / `ISA-HANDOFF`** (see
-[packages/shared/src/tags.ts](packages/shared/src/tags.ts));
-`TRANSFERRED TO AGENT` normalizes to `ISA-HANDOFF`. Ingestion and
-`TAG_QUERY_ALIASES` (reconcile / backfill) keep D1 and FUB aligned through
-renames. Migration **`0009_isa_tag_canonical_names.sql`** rewrites
-`tag_events` / `tag_event_log`; optional
-`apps/api/scripts/migrate-isa-tag-json.mjs` for `leads.tag_state_json`.
-KPI/leaderboard include a **Handoff** column; **`GET /api/stats/isa-outcomes`**
-exposes live-transfer vs handoff first-occurrence stats; the validation panel
-adds **tagging integrity** (e.g. handoff + `transfer_events` in-window conflicts)
-and **ISA outcomes** sections. FUB Smart Lists and filters are still edited in
-FUB — [DEPLOY.md](DEPLOY.md) §11.
+**Git and deploy (2026-04-27):** `main` on `origin` was fast-forwarded to include the full ISA dashboard; it matches the former `feat/isa-dashboard-monorepo-deploy` tip. **Cloudflare Pages Production** is configured to build from the **`main`** git branch; the SPA is served at `https://isa-web.theperry.group` and `fub-isa-web.pages.dev`. The Worker is `https://fub-isa-api.tpg-cloudflare.workers.dev`, with a same-origin route on `isa-web.theperry.group/api/*` for browser `/api/*` calls. FUB **webhook** subscriptions still point at `*.workers.dev` (ids 250 / 251 / 252).
 
-**Full codebase audit + correction pass (2026-04-27, branch):** Plan
-[full_codebase_audit_fix_52b0d05d.plan.md](.cursor/plans/full_codebase_audit_fix_52b0d05d.plan.md)
-implemented end-to-end. Highlights: `PATCH` QA status JSON parse guard; quality
-funnel stages 2–3 deduped by `(person, local day)`; `IN (?,...)` parameters for
-`isaIds` in `quality-funnel.ts` + `reconcile-transfers.ts`; D1
-`loadSettings` sanitization for `thresholds` / `rollingAverageWindows`; per-
-isolate `POST /api/admin/reconcile-tags` rate limit (429, 2 minutes); web
-`getErrorMessage` + improved `api.ts` error bodies; stale-data fixes on
-QualityFunnel / ValidationPanel / AgentReceiveLeaderboard / HourlyHeatmap;
-`ReconcileButton` unmount guard; test mocks aligned with `INNER JOIN isas` +
-bound params; `paceChartColors.ts` extracted so Vite code-splits
-`TransferPaceChart` (~214 kB main + ~410 kB chart chunk). A follow-up **optional
-consistency sweep** completed the same `getErrorMessage` pattern in
-[apps/web/src/pages/Dashboard.tsx](apps/web/src/pages/Dashboard.tsx),
-[LiveFeed.tsx](apps/web/src/components/LiveFeed.tsx),
-[SettingsModal.tsx](apps/web/src/components/SettingsModal.tsx),
-[ManageIsasModal.tsx](apps/web/src/components/ManageIsasModal.tsx), and
-[settings.tsx](apps/web/src/lib/settings.tsx) (no remaining `err as Error` usage
-in `apps/web` source). Verification: Vitest **186/186**, `npm run typecheck`,
-`npm -w apps/web run build` green.
-
-`tag_events` and `tag_event_log` have been split into "current state" vs
-"event history" (migration `0008_tag_event_log.sql`, plan
-`tag_event_log_first-application_3f714047.plan.md`). All date-range KPIs
-on the dashboard — `/api/stats/summary` (the tile counts the user
-reported as inflated), `/api/stats/leaderboard` per-ISA columns,
-`/api/stats/transfers` bucket aggregation, `services/pace.ts`,
-`services/heatmap.ts`, and `services/reconcile-transfers.ts` — now read
-through [apps/api/src/services/tag-events-log.ts](apps/api/src/services/tag-events-log.ts)'s
-first-occurrence CTE (`MIN(occurred_at) GROUP BY (tag, fub_person_id)`)
-against the new append-only log instead of `tag_events.occurred_at`.
-`processPersonTagsChange` (apps/api/src/webhooks/handlers.ts) now
-appends to `tag_event_log` for every ISA tag in the incoming
-`peopleTagsCreated` webhook (idempotent via partial unique on
-`(tag, fub_person_id, event_id) WHERE event_id IS NOT NULL`). Backfill
-script `apps/api/scripts/backfill-tag-event-log.mjs` ingests
-`webhook_log` first (true historical timestamps for the last
-`WEBHOOK_LOG_RETENTION_DAYS`) and falls back to `tag_events` for older
-pairs (best-effort floor, `event_id = NULL`). The
-`<KpiStrip />` tiles and `<Leaderboard />` table now render a small
-"history-bootstrapped" badge when the active range's `fromIso` predates
-the 30-day webhook log retention, so users see when a count includes
-the bootstrap floor instead of provably-first applications. Decisions
-log has a new entry: "tag_events is state, tag_event_log is event
-history, dashboard date-ranges read the log". **Now deployed/live
-(2026-04-27):** remote migrations are up to date, remote
-`backfill-tag-event-log` applied 69 webhook-history inserts (then dry-run
-idempotent at 0 pending inserts), Worker deployed as version
-`323a973e-c04e-4feb-98b4-75b7c2d9fbed`, and Pages deployed at alias
-`https://0eac3d54.fub-isa-web.pages.dev`. Remediation plan source:
-[.cursor/plans/tag_event_log_first-application_3f714047.plan.md](.cursor/plans/tag_event_log_first-application_3f714047.plan.md).
-
-**"Reconcile with FUB" worker (2026-04-27) — extends
-[apps/api/src/services/reconcile.ts](apps/api/src/services/reconcile.ts):**
-`reconcileTagEvents` now keeps **KPI-consistent** state, not just
-`tag_events`. It snapshots existing `tag_event_log` pairs and
-`tag_events.occurred_at`, then appends log rows with
-`source = 'backfill_tag_events'` (same semantics as
-`backfill-tag-event-log.mjs` step 2) for any `(tag, fub_person_id)` FUB
-still shows that is missing from the log — including pre-0008
-`tag_events` rows, using the state table's `occurred_at` for
-`first_occurrence` so operators are not required to run a separate
-log-backfill for those pairs. New inserts into `tag_events` get a
-matching log row in the same run (in-memory `(tag, person)` de-dupe; NULL
-`event_id` backfills are not unique-enforced in SQLite, so the pre-check
-matters). After ghost `DELETE`s, **`applyGhostsLeadTagStateRepair`**
-realigns `leads.tag_state_json` from the merged FUB `person` when the
-lead still appears in the paginate union, or removes only the ghosted
-tag names when the person disappears from every `?tags=` result.
-[`ReconcileResult`](packages/shared/src/types.ts) exposes
-`isasUpserted`, `tagEventLogAppended`, `leadsTagStateGhostsRepaired`
-(plus the existing tag_events counters and `proxyHistogram`). The
-dashboard panel surfaces wall time and FUB API call count. Comments in
-[apps/api/src/routes/admin.ts](apps/api/src/routes/admin.ts) note that
-very large FUB result sets may need a future
-`scheduled`+`ctx.waitUntil` path. **Still true:** reconcile does **not**
-call `openTransferEvent` (no backfill of post-transfer **monitoring**).
-`backfill-tag-event-log.mjs` **step 1** (`webhook_log` history) is not
-duplicated in the worker. Verification status as of 2026-04-26 PM:
-`apps/api` full Vitest is green (21 files / 183 tests), and
-[apps/api/test/reconcile.test.ts](apps/api/test/reconcile.test.ts)
-covers the reconcile service (9 cases as of 2026-04-27).
-
-The ISA Dashboard audit + enhance pass (commit `a078199`) is **live in
-production** as of 2026-04-26 evening. The dashboard is now driven by a
-single canonical "successful live transfer" definition (ISA side:
-`tag_events.tag = 'ISA_TRANSFER_SUCCESSFUL'`; agent side: resolved
-`transfer_events`; cross-side gap reconciled and surfaced explicitly), a
-shared settings layer (D1 `settings` + `useSettings` hook +
-`SettingsModal`), centralized pace/trend/heatmap/funnel services, and a
-new `ValidationPanel` that renders the live audit + reconciliation +
-formulas + conflict-resolution log straight from
-[`/api/admin/validation`](apps/api/src/services/validation.ts). Audit
-deliverable also exported to
-[memory-bank/validation-report.md](memory-bank/validation-report.md).
-
-Live cookie auth is now in production. v2 self-service password reset is
-**deferred** per the 2026-04-26 decisions entry; full spec lives in
-[memory-bank/v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md).
-
-**Production state — 2026-04-26 PM after dashboard-audit deploy:**
-- Worker `fub-isa-api` is on version `442962c6-70b4-4316-b5e2-1e44b05b36e0`
-  (commit `a078199`, "feat(api): enhance ISA Dashboard with settings and
-  validation features"). Same routes bound as before:
-  `https://fub-isa-api.tpg-cloudflare.workers.dev`,
-  `isa-web.theperry.group/api/*` (zone `theperry.group`),
-  cron `* * * * *`. Prior version (rollback target if needed) is
-  `b323f5f8-158d-4a04-a403-62b6361fdffe` (commit `902ed5d`). Secrets and
-  bindings unchanged (`AUTH_COOKIE_SECRET`, `AUTH_USERS_JSON`,
-  `FOLLOW_UP_BOSS_*`, `D1: fub-isa`, `AI`).
-- Pages production deploy on branch `main`, source commit `a078199`,
-  alias `https://2766b41a.fub-isa-web.pages.dev`. Custom domain
-  `https://isa-web.theperry.group` is serving asset hash
-  `index-Bts0uTLe.js`, matching the local build output. Bundle confirmed
-  via `curl https://isa-web.theperry.group/assets/index-Bts0uTLe.js |
-  grep -oE` to contain `TransferPaceChart`, `Hourly heatmap`,
-  `Pending FUB ingestion`, `Pace/day`, `Acceptance`, `Per day`,
-  `calculation audit`, `Quality funnel`, `Min daily`, `Target daily`,
-  and `Reconcile with FUB`, so all new components are on the wire.
-- D1 schema advanced to **7 migrations**: `0006_settings.sql` and
-  `0007_quality_stage_catalog.sql` applied via `npm run migrate:remote`.
-  Verified post-migrate: `settings` has 4 rows
-  (`thresholds`, `rollingAverageWindows`, `minCallDurationSeconds`,
-  `qaApprovedRequiredForFunnel`), `quality_stages` has 12 rows
-  (4 verified + 8 pending). Migrations are additive (`CREATE TABLE IF
-  NOT EXISTS`, `ON CONFLICT … DO NOTHING`) so a Worker rollback is safe
-  without a D1 rollback.
-- Smoke (2026-04-26 evening, all green from CLI):
-  - `curl https://fub-isa-api.tpg-cloudflare.workers.dev/healthz` →
-    `{"ok":true}`.
-  - `curl https://isa-web.theperry.group/api/healthz` → `401
-    {"error":"auth_required"}`. Note: this is **not** a regression — the
-    Worker route binding is `isa-web.theperry.group/api/*`, so
-    `/api/healthz` enters the `cookieGuard` `/api/*` middleware and
-    correctly demands auth. The bare `/healthz` lives at the Worker
-    root and is only reachable on `*.workers.dev`. Both prove the
-    Worker is up and the cookie guard is in place.
-  - All six new auth-gated routes return `401 {"error":"auth_required"}`
-    on `https://isa-web.theperry.group`: `/api/admin/validation`,
-    `/api/settings`, `/api/stats/pace`, `/api/stats/hourly-heatmap`,
-    `/api/stats/quality-funnel`, `/api/stats/reconciliation`. This
-    confirms the new routes are wired and behind `cookieGuard`.
-  - `curl -I https://isa-web.theperry.group/` → `HTTP/2 200`; HTML
-    references `index-Bts0uTLe.js`, confirming the Pages production
-    deploy is propagated to the custom domain.
-- Manual confirmations to perform when convenient (not blocking):
-  - In a logged-in browser, open
-    `https://isa-web.theperry.group/`: dashboard should now show
-    `<TransferPaceChart />` (with red/yellow/green bands + percentile
-    band + per-ISA raw/smoothed/trend), `<HourlyHeatmap />`,
-    `<QualityFunnel />` (4 verified + 8 pending), and the new columns
-    `Pace/day` / `% of target` / `Trend` on the ISA leaderboard plus
-    `Per day` / `Acceptance` / `Trend` on the agent leaderboard. The
-    header has a new `Settings` button next to `Manage ISAs`. The
-    footer has a collapsed `Validation & calculation audit` panel that
-    expands to render the live `/api/admin/validation` report.
-  - Run `Reconcile with FUB` once and confirm the totals still match
-    the FUB-aligned 2455 across the six ISA tags
-    (1339 + 592 + 455 + 33 + 12 + 24) — no regression from the prior
-    deploy.
-- FUB webhook subscriptions (ids 250 / 251 / 252) are unchanged; they
-  already target `*.workers.dev` and the Worker hostname did not move.
-- Cloudflare Access remains **declined**; `accessGuard` is retained as a
-  self-disabled kill-switch. See the two 2026-04-26 entries in the decisions
-  log.
-- Auto-reconcile cron is **deliberately deferred** per the new
-  2026-04-26 reconcile-button decisions entry; revisit only if
-  `peopleUpdated` drift becomes routine.
+**Product snapshot:** Canonical workflow tags (`ISA-VIEWED` / `ISA-WORKING` / `ISA-RECYCLE` / `ISA-HANDOFF`) and first-occurrence `tag_event_log` KPIs; cookie auth; v2 self-service password reset **deferred** ([v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md)). Long-form timelines, version IDs, and audit details are in [memory-bank/progress.md](memory-bank/progress.md) and [memory-bank/decisions.md](memory-bank/decisions.md).
 
 ## Last Completed
 
@@ -216,7 +37,7 @@ Live cookie auth is now in production. v2 self-service password reset is
   Worker version `323a973e-c04e-4feb-98b4-75b7c2d9fbed` and Pages alias
   `https://0eac3d54.fub-isa-web.pages.dev`.
 
-- **Auth/settings hardening follow-up (2026-04-26, branch-only; not yet deployed).**
+- **Auth/settings hardening follow-up (2026-04-26; in `main` / production releases).**
   Verified the two reported bug claims directly, including runtime checks for
   `FAILED_LOGIN_DUMMY_HASH` formatting and SQLite `json_quote(...)` behavior.
   The exact failure modes did not reproduce, but defensive hardening shipped:
@@ -233,7 +54,7 @@ Live cookie auth is now in production. v2 self-service password reset is
   `npm --workspace apps/api run test -- test/cookieAuth.test.ts test/settings.test.ts`
   (31/31 passing) and `npm --workspace apps/api run typecheck` (clean).
 
-- **Transfer detail CSV export (2026-04-26, branch-only; not yet deployed).**
+- **Transfer detail CSV export (2026-04-26; in `main` / production releases).**
   Plan source:
   [.cursor/plans/transfer_csv_export_30a2ec44.plan.md](.cursor/plans/transfer_csv_export_30a2ec44.plan.md).
   Added a dedicated `GET /api/stats/transfer-events/export.csv` route in
@@ -415,15 +236,8 @@ Live cookie auth is now in production. v2 self-service password reset is
     (`source = 'webhook' | 'backfill_webhook_log' | 'backfill_tag_events'`),
     the partial-unique idempotency boundary, and the
     history-bootstrapped honesty contract.
-  - **Not yet deployed.** All work is staged on disk; production is
-    still on commit `a078199`. The deploy plan is: commit + push → run
-    `npm run migrate:remote` (applies `0008_tag_event_log.sql`) →
-    `wrangler deploy` the Worker → run `node
-    apps/api/scripts/backfill-tag-event-log.mjs --apply` against
-    remote → re-deploy Pages. After the backfill, the user-visible
-    "Today" tile should collapse from 39 / 16 / 10 to whatever the
-    *true first-application* count is for today (likely 0 on a closed
-    Sunday, with no re-apply inflation).
+  - **Historical (superseded):** initial deploy lag before `0008` + backfill; production later
+    caught up. Current state is recorded in [memory-bank/progress.md](memory-bank/progress.md).
 
 - **ISA Dashboard audit + enhance pass** (2026-04-26 evening). End-to-end
   rebuild of the chart/leaderboard/funnel pipeline against a single canonical
@@ -525,9 +339,7 @@ Live cookie auth is now in production. v2 self-service password reset is
   - **Decisions log entries** for the canonical-definition guarantee, the
     settings layer, and the quality-funnel honest-scaffolding choice are
     appended to [memory-bank/decisions.md](memory-bank/decisions.md).
-  - **Not yet deployed.** All work is staged on disk; production is still
-    on commit `902ed5d` with the prior dashboard. Deploy is the next
-    explicit ask.
+  - **Historical (superseded):** subsequent deploys shipped this pass; see [progress.md](memory-bank/progress.md).
 
 - **Real-time tag-removal handling + dashboard reconcile button** (2026-04-26
   PM, follow-up to the FUB-aligned `tag_events` work below). Closes the two
@@ -587,7 +399,7 @@ Live cookie auth is now in production. v2 self-service password reset is
     flight, then a modal panel mirroring the expanded CLI-shaped report
     (2026-04-27+): `tag_event_log` appends, ghost `tag_state_json`
     realignments, `isasUpserted`, and the `tag_events` + lead counters;
-    see **Current Focus** for the full field list. Shared
+    see [memory-bank/progress.md](memory-bank/progress.md) (FUB reconcile + KPI alignment) for the full field list. Shared
     `ReconcileResult` type lives in
     [packages/shared/src/types.ts](packages/shared/src/types.ts).
   - **22 new vitest cases** bring the suite to **74/74**:
@@ -790,10 +602,11 @@ Live cookie auth is now in production. v2 self-service password reset is
 
 ## Immediate Next Step
 
-Push `feat/isa-dashboard-monorepo-deploy` to `origin` and open the PR against
-`johnbarry-tpg/follow-up-boss:main`. The Production Pages environment is
-already running this branch's tip via direct `wrangler pages deploy --branch
-main`, so the PR is for code-review hygiene rather than a hot deploy.
+`main` is merged and pushed to `origin`; default branch and Pages Production both track
+`main`. Pick the next product task from the numbered **Optional work** list in
+[memory-bank/progress.md](memory-bank/progress.md) (or continue Python SDK work as needed).
+If `upstream` (`theperrygroup/follow-up-boss`) should mirror `main`, open a PR or merge
+there separately.
 
 Lockout recovery / credential rotation playbook (use any time):
 

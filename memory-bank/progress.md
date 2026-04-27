@@ -44,7 +44,7 @@
       (183/183), `npm run typecheck`, `npm run build:web`. Deployed:
       Worker version `323a973e-c04e-4feb-98b4-75b7c2d9fbed`; Pages alias
       `https://0eac3d54.fub-isa-web.pages.dev`.
-- [x] **Auth/settings hardening follow-up (2026-04-26, branch-only; not yet deployed):**
+- [x] **Auth/settings hardening follow-up (2026-04-26; in `main` / production):**
       Verified reported bug claims for `FAILED_LOGIN_DUMMY_HASH` templating and
       `0006_settings.sql` scalar seeds; exact failure modes did not reproduce.
       Landed defensive hardening: `apps/api/src/lib/cookieAuth.ts` now builds
@@ -56,7 +56,7 @@
       `apps/api/test/cookieAuth.test.ts` and `apps/api/test/settings.test.ts`.
       Verification: targeted tests pass (31/31) and `npm --workspace apps/api run typecheck`
       is clean.
-- [x] **Transfer detail CSV export (2026-04-26, branch-only; not yet deployed):**
+- [x] **Transfer detail CSV export (2026-04-26; in `main` / production):**
       Added dedicated export endpoint
       [apps/api/src/routes/stats.ts](apps/api/src/routes/stats.ts)
       `GET /api/stats/transfer-events/export.csv` with shared transfer-detail
@@ -379,18 +379,34 @@
 
 ## In progress
 
-- [ ] Open PR for `feat/isa-dashboard-monorepo-deploy` against
-      `johnbarry-tpg/follow-up-boss:main`. Production is already running this
-      branch's tip (Pages direct-deploy with `--branch main`); the PR is for
-      review hygiene rather than a deploy gate.
+- [x] **`feat/isa-dashboard-monorepo-deploy` → `main` (2026-04-27):** Fast-forward merged
+      and pushed to [johnbarry-tpg/follow-up-boss](https://github.com/johnbarry-tpg/follow-up-boss)
+      `main`; default branch and Cloudflare Pages Production (build branch `main`) are aligned.
+
+## Optional work (pick by number)
+
+Choose one item for the next BUILD; details for dashboard items are still expanded under **Up next** below.
+
+1. **Bundle split:** move `TrendSparkline` to its own module and/or stop defeating lazy
+   `TransferPaceChart` so the main JS chunk shrinks.
+2. **Worker custom domain** on `theperry.group` (e.g. `isa-api.…`) for tighter CORS / same-origin vs `*.workers.dev` only.
+3. **AI UI:** per-row "Summarize" and per-ISA "Coach Notes" (Workers AI + AI Gateway fallback).
+4. **Hardening v2 (bundle):** SSE live feed, more Vitest on stats + cron, Sentry-style reporting,
+   `fetchPerson` retry semantics.
+5. **QA reporting:** aggregations / charts / exports on `transfer_events.qa_status` / `qa_status_at`
+   (after QA is stable in production).
+6. **Ops:** delete unused Worker secret `FOLLOW_UP_BOSS_WEBHOOK_SECRET` (deprecated per decisions log).
+7. **Python SDK:** continue endpoint coverage, tests, docs, MCP as product priorities.
+8. **Auth v2:** self-service password reset, D1 `users` (~11–13 h) — [v2-password-reset-plan.md](v2-password-reset-plan.md).
+9. **FUB webhook health:** one-time `npm run register:webhooks` with live `WORKER_URL` (idempotent check; see [DEPLOY.md](../DEPLOY.md)).
 
 ## Up next
 
 ### Python SDK
 
-- [ ] Continue user-priority SDK work (endpoint coverage, tests, docs, MCP as requested).
+- [ ] **Optional item 7** — user-priority SDK work (endpoint coverage, tests, docs, MCP as requested).
 
-### Dashboard follow-ups (post-merge)
+### Dashboard follow-ups (post-merge; see numbered list in [Optional work](#optional-work-pick-by-number) above)
 
 - [ ] **Optional UX: split TransferPaceChart out of the main bundle.**
       Build warning during the 2026-04-26 deploy:
@@ -423,7 +439,7 @@
 
 ## Backlog / phase 2
 
-- [ ] **Auth v2 — self-service password reset.** Deferred 2026-04-26 (see
+- [ ] **Auth v2 — self-service password reset (optional item 8).** Deferred 2026-04-26 (see
       decisions log). Full plan lives in
       [memory-bank/v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md):
       promote users from `AUTH_USERS_JSON` to a D1 `users` table, add
@@ -433,7 +449,7 @@
       destinations), CLI-only admin escape hatch for recovery and new-user
       provisioning. ~11-13 hours. Re-read the plan file before starting.
 - [ ] Add future roadmap items only when explicitly requested
-- [ ] **Post–v1-stable — FUB webhook health check (Option B):** After the v1 ISA
+- [ ] **Post–v1-stable — FUB webhook health check (Option B; optional item 9):** After the v1 ISA
       dashboard is working and stable in production, run
       `WORKER_URL=<live *.workers.dev base> npm run register:webhooks` once
       (see `DEPLOY.md`) as an idempotent check that FUB subscriptions still

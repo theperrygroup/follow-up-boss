@@ -32,6 +32,6 @@ without hand-writing HTTP calls.
 - Never commit real credentials; API keys and system headers come from env vars or constructor args
 
 ## Out of Scope (Phase 1)
-- Building a separate dashboard/web app, route auth layer, or VPS deployment stack
-- Introducing Node/Express/Prisma architecture into this Python SDK repository
+- Building the ISA dashboard in a **separate repository** (the in-repo `apps/web` + `apps/api` stack is the chosen approach; a second dashboard repo is out of scope)
+- A generic VPS/Express/Prisma **app server** for the SDK (the Python client stays sync-HTTP–first; dashboard auth is Cloudflare cookie auth per `memory-bank/decisions.md`, not a duplicate auth product in the SDK)
 - Renaming the published package/import names (`follow-up-boss` / `follow_up_boss`)
