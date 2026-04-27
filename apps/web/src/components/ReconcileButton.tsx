@@ -9,11 +9,13 @@ type Phase =
   | { kind: "error"; message: string; finishedAt: Date };
 
 /**
- * Triggers a synchronous full reconcile of `tag_events` against FUB. The
- * underlying service mirrors the CLI script
- * (`apps/api/scripts/backfill-tag-events.mjs`) and is idempotent thanks to
- * the `idx_tag_events_tag_person` UNIQUE INDEX (migration 0005), so a
- * browser-timeout retry is safe.
+ * Triggers a synchronous full reconcile of `tag_events` and
+ * `tag_event_log` (0008+ KPI source) against FUB. The underlying service
+ * mirrors the CLI script (`apps/api/scripts/backfill-tag-events.mjs`) and is
+ * idempotent thanks to the `idx_tag_events_tag_person` UNIQUE INDEX
+ * (migration 0005), so a browser-timeout retry is safe. Historical bootstrap
+ * of the log from `webhook_log` is still
+ * `apps/api/scripts/backfill-tag-event-log.mjs`.
  */
 export function ReconcileButton() {
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -67,7 +69,7 @@ export function ReconcileButton() {
           void run();
         }}
         className="rounded-lg border border-sky-700 bg-sky-900/40 px-3 py-1.5 text-xs font-medium text-sky-100 hover:bg-sky-900/70 disabled:cursor-not-allowed disabled:opacity-50"
-        title="Pulls FUB tag totals, inserts any missing tag_events, deletes ghosts. Takes ~30s."
+        title="Pulls FUB tag lists, syncs tag_events and tag_event_log, deletes ghosts. May take 30s+ on large accounts."
       >
         {phase.kind === "running"
           ? `Reconciling… ${formatElapsed(elapsedMs)}`
@@ -110,9 +112,13 @@ function ReconcilePanel({
               Reconcile with FUB
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Pulls every ISA-tagged person from Follow Up Boss, inserts any
-              missing <code className="text-slate-300">tag_events</code> rows,
-              and deletes ghosts. Idempotent and safe to re-run.
+              Pulls every ISA-tagged person from Follow Up Boss, syncs the
+              state table <code className="text-slate-300">tag_events</code>,
+              appends missing <code className="text-slate-300">tag_event_log</code>{" "}
+              rows (for date-range KPIs), repaires stored tag baselines when
+              ghosts are removed, and deletes ghost
+              <code className="text-slate-300"> tag_events</code>. Idempotent
+              and safe to re-run.
             </p>
           </div>
           <button
