@@ -1,6 +1,4 @@
 import type { Granularity } from "@fub-isa/shared/types";
-import type { IsaTag } from "@fub-isa/shared/tags";
-import { ISA_TAGS, TAG_LABELS } from "@fub-isa/shared/tags";
 import {
   endOfTodayLocal,
   inputValueToIso,
@@ -12,7 +10,6 @@ export interface RangeState {
   fromIso: string;
   toIso: string;
   granularity: Granularity;
-  tag: IsaTag;
   /**
    * Set of FUB user ids the dashboard is filtered to. Empty array means
    * "all active ISAs" (the typical state). The Pace chart, ISA leaderboard,
@@ -33,7 +30,6 @@ export function defaultRange(): RangeState {
     fromIso: startOfTodayLocal().toISOString(),
     toIso: endOfTodayLocal().toISOString(),
     granularity: "hour",
-    tag: "ISA_TRANSFER_SUCCESSFUL",
     isaIds: [],
   };
 }
@@ -46,7 +42,6 @@ const PRESETS: Array<{ id: string; label: string; build: () => RangeState }> = [
       fromIso: startOfTodayLocal().toISOString(),
       toIso: endOfTodayLocal().toISOString(),
       granularity: "hour",
-      tag: "ISA_TRANSFER_SUCCESSFUL",
       isaIds: [],
     }),
   },
@@ -62,7 +57,6 @@ const PRESETS: Array<{ id: string; label: string; build: () => RangeState }> = [
         fromIso: start.toISOString(),
         toIso: end.toISOString(),
         granularity: "hour",
-        tag: "ISA_TRANSFER_SUCCESSFUL",
         isaIds: [],
       };
     },
@@ -79,7 +73,6 @@ const PRESETS: Array<{ id: string; label: string; build: () => RangeState }> = [
         fromIso: start.toISOString(),
         toIso: end.toISOString(),
         granularity: "day",
-        tag: "ISA_TRANSFER_SUCCESSFUL",
         isaIds: [],
       };
     },
@@ -96,7 +89,6 @@ const PRESETS: Array<{ id: string; label: string; build: () => RangeState }> = [
         fromIso: start.toISOString(),
         toIso: end.toISOString(),
         granularity: "day",
-        tag: "ISA_TRANSFER_SUCCESSFUL",
         isaIds: [],
       };
     },
@@ -127,7 +119,6 @@ export function RangeControls({ value, onChange, isas }: Props) {
                 onChange({
                   ...p.build(),
                   isaIds: value.isaIds,
-                  tag: value.tag,
                 })
               }
               className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
@@ -161,19 +152,6 @@ export function RangeControls({ value, onChange, isas }: Props) {
           >
             <option value="hour">Hour</option>
             <option value="day">Day</option>
-          </select>
-        </Field>
-        <Field label="Metric tag">
-          <select
-            value={value.tag}
-            onChange={(e) => update({ tag: e.target.value as IsaTag })}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-          >
-            {ISA_TAGS.map((t) => (
-              <option key={t} value={t}>
-                {TAG_LABELS[t]}
-              </option>
-            ))}
           </select>
         </Field>
       </div>

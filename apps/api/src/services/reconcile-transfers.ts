@@ -3,10 +3,11 @@ import type { TransferReconciliation } from "@fub-isa/shared/types";
 
 /**
  * Compute the ISA-generated vs Agent-received reconciliation for the given
- * window. ISA-generated count comes from `tag_events` (canonical
- * "ISA_TRANSFER_SUCCESSFUL" tag, the management-facing definition);
- * Agent-received count comes from `transfer_events` resolved with an
- * `agent_id`. They will never match exactly because:
+ * window. ISA-generated count comes from the append-only `tag_event_log`
+ * (migration 0008) under first-occurrence semantics on the canonical
+ * `ISA_TRANSFER_SUCCESSFUL` tag; Agent-received count comes from
+ * `transfer_events` resolved with an `agent_id`. They will never match
+ * exactly because:
  *
  *  - in-flight monitoring rows have not been resolved yet
  *  - some transfers age past `monitor_until` without an agent (`status='stale'`)
@@ -18,22 +19,36 @@ import type { TransferReconciliation } from "@fub-isa/shared/types";
  *
  * Implementation notes:
  *  - We pin transfer_events to `transferred_at` (matches the
- *    `/api/stats/leaderboard` agent query) and tag_events to `occurred_at`.
- *  - The `taggedWithoutTransferEvent` and `receivedWithoutTag` counts are
- *    computed in SQL using LEFT JOINs on `(tag, fub_person_id)` /
- *    `(fub_person_id, isa_user_id)` so a single round-trip suffices.
+ *    `/api/stats/leaderboard` agent query) and the tag log to its
+ *    first-occurrence-in-range definition so the validation panel
+ *    speaks the same language as the user-facing KPIs.
+ *  - The `taggedWithoutTransferEvent` and `receivedWithoutTag` counts
+ *    are computed in SQL using LEFT JOINs against the same CTE so a
+ *    single batched round-trip suffices.
  */
+const FIRST_OCCURRENCE_CTE = `
+    WITH first_occurrence AS (
+      SELECT tag,
+             fub_person_id,
+             isa_user_id,
+             MIN(occurred_at) AS first_at
+      FROM tag_event_log
+      WHERE tag = 'ISA_TRANSFER_SUCCESSFUL'
+      GROUP BY tag, fub_person_id
+    )
+  `;
+
 export async function reconcileTransfers(
   env: Env,
   fromIso: string,
   toIso: string,
 ): Promise<TransferReconciliation> {
   const tagSql = `
+    ${FIRST_OCCURRENCE_CTE}
     SELECT COUNT(*) AS n
-    FROM tag_events
-    WHERE tag = 'ISA_TRANSFER_SUCCESSFUL'
-      AND occurred_at >= ?
-      AND occurred_at < ?
+    FROM first_occurrence fo
+    WHERE fo.first_at >= ?
+      AND fo.first_at < ?
   `;
   const agentSql = `
     SELECT
@@ -49,30 +64,30 @@ export async function reconcileTransfers(
   // bucket if monitoring is in flight; matching by person_id within the
   // window avoids both false-positives and missing pre-webhook history.
   const taggedWithoutTransferSql = `
+    ${FIRST_OCCURRENCE_CTE}
     SELECT COUNT(*) AS n
-    FROM tag_events tg
+    FROM first_occurrence fo
     LEFT JOIN transfer_events te
-      ON te.fub_person_id = tg.fub_person_id
+      ON te.fub_person_id = fo.fub_person_id
      AND te.transferred_at >= ?
      AND te.transferred_at < ?
-    WHERE tg.tag = 'ISA_TRANSFER_SUCCESSFUL'
-      AND tg.occurred_at >= ?
-      AND tg.occurred_at < ?
+    WHERE fo.first_at >= ?
+      AND fo.first_at < ?
       AND te.id IS NULL
   `;
   const receivedWithoutTagSql = `
+    ${FIRST_OCCURRENCE_CTE}
     SELECT COUNT(*) AS n
     FROM transfer_events te
-    LEFT JOIN tag_events tg
-      ON tg.tag = 'ISA_TRANSFER_SUCCESSFUL'
-     AND tg.fub_person_id = te.fub_person_id
-     AND tg.occurred_at >= ?
-     AND tg.occurred_at < ?
+    LEFT JOIN first_occurrence fo
+      ON fo.fub_person_id = te.fub_person_id
+     AND fo.first_at >= ?
+     AND fo.first_at < ?
     WHERE te.status = 'resolved'
       AND te.transferred_to_agent_id IS NOT NULL
       AND te.transferred_at >= ?
       AND te.transferred_at < ?
-      AND tg.id IS NULL
+      AND fo.fub_person_id IS NULL
   `;
 
   // Single round-trip via D1 batch. The router only awaits one network

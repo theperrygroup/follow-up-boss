@@ -15,6 +15,14 @@
 
 ### ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+- [x] **Metric tag dropdown audit (2026-04-27):** Removed non-functional
+      "Metric tag" control and `RangeState.tag` from
+      [apps/web/src/components/RangeControls.tsx](apps/web/src/components/RangeControls.tsx);
+      removed unused `api.transfers` from
+      [apps/web/src/lib/api.ts](apps/web/src/lib/api.ts); added
+      [apps/api/test/stats-transfers.test.ts](apps/api/test/stats-transfers.test.ts)
+      for `GET /api/stats/transfers` (`tag` echo, invalid fallback, `isaId`).
+      `ReconcileButton` now references `isasUpserted` for a clean web typecheck.
 - [x] v1 dashboard built end-to-end: Hono Worker, D1 schema + migrations, FUB webhook
       handlers (`peopleTagsCreated` / `peopleUpdated` / `callsCreated`), `monitoring`
       cron sweep for post-transfer reassignment capture, Vite + React + Recharts UI
@@ -132,12 +140,119 @@
       vs. unknown-email (no enumeration); `wrangler tail` shows zero
       `Cookie auth disabled` / `Access guard disabled` warnings and zero
       exceptions.
-- [x] **ISA Dashboard audit + enhance pass landed in code (2026-04-26
-      evening, not yet deployed).** Single canonical "successful live
-      transfer" definition is now `tag_events.tag = 'ISA_TRANSFER_SUCCESSFUL'`
-      for ISA-side metrics; agent-side metrics use resolved
-      `transfer_events`; the gap is reconciled and surfaced explicitly via
-      `GET /api/stats/reconciliation`. New shared services
+- [x] **KPI tile number-alignment fix (2026-04-26 PM, UI-only, not
+      yet deployed).** All six cards in
+      [apps/web/src/components/KpiStrip.tsx](apps/web/src/components/KpiStrip.tsx)
+      come from one shared map, but the long labels (`Transfer
+      Successful`, `Attempted (Realtor Unavailable)`, `Transfer
+      Unsuccessful`) wrap to two lines while the short ones
+      (`Working`, `Recycled`, `Viewed`) stay on one, pushing the
+      `<p className="mt-2 text-3xl ...">` value down by a row on
+      the wrapped tiles only. Reserved a uniform label area with
+      `min-h-[2rem]` on the label flex container, added explicit
+      `leading-tight` on the label and `leading-none` on the
+      value, and `shrink-0` on the color dot so it never gets
+      squashed. All six numbers now sit on the same baseline
+      regardless of label length. Web typecheck + build clean;
+      arbitrary class compiled into production CSS as
+      `.min-h-\[2rem\]`. Plan source:
+      [.cursor/plans/fix_kpi_number_alignment_e839382d.plan.md](.cursor/plans/fix_kpi_number_alignment_e839382d.plan.md).
+
+- [x] **`tag_event_log` first-application split (2026-04-26 evening,
+      not yet deployed).** Remediation for the user-reported
+      "39 working / 16 recycled / 10 viewed on a closed Sunday" tile
+      inflation. Diagnosed root cause: `tag_events` is a one-row-per-
+      `(tag, fub_person_id)` state table (migration `0005`), but every
+      date-range KPI counted it by `occurred_at` as if it were an event
+      log; FUB action plans / drip stages routinely
+      remove-and-re-add ISA tags, which deletes the `tag_events` row
+      via `applyTagRemovalDiff` and re-inserts it via
+      `processPersonTagsChange` with today's `occurred_at`, so the
+      tile pulled in re-applies as if they were first applications.
+      Fix is an architectural split: `tag_events` keeps doing
+      "current state matched to FUB" (untouched), and a new append-only
+      `tag_event_log` table (migration `0008_tag_event_log.sql`,
+      schema `(id, tag, fub_person_id, isa_user_id, occurred_at,
+      event_id, source, raw_json)` plus three indexes and a partial
+      `UNIQUE INDEX uq_tel_event_id ON tag_event_log
+      (tag, fub_person_id, event_id) WHERE event_id IS NOT NULL`)
+      becomes the sole source for any KPI that filters on a date
+      range. `processPersonTagsChange` (apps/api/src/webhooks/handlers.ts)
+      now appends to the log for every ISA tag in the incoming
+      `peopleTagsCreated` webhook (regardless of `addedIsaTags` diff)
+      via the new `Db.appendTagEventLog`. New shared service
+      `apps/api/src/services/tag-events-log.ts` centralizes the
+      first-occurrence CTE shape (`MIN(occurred_at) GROUP BY (tag,
+      fub_person_id)`) as `computeSummaryCounts`,
+      `computeIsaLeaderboardCounts`, `selectFirstOccurrenceRows`,
+      `countFirstOccurrences`, and `firstOccurrenceCte`. Switched to
+      first-occurrence semantic: `/api/stats/summary`,
+      `/api/stats/leaderboard` per-ISA columns,
+      `/api/stats/transfers` bucket aggregation, and the services
+      `pace.ts`, `heatmap.ts`, and `reconcile-transfers.ts` (so the
+      validation panel keeps comparing apples-to-apples against
+      `transfer_events`). New backfill script
+      `apps/api/scripts/backfill-tag-event-log.mjs` (npm script
+      `backfill:tag-event-log`) is two-phase and idempotent: ingest
+      `webhook_log` `peopleTagsCreated` rows first
+      (`source = 'backfill_webhook_log'`, true historical timestamps
+      for the last `WEBHOOK_LOG_RETENTION_DAYS`), then fall back to
+      `tag_events` for `(tag, person)` pairs not already represented
+      (`source = 'backfill_tag_events'`, `event_id = NULL`,
+      best-effort historical floor). Bug fixed during testing: the
+      webhook backfill phase was not updating the `presentPairs` set,
+      so the fallback phase was double-inserting; the script was
+      refactored into pure helpers (`indexTagEventsByPerson`,
+      `indexExistingLog`, `buildWebhookBackfillStatements`,
+      `buildTagEventsFallback`) and the end-to-end idempotency test
+      now passes. UI honesty contract: `<KpiStrip />` and
+      `<Leaderboard />` render a small amber `history-bootstrapped`
+      badge when the active range's `fromIso` predates the 30-day
+      webhook log retention; helper `isHistoryBootstrapped(fromIso,
+      retentionDays?, now?)` exported from `KpiStrip` and reused by
+      `Leaderboard`. Tests: new `tag-event-log.test.ts`,
+      `backfill-tag-event-log.test.ts`, extended
+      `handlers-tags-removed.test.ts` with a real-table
+      remove-then-readd integration scenario that asserts the
+      first-occurrence count stays pinned to the original add. D1
+      mocks in `heatmap.test.ts`, `reconcile-transfers.test.ts`, and
+      `validation.test.ts` updated to parse the new
+      `first_occurrence` CTE shape. Worker `npm run -w apps/api test`,
+      `npm run typecheck`, and `npm run -w apps/web build` all clean.
+      New decisions log entry `2026-04-26: tag_events is state,
+      tag_event_log is event history, dashboard date-range KPIs read
+      the log`. **Deploy plan (next):** commit + push → `npm run
+      migrate:remote` (applies `0008_tag_event_log.sql`) → `wrangler
+      deploy` the Worker → run `node apps/api/scripts/backfill-tag-
+      event-log.mjs --apply` against remote → re-deploy Pages. After
+      the backfill, the user-visible "Today" tile should collapse from
+      39 / 16 / 10 to whatever the *true first-application* count is
+      for today (expected 0 on a closed Sunday, with no re-apply
+      inflation).
+
+- [x] **ISA Dashboard audit + enhance pass is live in production
+      (2026-04-26 evening, commit `a078199`, Worker version
+      `442962c6-70b4-4316-b5e2-1e44b05b36e0`, Pages alias
+      `https://2766b41a.fub-isa-web.pages.dev`, custom domain
+      `https://isa-web.theperry.group` serving asset
+      `index-Bts0uTLe.js`).** D1 advanced to 7 migrations
+      (`0006_settings.sql` + `0007_quality_stage_catalog.sql` applied
+      via `migrate:remote`); `settings` table seeded with 4 default
+      keys, `quality_stages` seeded with the 12-stage catalog
+      (4 verified + 8 pending). All six new auth-gated endpoints
+      (`/api/settings`, `/api/stats/pace`, `/api/stats/hourly-heatmap`,
+      `/api/stats/quality-funnel`, `/api/stats/reconciliation`,
+      `/api/admin/validation`) return `401 auth_required` on
+      `isa-web.theperry.group` (proves wiring + cookieGuard). Production
+      bundle confirmed via `curl | grep -oE` to contain
+      `TransferPaceChart`, `Hourly heatmap`, `Pending FUB ingestion`,
+      `Pace/day`, `Per day`, `Acceptance`, `calculation audit`,
+      `Quality funnel`, `Min daily`, `Target daily`, and the
+      pre-existing `Reconcile with FUB`. Single canonical "successful
+      live transfer" definition is now `tag_events.tag =
+      'ISA_TRANSFER_SUCCESSFUL'` for ISA-side metrics; agent-side
+      metrics use resolved `transfer_events`; the gap is reconciled and
+      surfaced explicitly via `GET /api/stats/reconciliation`. New shared services
       `services/pace.ts::computeIsaPace`,
       `services/agent-pace.ts::computeAgentPace` /
       `computeAgentAcceptanceRates`, and `services/heatmap.ts::computeHourlyHeatmap`
@@ -171,8 +286,10 @@
       `validation.test.ts`). `npm run typecheck` + `npm run lint` clean
       across the monorepo. Decisions log gained three new entries
       (canonical-definition, settings layer, honest-funnel scaffolding).
-      Production is still on commit `902ed5d` — deploy is the next
-      explicit ask.
+      Rollback target if a regression lands: Worker version
+      `b323f5f8-158d-4a04-a403-62b6361fdffe` (commit `902ed5d`); D1
+      migrations are additive so no D1 rollback is required. FUB
+      webhook subscriptions (250 / 251 / 252) are unchanged.
 
 - [x] **Reconcile button + tag-removal handling are live in production
       (2026-04-26 evening, commit `902ed5d`).** Pre-flight clean
@@ -197,6 +314,16 @@
 
 ## In progress
 
+- [ ] **Deploy `tag_event_log` first-application split.** Commit +
+      push → `npm run migrate:remote` (applies
+      `0008_tag_event_log.sql`) → `wrangler deploy` Worker → run
+      `node apps/api/scripts/backfill-tag-event-log.mjs --apply`
+      against remote → re-deploy Pages. Verify the "Today" tile on
+      `https://isa-web.theperry.group` collapses from
+      39 working / 16 recycled / 10 viewed (today's inflated count
+      that started this work) to the true first-application count
+      for the range (expected ~0 on the closed Sunday). Plan
+      source: `.cursor/plans/tag_event_log_first-application_3f714047.plan.md`.
 - [ ] Open PR for `feat/isa-dashboard-monorepo-deploy` against
       `johnbarry-tpg/follow-up-boss:main`. Production is already running this
       branch's tip (Pages direct-deploy with `--branch main`); the PR is for
@@ -210,19 +337,16 @@
 
 ### Dashboard follow-ups (post-merge)
 
-- [ ] **Deploy the 2026-04-26 evening dashboard audit + enhance pass.**
-      Migrations to push: `0006_settings.sql` (creates `settings` table) and
-      `0007_quality_stage_catalog.sql` (creates + seeds `quality_stages`).
-      Run `npm --workspace apps/api run migrate:remote` first; then
-      `npm --workspace apps/api run deploy` (Worker) and a Pages deploy of
-      `apps/web/dist` on `--branch main`. Smoke-test the new
-      `GET /api/settings`, `PUT /api/settings`,
-      `GET /api/stats/pace`, `GET /api/stats/hourly-heatmap`,
-      `GET /api/stats/quality-funnel`,
-      `GET /api/stats/reconciliation`, and `GET /api/admin/validation`
-      endpoints behind cookie auth. Rollback target if a regression
-      lands: Worker version `b323f5f8-158d-4a04-a403-62b6361fdffe`
-      (commit `902ed5d`).
+- [ ] **Optional UX: split TransferPaceChart out of the main bundle.**
+      Build warning during the 2026-04-26 deploy:
+      `TransferPaceChart.tsx is dynamically imported by Dashboard.tsx but
+      also statically imported by Leaderboard.tsx, dynamic import will
+      not move module into another chunk.` `<Leaderboard />` reuses
+      `<TrendSparkline />` which lives next to the chart, so the static
+      import currently defeats the lazy-load. Either (a) move
+      `<TrendSparkline />` to its own module, or (b) drop the lazy
+      import in `Dashboard.tsx`. Bundle is 616 kB / 173 kB gzip today;
+      not blocking, but is the easiest single bundle-size win.
 - [x] Pages custom domain `isa-web.theperry.group` attached to the
       `fub-isa-web` project (see 2026-04-26 decisions entry).
 - [ ] Optional: add a Worker custom domain on `theperry.group` (e.g.

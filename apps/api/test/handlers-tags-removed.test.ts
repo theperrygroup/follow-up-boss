@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { applyTagRemovalDiff } from "../src/webhooks/handlers.js";
+import {
+  applyTagRemovalDiff,
+  processPersonTagsChange,
+} from "../src/webhooks/handlers.js";
 import { Db } from "../src/services/d1.js";
 import type { Env } from "../src/env.js";
-import type { FubPerson } from "../src/services/fub.js";
+import type { FubClient, FubPerson } from "../src/services/fub.js";
 import type { IsaTag } from "@fub-isa/shared/tags";
+import { countFirstOccurrences } from "../src/services/tag-events-log.js";
 
 interface CapturedRemoval {
   fubPersonId: number;
@@ -259,5 +263,213 @@ describe("Db.readStoredTags", () => {
       makeReadEnv({ tag_state_json: '{"not":"array"}' }),
     ).readStoredTags(1);
     expect(tags).toEqual([]);
+  });
+});
+
+/**
+ * The remove-then-readd integration scenario the new `tag_event_log`
+ * exists to defend against:
+ *
+ *   day 1 (T0):  ISA-Working applied via peopleTagsCreated
+ *   day 5 (T1):  FUB action plan removes the tag (peopleUpdated /
+ *                applyTagRemovalDiff). State table drops it.
+ *   day 5 (T2):  FUB action plan re-adds the tag
+ *                (peopleTagsCreated / processPersonTagsChange).
+ *
+ * BEFORE migration 0008 this would push `tag_events.occurred_at` from
+ * day 1 to day 5, so a "today only" KPI for day 5 inflated by 1.
+ * AFTER migration 0008 the log retains the day-1 row; the dashboard
+ * reads MIN(occurred_at) so today's KPI stays at 0 -- the lead's true
+ * first application is day 1 and was already counted in that range.
+ */
+describe("remove-then-readd does not inflate the first-occurrence KPI", () => {
+  interface LogRow {
+    tag: string;
+    fub_person_id: number;
+    isa_user_id: number | null;
+    occurred_at: string;
+    event_id: string | null;
+  }
+
+  function makeIntegrationEnv(initial: {
+    log: LogRow[];
+    storedTags: string[];
+  }): {
+    env: Env;
+    log: LogRow[];
+    storedTagsRef: { current: string[] };
+  } {
+    const log: LogRow[] = [...initial.log];
+    const storedTagsRef = { current: [...initial.storedTags] };
+
+    const env = {
+      DB: {
+        prepare(sql: string) {
+          let bound: unknown[] = [];
+          const stmt = {
+            bind(...params: unknown[]) {
+              bound = params;
+              return stmt;
+            },
+            first<T>() {
+              if (/^\s*SELECT\s+tag_state_json/i.test(sql)) {
+                return Promise.resolve({
+                  tag_state_json: JSON.stringify(storedTagsRef.current),
+                } as unknown as T);
+              }
+              if (/SELECT COUNT\(\*\) AS n\s+FROM first_occurrence/i.test(sql)) {
+                const m = sql.match(/WHERE tag IN \(([?,\s]+)\)/i);
+                const tagCount = m ? m[1]!.split(",").length : 1;
+                const tags = new Set(
+                  (bound.slice(0, tagCount) as string[]).map(String),
+                );
+                const from = bound[tagCount] as string;
+                const to = bound[tagCount + 1] as string;
+                const grouped = new Map<string, LogRow>();
+                for (const r of log) {
+                  if (!tags.has(r.tag)) continue;
+                  const key = `${r.tag}|${r.fub_person_id}`;
+                  const cur = grouped.get(key);
+                  if (!cur || r.occurred_at < cur.occurred_at)
+                    grouped.set(key, r);
+                }
+                const matched = [...grouped.values()].filter(
+                  (r) => r.occurred_at >= from && r.occurred_at < to,
+                );
+                return Promise.resolve({
+                  n: matched.length,
+                } as unknown as T);
+              }
+              return Promise.resolve(null);
+            },
+            run() {
+              if (/INSERT INTO tag_event_log/i.test(sql)) {
+                const [tag, pid, isaId, occurredAt, eventId] = bound as [
+                  string,
+                  number,
+                  number | null,
+                  string,
+                  string | null,
+                ];
+                if (eventId !== null) {
+                  const dup = log.some(
+                    (r) =>
+                      r.tag === tag &&
+                      r.fub_person_id === pid &&
+                      r.event_id === eventId,
+                  );
+                  if (dup) return Promise.resolve({ meta: { changes: 0 } });
+                }
+                log.push({
+                  tag,
+                  fub_person_id: pid,
+                  isa_user_id: isaId,
+                  occurred_at: occurredAt,
+                  event_id: eventId,
+                });
+              }
+              return Promise.resolve({ meta: { changes: 0, last_row_id: 0 } });
+            },
+            all() {
+              return Promise.resolve({ results: [] });
+            },
+          };
+          return stmt;
+        },
+        batch(_stmts: unknown[]) {
+          return Promise.resolve([]);
+        },
+      },
+    } as unknown as Env;
+
+    return { env, log, storedTagsRef };
+  }
+
+  it("logs both observations but the dashboard still credits the FIRST one", async () => {
+    const personId = 555;
+    const isaUserId = 10;
+    // Day 1: original peopleTagsCreated already in the log.
+    const { env, log, storedTagsRef } = makeIntegrationEnv({
+      log: [
+        {
+          tag: "ISA-Working",
+          fub_person_id: personId,
+          isa_user_id: isaUserId,
+          occurred_at: "2026-04-20T08:00:00Z",
+          event_id: "evt-day1",
+        },
+      ],
+      storedTags: ["ISA-Working"],
+    });
+
+    // Day 5: peopleUpdated removes the tag. State-table delete only.
+    const db = new Db(env);
+    let removalsCalled = 0;
+    db.applyTagRemovals = async ({ newStoredTags }) => {
+      removalsCalled++;
+      storedTagsRef.current = [...newStoredTags];
+    };
+    await applyTagRemovalDiff(db, personId, {
+      id: personId,
+      name: "Test Lead",
+      tags: [],
+    } as FubPerson);
+    expect(removalsCalled).toBe(1);
+    expect(storedTagsRef.current).toEqual([]);
+
+    // Day 5: peopleTagsCreated re-applies the tag. Stub the FUB
+    // client and the auxiliary Db writes (transfer events, lead
+    // upsert, isa upsert) so the test stays focused on the log.
+    const integrationDb = new Db(env);
+    integrationDb.upsertLeadFromPerson = async () => ({
+      previousTags: [],
+      isNew: false,
+    });
+    integrationDb.upsertIsaFromPerson = async () => undefined;
+    integrationDb.insertTagEvent = async () => undefined;
+    integrationDb.openTransferEvent = async () => 0;
+
+    const fubStub = {
+      getPerson: async () =>
+        ({
+          id: personId,
+          name: "Test Lead",
+          tags: ["ISA-Working"],
+          assignedUserId: isaUserId,
+        }) as FubPerson,
+    } as unknown as FubClient;
+
+    await processPersonTagsChange(
+      env,
+      integrationDb,
+      fubStub,
+      personId,
+      "2026-04-25T09:00:00Z",
+      "evt-day5",
+    );
+
+    // Two log rows now exist for the same (tag, lead) -- one per
+    // observation. The whole point of the schema change.
+    expect(log).toHaveLength(2);
+    expect(log.map((r) => r.event_id).sort()).toEqual(["evt-day1", "evt-day5"]);
+
+    // Day-5-only KPI: should be ZERO. The first observation was on
+    // day 1, which is outside this range, so the lead is NOT counted.
+    const todayCount = await countFirstOccurrences(
+      env,
+      "ISA-Working",
+      "2026-04-25T00:00:00Z",
+      "2026-04-26T00:00:00Z",
+    );
+    expect(todayCount).toBe(0);
+
+    // Inception-to-now: counted exactly once.
+    const totalCount = await countFirstOccurrences(
+      env,
+      "ISA-Working",
+      "2026-04-01T00:00:00Z",
+      "2026-05-01T00:00:00Z",
+    );
+    expect(totalCount).toBe(1);
   });
 });

@@ -26,6 +26,7 @@ import {
 } from "../lib/series.js";
 import { loadSettings } from "./settings.js";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
+import { selectFirstOccurrenceRows } from "./tag-events-log.js";
 
 export interface ComputePaceInput {
   fromIso: string;
@@ -56,38 +57,27 @@ export async function computeIsaPace(
       ? settings.rollingAverageWindows.hour
       : settings.rollingAverageWindows.day;
 
-  const params: (string | number)[] = ["ISA_TRANSFER_SUCCESSFUL", fromIso, toIso];
-  let filterClause = "";
-  if (filterIsaIds.length > 0) {
-    const placeholders = filterIsaIds.map(() => "?").join(",");
-    filterClause = `AND te.isa_user_id IN (${placeholders})`;
-    params.push(...filterIsaIds);
-  }
-  const sql = `
-    SELECT te.occurred_at AS occurred_at,
-           te.isa_user_id AS isa_user_id,
-           i.name AS isa_name
-    FROM tag_events te
-    INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
-    WHERE te.tag = ?
-      AND te.occurred_at >= ?
-      AND te.occurred_at < ?
-      AND te.isa_user_id IS NOT NULL
-      ${filterClause}
-  `;
-  const raw = await env.DB.prepare(sql).bind(...params).all<{
-    occurred_at: string;
-    isa_user_id: number;
-    isa_name: string | null;
-  }>();
+  // Source rows from `tag_event_log` under first-occurrence semantics so
+  // a remove/re-add cycle (FUB action plan, smart list) can't shift a
+  // historical transfer into today's bucket. Both the chart and the
+  // leaderboard sparkline read this same path.
+  const rawRows = await selectFirstOccurrenceRows(
+    env,
+    { fromIso, toIso, tag: "ISA_TRANSFER_SUCCESSFUL" },
+    {
+      isaIds: filterIsaIds,
+      joinActiveIsas: true,
+    },
+  );
 
   const buckets = enumerateBuckets(fromIso, toIso, granularity, tz);
   const bucketIndex = new Map<string, number>();
   for (let i = 0; i < buckets.length; i++) bucketIndex.set(buckets[i]!, i);
 
   const isas = new Map<number, { name: string | null; counts: number[] }>();
-  for (const row of raw.results ?? []) {
-    const key = bucketKey(row.occurred_at, granularity, tz);
+  for (const row of rawRows) {
+    if (row.isa_user_id == null) continue;
+    const key = bucketKey(row.first_at, granularity, tz);
     const idx = bucketIndex.get(key);
     if (idx === undefined) continue;
     let bucket = isas.get(row.isa_user_id);
@@ -138,7 +128,11 @@ export async function computeIsaPace(
   const median = percentileAcross(seriesMatrix, 0.5);
   const p25 = percentileAcross(seriesMatrix, 0.25);
   const p75 = percentileAcross(seriesMatrix, 0.75);
-  const teamTrend = olsTrend(xs, median);
+  // `olsTrend` strictly requires `xs.length === ys.length`. When there
+  // are no ISA series in the window, `percentileAcross` returns an
+  // empty array (no max length to align against) and we have no team
+  // signal to fit. Treat that as "no team trend" instead of throwing.
+  const teamTrend = median.length === xs.length ? olsTrend(xs, median) : null;
 
   const team: TeamPaceSeries = {
     median,

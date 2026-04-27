@@ -18,6 +18,11 @@ import type { Env } from "../env.js";
 import type { TrendDirection } from "@fub-isa/shared/types";
 import { classifyTrend, olsTrend, type Numlike } from "../lib/series.js";
 import { loadSettings } from "./settings.js";
+import {
+  selectFirstOccurrenceRows,
+  type FirstOccurrenceRow,
+} from "./tag-events-log.js";
+import { ISA_TAGS } from "@fub-isa/shared/tags";
 
 export interface HeatmapCell {
   hour: number;
@@ -61,31 +66,26 @@ export async function computeHourlyHeatmap(
   const settings = await loadSettings(env);
   const filterIsaIds = (input.isaIds ?? []).filter((id) => Number.isFinite(id));
 
-  let where = "te.occurred_at >= ? AND te.occurred_at < ?";
-  const params: (string | number)[] = [input.fromIso, input.toIso];
-  if (input.metric === "successful") {
-    where = `te.tag = 'ISA_TRANSFER_SUCCESSFUL' AND ${where}`;
-  }
-  if (filterIsaIds.length > 0) {
-    const placeholders = filterIsaIds.map(() => "?").join(",");
-    where += ` AND te.isa_user_id IN (${placeholders})`;
-    params.push(...filterIsaIds);
-  }
-
-  const sql = `
-    SELECT te.occurred_at AS occurred_at,
-           te.isa_user_id AS isa_user_id,
-           i.name AS isa_name
-    FROM tag_events te
-    INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
-    WHERE ${where}
-      AND te.isa_user_id IS NOT NULL
-  `;
-  const raw = await env.DB.prepare(sql).bind(...params).all<{
-    occurred_at: string;
-    isa_user_id: number;
-    isa_name: string | null;
-  }>();
+  // Sourced from `tag_event_log` under first-occurrence semantics so a
+  // remove/re-add cycle on a historical tag can't shift the cell into
+  // today's hour. For `metric = "touches"` we count first occurrences
+  // across ALL ISA tags (a touch is a tag application, not a unique
+  // lead); for `metric = "successful"` we restrict to
+  // `ISA_TRANSFER_SUCCESSFUL`.
+  const rawRows: FirstOccurrenceRow[] = await selectFirstOccurrenceRows(
+    env,
+    {
+      fromIso: input.fromIso,
+      toIso: input.toIso,
+      ...(input.metric === "successful"
+        ? { tag: "ISA_TRANSFER_SUCCESSFUL" }
+        : { tags: ISA_TAGS }),
+    },
+    {
+      isaIds: filterIsaIds,
+      joinActiveIsas: true,
+    },
+  );
 
   // Per (isaId, hour) -> aggregate count, plus per-day count keyed by
   // local-day so we can fit a slope across days.
@@ -103,8 +103,9 @@ export async function computeHourlyHeatmap(
   for (let i = 0; i < days.length; i++) dayIndex.set(days[i]!, i);
 
   const hourFmt = getHourFormatter(tz);
-  for (const row of raw.results ?? []) {
-    const { hour, day } = extractHourAndDay(hourFmt, row.occurred_at);
+  for (const row of rawRows) {
+    if (row.isa_user_id == null) continue;
+    const { hour, day } = extractHourAndDay(hourFmt, row.first_at);
     if (hour < 0 || hour > 23) continue;
     let isa = isas.get(row.isa_user_id);
     if (!isa) {

@@ -247,6 +247,52 @@ export class Db {
       .run();
   }
 
+  /**
+   * Append-only event-log row for the `tag_event_log` table introduced in
+   * migration 0008. Unlike {@link insertTagEvent}, this is the immutable
+   * truth-of-record for "the Worker observed this lead carrying this tag
+   * at this moment", and is the sole source for date-range KPIs that need
+   * first-application semantics.
+   *
+   * Idempotency is provided by the partial unique
+   * `uq_tel_event_id (tag, fub_person_id, event_id) WHERE event_id IS NOT NULL`:
+   * a FUB webhook retry with the same `eventId` becomes a no-op, while a
+   * remove-then-readd cycle (which has a fresh `eventId`) lands as a
+   * separate row -- as a real event log requires. Backfill rows pass
+   * `eventId = null` and so are not deduped by this index; the backfill
+   * script is responsible for its own pre-check (it skips
+   * `(tag, fub_person_id, occurred_at)` triples it has already seen).
+   *
+   * `source` discriminates webhook-time appends from the two backfill
+   * paths so dashboards / audits can quote "first application" with the
+   * right level of confidence.
+   */
+  async appendTagEventLog(args: {
+    tag: IsaTag;
+    fubPersonId: number;
+    isaUserId: number | null;
+    occurredAt: string;
+    eventId: string | null;
+    source: "webhook" | "backfill_webhook_log" | "backfill_tag_events";
+    raw: unknown;
+  }): Promise<void> {
+    await this.env.DB.prepare(
+      `INSERT INTO tag_event_log (tag, fub_person_id, isa_user_id, occurred_at, event_id, source, raw_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(tag, fub_person_id, event_id) DO NOTHING`,
+    )
+      .bind(
+        args.tag,
+        args.fubPersonId,
+        args.isaUserId,
+        args.occurredAt,
+        args.eventId,
+        args.source,
+        JSON.stringify(args.raw),
+      )
+      .run();
+  }
+
   async openTransferEvent(args: {
     fubPersonId: number;
     isaUserId: number | null;

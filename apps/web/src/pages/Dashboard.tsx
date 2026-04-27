@@ -21,6 +21,7 @@ import { HourlyHeatmap } from "../components/HourlyHeatmap.js";
 import { QualityFunnel } from "../components/QualityFunnel.js";
 import { SettingsModal } from "../components/SettingsModal.js";
 import { ValidationPanel } from "../components/ValidationPanel.js";
+import { inputValueToIso, localToInputValue } from "../lib/dates.js";
 
 const TransferPaceChart = lazy(() =>
   import("../components/TransferPaceChart.js").then((m) => ({
@@ -46,6 +47,10 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
+  const [exportOpen, setExportOpen] = useState<boolean>(false);
+  const [exportingCsv, setExportingCsv] = useState<boolean>(false);
+  const [exportFromIso, setExportFromIso] = useState<string>(range.fromIso);
+  const [exportToIso, setExportToIso] = useState<string>(range.toIso);
   const auth = useAuth();
 
   const loadActiveIsas = useCallback(() => {
@@ -71,7 +76,7 @@ export function Dashboard() {
     setLoading(true);
     setError(null);
     Promise.all([
-      api.summary(range.fromIso, range.toIso),
+      api.summary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
       api.pace({
         from: range.fromIso,
         to: range.toIso,
@@ -141,6 +146,38 @@ export function Dashboard() {
   const rangeLabel = useMemo(() => {
     return `${new Date(range.fromIso).toLocaleString()} → ${new Date(range.toIso).toLocaleString()}`;
   }, [range.fromIso, range.toIso]);
+  const exportFromInput = useMemo(
+    () => localToInputValue(new Date(exportFromIso)),
+    [exportFromIso],
+  );
+  const exportToInput = useMemo(() => localToInputValue(new Date(exportToIso)), [exportToIso]);
+
+  const openExportModal = useCallback(() => {
+    setExportFromIso(range.fromIso);
+    setExportToIso(range.toIso);
+    setExportOpen(true);
+  }, [range.fromIso, range.toIso]);
+
+  const handleExportCsv = useCallback(async () => {
+    setError(null);
+    if (new Date(exportFromIso) > new Date(exportToIso)) {
+      setError("Export `from` must be earlier than `to`.");
+      return;
+    }
+    setExportingCsv(true);
+    try {
+      await api.downloadTransferEventsCsv({
+        from: exportFromIso,
+        to: exportToIso,
+        isaIds: range.isaIds,
+      });
+      setExportOpen(false);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setExportingCsv(false);
+    }
+  }, [exportFromIso, exportToIso, range.isaIds]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 lg:px-8">
@@ -183,7 +220,7 @@ export function Dashboard() {
 
       <RangeControls value={range} onChange={setRange} isas={isas} />
 
-      <KpiStrip summary={summary} loading={loading} />
+      <KpiStrip summary={summary} loading={loading} fromIso={range.fromIso} />
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-4">
@@ -198,7 +235,7 @@ export function Dashboard() {
             <TransferPaceChart data={pace} loading={loading && !pace} />
           </Suspense>
           <SectionTitle>ISA leaderboard (selected ISAs)</SectionTitle>
-          <Leaderboard rows={leaderboard} />
+          <Leaderboard rows={leaderboard} fromIso={range.fromIso} />
           <SectionTitle>Receiving agents leaderboard</SectionTitle>
           <AgentReceiveLeaderboard
             rows={agentLeaderboard}
@@ -230,7 +267,18 @@ export function Dashboard() {
       </section>
 
       <section className="space-y-3">
-        <SectionTitle>Transfer detail</SectionTitle>
+        <SectionTitle
+          action={
+            <button
+              onClick={openExportModal}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+            >
+              Export CSV
+            </button>
+          }
+        >
+          Transfer detail
+        </SectionTitle>
         <TransferTable rows={details} onQaStatusChange={handleQaStatusChange} />
       </section>
 
@@ -250,6 +298,68 @@ export function Dashboard() {
         }}
       />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+
+      {exportOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !exportingCsv) {
+              setExportOpen(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl">
+            <header className="border-b border-slate-800 p-4">
+              <h2 className="text-lg font-semibold text-slate-100">Export transfer detail</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Choose the export date range. ISA filters follow the current selection (
+                {range.isaIds.length === 0
+                  ? "all ISAs"
+                  : `${range.isaIds.length} selected ISA${range.isaIds.length === 1 ? "" : "s"}`}
+                ).
+              </p>
+            </header>
+            <section className="space-y-3 p-4">
+              <label className="flex flex-col gap-1 text-xs uppercase tracking-wider text-slate-400">
+                <span>From</span>
+                <input
+                  type="datetime-local"
+                  value={exportFromInput}
+                  onChange={(event) => setExportFromIso(inputValueToIso(event.target.value))}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-xs uppercase tracking-wider text-slate-400">
+                <span>To</span>
+                <input
+                  type="datetime-local"
+                  value={exportToInput}
+                  onChange={(event) => setExportToIso(inputValueToIso(event.target.value))}
+                  className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
+                />
+              </label>
+            </section>
+            <footer className="flex items-center justify-end gap-2 border-t border-slate-800 p-4">
+              <button
+                onClick={() => setExportOpen(false)}
+                disabled={exportingCsv}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => void handleExportCsv()}
+                disabled={exportingCsv}
+                className="rounded-lg border border-emerald-700 bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {exportingCsv ? "Exporting..." : "Download CSV"}
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -257,14 +367,19 @@ export function Dashboard() {
 function SectionTitle({
   children,
   subtitle,
+  action,
 }: {
   children: React.ReactNode;
   subtitle?: string;
+  action?: React.ReactNode;
 }) {
   return (
-    <div>
-      <h2 className="text-lg font-semibold">{children}</h2>
-      {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+    <div className="flex items-start justify-between gap-3">
+      <div>
+        <h2 className="text-lg font-semibold">{children}</h2>
+        {subtitle && <p className="text-xs text-slate-500">{subtitle}</p>}
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
     </div>
   );
 }

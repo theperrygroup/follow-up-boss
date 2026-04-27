@@ -7,13 +7,19 @@ import type { ReconcileResult } from "@fub-isa/shared/types";
 
 interface InMemoryD1 {
   tagEvents: Map<string, Map<number, string>>;
+  tagEventLog: Set<string>;
   leads: Map<number, { tag_state_json: string }>;
   isas: Set<number>;
+}
+
+function logPairKey(tag: string, fubPersonId: number): string {
+  return `${tag}\t${fubPersonId}`;
 }
 
 function createState(): InMemoryD1 {
   return {
     tagEvents: new Map(),
+    tagEventLog: new Set(),
     leads: new Map(),
     isas: new Set(),
   };
@@ -32,10 +38,31 @@ function selectAll(
   state: InMemoryD1,
   sql: string,
 ): { results: unknown[] } {
-  if (/^SELECT\s+tag,\s*fub_person_id\s+FROM\s+tag_events/i.test(sql)) {
-    const rows: Array<{ tag: string; fub_person_id: number }> = [];
+  if (
+    /SELECT\s+tag,\s*fub_person_id,\s*occurred_at\s+FROM\s+tag_events/i.test(
+      sql,
+    )
+  ) {
+    const rows: Array<{
+      tag: string;
+      fub_person_id: number;
+      occurred_at: string;
+    }> = [];
     for (const [tag, m] of state.tagEvents) {
-      for (const pid of m.keys()) rows.push({ tag, fub_person_id: pid });
+      for (const [pid, oa] of m.entries()) {
+        rows.push({ tag, fub_person_id: pid, occurred_at: oa });
+      }
+    }
+    return { results: rows };
+  }
+  if (
+    /SELECT\s+tag,\s*fub_person_id\s+FROM\s+tag_event_log/i.test(sql) &&
+    /WHERE\s+tag\s+IN/i.test(sql)
+  ) {
+    const rows: Array<{ tag: string; fub_person_id: number }> = [];
+    for (const k of state.tagEventLog) {
+      const [tag, p] = k.split("\t");
+      rows.push({ tag, fub_person_id: parseInt(p, 10) });
     }
     return { results: rows };
   }
@@ -114,6 +141,18 @@ function applyMutation(
     if (!m.has(personId)) m.set(personId, occurredAt);
     return;
   }
+  if (/^INSERT\s+INTO\s+tag_event_log\b/i.test(sql)) {
+    const tag = params[0] as string;
+    const personId = params[1] as number;
+    state.tagEventLog.add(logPairKey(tag, personId));
+    return;
+  }
+  if (/^UPDATE\s+leads\b/i.test(sql) && /fub_person_id\s*=\s*\?/i.test(sql)) {
+    const tagState = params[0] as string;
+    const fubPersonId = params[1] as number;
+    state.leads.set(fubPersonId, { tag_state_json: tagState });
+    return;
+  }
   if (/^DELETE\s+FROM\s+tag_events\b/i.test(sql)) {
     const tag = params[0] as string;
     const personIds = params.slice(1) as number[];
@@ -189,6 +228,8 @@ describe("reconcileTagEvents -- insert missing rows", () => {
     expect(result.tagEventsInserted).toBe(3);
     expect(result.tagEventsAlreadyPresent).toBe(0);
     expect(result.tagEventsGhostsDeleted).toBe(0);
+    expect(result.tagEventLogAppended).toBe(3);
+    expect(result.leadsTagStateGhostsRepaired).toBe(0);
     expect(state.tagEvents.get("ISA-Working")?.has(1001)).toBe(true);
     expect(state.tagEvents.get("ISA-Viewed")?.has(1001)).toBe(true);
     expect(state.tagEvents.get("ISA-Viewed")?.has(1002)).toBe(true);
@@ -206,6 +247,8 @@ describe("reconcileTagEvents -- insert missing rows", () => {
     const result = await reconcileTagEvents(env);
 
     expect(result.leadsInserted).toBe(1);
+    expect(result.tagEventLogAppended).toBe(1);
+    expect(result.leadsTagStateGhostsRepaired).toBe(0);
     expect(state.leads.get(1001)?.tag_state_json).toBe(
       JSON.stringify(["ISA-Working", "Hot Lead"]),
     );
@@ -221,7 +264,7 @@ describe("reconcileTagEvents -- insert missing rows", () => {
     });
 
     const result = await reconcileTagEvents(env);
-    expect(result.isasInserted).toBe(1);
+    expect(result.isasUpserted).toBe(1);
     expect(state.isas.has(42)).toBe(true);
   });
 });
@@ -242,6 +285,7 @@ describe("reconcileTagEvents -- ghost deletion", () => {
     const result = await reconcileTagEvents(env);
 
     expect(result.tagEventsGhostsDeleted).toBe(1);
+    expect(result.leadsTagStateGhostsRepaired).toBe(1);
     expect(result.ghostsByTag["ISA-Working"]).toEqual([2002]);
     expect(state.tagEvents.get("ISA-Working")?.has(2001)).toBe(true);
     expect(state.tagEvents.get("ISA-Working")?.has(2002)).toBe(false);
@@ -257,6 +301,7 @@ describe("reconcileTagEvents -- ghost deletion", () => {
     const result = await reconcileTagEvents(env);
 
     expect(result.tagEventsGhostsDeleted).toBe(0);
+    expect(result.tagEventLogAppended).toBe(0);
     expect(state.tagEvents.get("Some-Other-Tag")?.has(3001)).toBe(true);
   });
 });
@@ -265,6 +310,7 @@ describe("reconcileTagEvents -- no-op when in sync", () => {
   it("reports zero inserts and zero ghosts when D1 already mirrors FUB", async () => {
     const state = createState();
     tagEventsKey(state, "ISA-Working").set(4001, "2025-09-01T00:00:00.000Z");
+    state.tagEventLog.add(logPairKey("ISA-Working", 4001));
     state.leads.set(4001, { tag_state_json: '["ISA-Working"]' });
     state.isas.add(99);
 
@@ -278,7 +324,8 @@ describe("reconcileTagEvents -- no-op when in sync", () => {
     expect(result.tagEventsInserted).toBe(0);
     expect(result.tagEventsGhostsDeleted).toBe(0);
     expect(result.tagEventsAlreadyPresent).toBe(1);
-    expect(result.isasInserted).toBe(0);
+    expect(result.tagEventLogAppended).toBe(0);
+    expect(result.isasUpserted).toBe(0);
     expect(result.leadsInserted).toBe(0);
     expect(result.leadsTagStatePreserved).toBe(1);
   });
@@ -301,6 +348,7 @@ describe("reconcileTagEvents -- idempotency", () => {
 
     const first = await reconcileTagEvents(env);
     expect(first.tagEventsInserted).toBe(3);
+    expect(first.tagEventLogAppended).toBe(3);
 
     mockPaginate(peopleByTag);
     const second = await reconcileTagEvents(env);
@@ -308,9 +356,10 @@ describe("reconcileTagEvents -- idempotency", () => {
     expect(second.tagEventsInserted).toBe(0);
     expect(second.tagEventsGhostsDeleted).toBe(0);
     expect(second.tagEventsAlreadyPresent).toBe(3);
+    expect(second.tagEventLogAppended).toBe(0);
     expect(second.leadsInserted).toBe(0);
     expect(second.leadsTagStatePreserved).toBeGreaterThanOrEqual(1);
-    expect(second.isasInserted).toBe(0);
+    expect(second.isasUpserted).toBe(0);
   });
 });
 
@@ -346,6 +395,8 @@ describe("reconcileTagEvents -- proxy histogram", () => {
 
     const result: ReconcileResult = await reconcileTagEvents(env);
 
+    expect(result.tagEventLogAppended).toBe(3);
+    expect(result.leadsTagStateGhostsRepaired).toBe(0);
     expect(result.proxyHistogram.lastActivity).toBe(1);
     expect(result.proxyHistogram.updated).toBe(1);
     expect(result.proxyHistogram.created).toBe(1);

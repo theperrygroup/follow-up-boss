@@ -95,7 +95,7 @@ export async function handlePeopleTagsCreated(
   return c.json({ ok: true, ...result });
 }
 
-async function processPersonTagsChange(
+export async function processPersonTagsChange(
   env: Env,
   db: Db,
   fub: FubClient,
@@ -110,6 +110,31 @@ async function processPersonTagsChange(
 
   const { previousTags } = await db.upsertLeadFromPerson(person);
   await db.upsertIsaFromPerson(person);
+
+  // Always append to the event log for every ISA tag the incoming webhook
+  // reports the lead currently carries. Unlike `addedIsaTags` below, this
+  // is intentionally NOT gated by the tag-state diff: the diff is a
+  // state-table optimization (avoid pushing `tag_events.occurred_at`
+  // forward unnecessarily), but the log wants the literal truth of every
+  // observation. Idempotency vs FUB webhook retries is provided by the
+  // partial unique index on `(tag, fub_person_id, event_id)` -- a retried
+  // delivery with the same `eventId` becomes a no-op, while a genuine
+  // remove-then-readd cycle has a fresh `eventId` and lands as a separate
+  // row. Date-range KPIs read this table via `MIN(occurred_at) GROUP BY
+  // (tag, fub_person_id)` so re-applies cannot inflate the count: the
+  // first observation in the range wins.
+  for (const tag of currentTags) {
+    if (!isIsaTag(tag)) continue;
+    await db.appendTagEventLog({
+      tag,
+      fubPersonId,
+      isaUserId,
+      occurredAt,
+      eventId,
+      source: "webhook",
+      raw: { eventId, person },
+    });
+  }
 
   const addedIsaTags = diffNewIsaTags(currentTags, previousTags);
 

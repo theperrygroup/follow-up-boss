@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "deploy": "wrangler pages deploy dist --project-name fub-isa-web",
+    "deploy": "wrangler pages deploy dist --project-name fub-isa-web --branch=main --commit-dirty=true",
     "typecheck": "tsc -b --noEmit",
     "lint": "tsc -b --noEmit"
   },

@@ -7,17 +7,20 @@ interface TagEvent {
   isa_user_id: number;
   isa_name: string | null;
   tag: string;
+  /** Optional; defaulted to a unique id per row so the first-occurrence
+   * GROUP BY (tag, fub_person_id) is just a no-op for tests that don't
+   * explicitly exercise the dedup. */
+  fub_person_id?: number;
 }
 
 /**
  * Build a `D1Database` stub good enough for `computeHourlyHeatmap`.
  *
- * The service issues exactly two SQL queries per call:
- *   1. `loadSettings`'s `SELECT key, value_json FROM settings`.
- *   2. The heatmap's `SELECT te.occurred_at, te.isa_user_id, i.name ...
- *       FROM tag_events te INNER JOIN isas i ...`.
- *
- * We discriminate on a regex against the SQL.
+ * Post-migration-0008 the heatmap reads from `tag_event_log` via the
+ * `WITH first_occurrence AS (...)` CTE. The tag list is bound first
+ * (one `?` per tag), then `fromIso`, `toIso`, then any optional
+ * `isa_user_id` filter ids. We discriminate on a regex and back out the
+ * tag count from the `WHERE tag IN (?, ?, ...)` placeholder list.
  */
 function makeEnv(opts: {
   tagEvents: TagEvent[];
@@ -37,16 +40,30 @@ function makeEnv(opts: {
             if (/FROM settings/i.test(sql)) {
               return Promise.resolve({ results: [] });
             }
-            if (/FROM tag_events te/i.test(sql)) {
-              const [from, to] = bound as [string, string];
-              const filterIsaIds = (bound as unknown[]).slice(2) as number[];
-              const tagFilter = /tag = 'ISA_TRANSFER_SUCCESSFUL'/i.test(sql)
-                ? "ISA_TRANSFER_SUCCESSFUL"
-                : null;
-              const matched = opts.tagEvents.filter((e) => {
+            if (/FROM tag_event_log/i.test(sql)) {
+              const m = sql.match(/WHERE tag IN \(([?,\s]+)\)/i);
+              const tagCount = m ? m[1]!.split(",").length : 1;
+              const tags = new Set(
+                (bound.slice(0, tagCount) as string[]).map(String),
+              );
+              const from = bound[tagCount] as string;
+              const to = bound[tagCount + 1] as string;
+              const filterIsaIds = bound.slice(tagCount + 2) as number[];
+
+              // Simulate first-occurrence semantics: group log rows by
+              // (tag, fub_person_id) and keep the MIN(occurred_at).
+              const grouped = new Map<string, TagEvent>();
+              let synthetic = 0;
+              for (const e of opts.tagEvents) {
+                if (!tags.has(e.tag)) continue;
+                const personId = e.fub_person_id ?? --synthetic;
+                const key = `${e.tag}|${personId}`;
+                const cur = grouped.get(key);
+                if (!cur || e.occurred_at < cur.occurred_at) grouped.set(key, e);
+              }
+              const matched = [...grouped.values()].filter((e) => {
                 if (e.occurred_at < from) return false;
                 if (e.occurred_at >= to) return false;
-                if (tagFilter && e.tag !== tagFilter) return false;
                 if (
                   filterIsaIds.length > 0 &&
                   !filterIsaIds.includes(e.isa_user_id)
@@ -56,9 +73,11 @@ function makeEnv(opts: {
               });
               return Promise.resolve({
                 results: matched.map((e) => ({
-                  occurred_at: e.occurred_at,
+                  tag: e.tag,
+                  fub_person_id: e.fub_person_id ?? 0,
                   isa_user_id: e.isa_user_id,
                   isa_name: e.isa_name,
+                  first_at: e.occurred_at,
                 })),
               });
             }
@@ -228,7 +247,7 @@ describe("computeHourlyHeatmap", () => {
           occurred_at: "2026-04-20T07:00:00Z",
           isa_user_id: 1,
           isa_name: "Alex",
-          tag: "ISA_VIEWED",
+          tag: "ISA-Viewed",
         },
         {
           occurred_at: "2026-04-20T07:10:00Z",

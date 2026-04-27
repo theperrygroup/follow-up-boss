@@ -9,7 +9,6 @@ import type {
   TransferQaStatus,
   TransferEventDetail,
   TransferReconciliation,
-  TransferStatBucket,
   ValidationReport,
 } from "@fub-isa/shared/types";
 import type { IsaTag } from "@fub-isa/shared/tags";
@@ -40,31 +39,31 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return (await res.json()) as T;
 }
 
+function parseAttachmentFilename(contentDisposition: string | null): string | null {
+  if (!contentDisposition) return null;
+  const encodedMatch = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
+  if (encodedMatch?.[1]) {
+    try {
+      return decodeURIComponent(encodedMatch[1]);
+    } catch {
+      // ignore invalid encoding and fall back to plain filename parsing
+    }
+  }
+  const plainMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
+  return plainMatch?.[1] ?? null;
+}
+
 export const api = {
-  summary(from: string, to: string): Promise<KpiSummary> {
-    return get(`/api/stats/summary?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
-  },
-  transfers(opts: {
-    from: string;
-    to: string;
-    granularity: "hour" | "day";
-    tag?: IsaTag;
-    isaId?: number;
-  }): Promise<{
-    from: string;
-    to: string;
-    granularity: "hour" | "day";
-    tag: IsaTag;
-    rows: TransferStatBucket[];
-  }> {
-    const sp = new URLSearchParams({
-      from: opts.from,
-      to: opts.to,
-      granularity: opts.granularity,
-    });
-    if (opts.tag) sp.set("tag", opts.tag);
-    if (opts.isaId) sp.set("isaId", String(opts.isaId));
-    return get(`/api/stats/transfers?${sp.toString()}`);
+  summary(
+    from: string,
+    to: string,
+    opts?: { isaIds?: number[] },
+  ): Promise<KpiSummary> {
+    const sp = new URLSearchParams({ from, to });
+    if (opts?.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/stats/summary?${sp.toString()}`);
   },
   leaderboard(
     from: string,
@@ -90,6 +89,37 @@ export const api = {
       sp.set("isaIds", opts.isaIds.join(","));
     }
     return get(`/api/stats/transfer-events?${sp.toString()}`);
+  },
+  async downloadTransferEventsCsv(opts: {
+    from: string;
+    to: string;
+    status?: string;
+    isaIds?: number[];
+  }): Promise<void> {
+    const sp = new URLSearchParams({ from: opts.from, to: opts.to });
+    if (opts.status) sp.set("status", opts.status);
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    const res = await fetch(
+      `${API_BASE}/api/stats/transfer-events/export.csv?${sp.toString()}`,
+      FETCH_OPTS,
+    );
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+
+    const blob = await res.blob();
+    const filename =
+      parseAttachmentFilename(res.headers.get("Content-Disposition")) ??
+      "transfer-detail-export.csv";
+    const objectUrl = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = filename;
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
   },
   updateTransferQaStatus(
     id: number,

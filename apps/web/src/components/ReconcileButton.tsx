@@ -229,7 +229,7 @@ function ResultDetails({
       </Section>
 
       <Section title="ISAs">
-        <Row label="Inserted" value={result.isasInserted} />
+        <Row label="Upserted" value={result.isasUpserted} />
       </Section>
 
       <Section title="occurred_at proxy histogram">

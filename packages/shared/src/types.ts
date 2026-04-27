@@ -212,14 +212,25 @@ export interface KpiSummary {
 export interface ReconcileResult {
   durationMs: number;
   fubApiCalls: number;
-  isasInserted: number;
+  /** Distinct FUB assignee IDs that received an INSERT … ON CONFLICT upsert in this run (not necessarily new DB rows). */
+  isasUpserted: number;
   leadsInserted: number;
   leadsTagStateSeeded: number;
   leadsTagStatePreserved: number;
+  /**
+   * Lead rows whose `tag_state_json` was rewritten after a ghost `tag_events`
+   * delete so the stored list matches FUB (see reconcile service).
+   */
+  leadsTagStateGhostsRepaired: number;
   tagEventsCandidates: number;
   tagEventsAlreadyPresent: number;
   tagEventsInserted: number;
   tagEventsGhostsDeleted: number;
+  /**
+   * `tag_event_log` rows appended for new `tag_events` pairs, when no row
+   * already existed for `(tag, fub_person_id)` in the log (0008+ KPI source).
+   */
+  tagEventLogAppended: number;
   ghostsByTag: Record<string, number[]>;
   proxyHistogram: {
     lastActivity: number;

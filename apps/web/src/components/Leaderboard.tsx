@@ -1,9 +1,12 @@
 import type { LeaderboardRow } from "@fub-isa/shared/types";
 import { TrendArrow, TrendSparkline } from "./TrendSparkline.js";
 import { colorForIsa } from "./TransferPaceChart.js";
+import { isHistoryBootstrapped } from "./KpiStrip.js";
 
 interface Props {
   rows: LeaderboardRow[];
+  /** ISO start of the active range. Drives the history-bootstrapped notice. */
+  fromIso?: string;
 }
 
 /**
@@ -14,7 +17,8 @@ interface Props {
  * canonical "generated transfers" count) so a row with a strong
  * trend but few transfers does not jump above a heavyweight ISA.
  */
-export function Leaderboard({ rows }: Props) {
+export function Leaderboard({ rows, fromIso }: Props) {
+  const bootstrapped = isHistoryBootstrapped(fromIso);
   if (rows.length === 0) {
     return (
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-500">
@@ -24,6 +28,15 @@ export function Leaderboard({ rows }: Props) {
   }
   return (
     <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/60">
+      {bootstrapped && (
+        <div
+          title="This range extends past the 30-day webhook log retention window. Counts before that date are imported from current tag state and may not reflect true first-time applications."
+          className="flex items-center gap-1.5 border-b border-amber-500/20 bg-amber-500/5 px-4 py-1.5 text-[11px] uppercase tracking-wider text-amber-300"
+        >
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-300" />
+          history-bootstrapped — counts before 30 days ago are approximate
+        </div>
+      )}
       <table className="w-full text-sm">
         <thead className="bg-slate-900/80 text-xs uppercase tracking-wider text-slate-400">
           <tr>

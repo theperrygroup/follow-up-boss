@@ -113,17 +113,27 @@ export async function computeQualityFunnel(
     qualifying_call: new Array(days.length).fill(0),
   };
 
-  // Stage 1: transfer_made — every ISA_TRANSFER_SUCCESSFUL tag in
-  // the window. We bucket by occurred_at for the per-day OLS trend.
+  // Stage 1: transfer_made — first-occurrence of ISA_TRANSFER_SUCCESSFUL
+  // in the window, joined to currently-active ISAs. Reading from
+  // `tag_event_log` (the append-only first-occurrence source of truth)
+  // matches the summary/pace/leaderboard contract; the legacy
+  // `tag_events` state table over-counts re-applies and silently drops
+  // tags whose row has been overwritten with a fresh occurred_at outside
+  // the window.
   const stage1 = await env.DB.prepare(
-    `SELECT te.fub_person_id AS person_id,
-            te.occurred_at  AS occurred_at
-     FROM tag_events te
+    `WITH first_occurrence AS (
+       SELECT tag, fub_person_id, isa_user_id, MIN(occurred_at) AS first_at
+       FROM tag_event_log
+       WHERE tag = 'ISA_TRANSFER_SUCCESSFUL'
+       GROUP BY tag, fub_person_id
+     )
+     SELECT fo.fub_person_id AS person_id,
+            fo.first_at      AS occurred_at
+     FROM first_occurrence fo
      INNER JOIN isas i
-       ON i.fub_user_id = te.isa_user_id AND i.active = 1
-     WHERE te.tag = 'ISA_TRANSFER_SUCCESSFUL'
-       AND te.occurred_at >= ? AND te.occurred_at < ?
-       AND te.isa_user_id IS NOT NULL`,
+       ON i.fub_user_id = fo.isa_user_id AND i.active = 1
+     WHERE fo.first_at >= ? AND fo.first_at < ?
+       AND fo.isa_user_id IS NOT NULL`,
   ).bind(fromIso, toIso).all<{
     person_id: number;
     occurred_at: string;

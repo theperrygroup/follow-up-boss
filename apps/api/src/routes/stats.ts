@@ -23,9 +23,239 @@ import {
 } from "../services/agent-pace.js";
 import { computeHourlyHeatmap, type HeatmapMetric } from "../services/heatmap.js";
 import { computeQualityFunnel } from "../services/quality-funnel.js";
+import {
+  computeIsaLeaderboardCounts,
+  computeSummaryCounts,
+  selectFirstOccurrenceRows,
+} from "../services/tag-events-log.js";
 
 export const statsRoute = new Hono<AppContext>();
 const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
+type TransferEventStatus = TransferEventDetail["status"];
+const TRANSFER_EVENT_STATUSES: TransferEventStatus[] = ["monitoring", "resolved", "stale"];
+
+interface TransferEventFilters {
+  range: { from: string; to: string };
+  status: TransferEventStatus | null;
+  filterIsaIds: number[];
+}
+
+interface TransferEventRowWithLead {
+  id: number;
+  fub_person_id: number;
+  isa_user_id: number | null;
+  isa_name: string | null;
+  transferred_at: string;
+  status: TransferEventStatus;
+  transferred_to_agent_id: number | null;
+  transferred_to_agent_name: string | null;
+  agent_assigned_at: string | null;
+  monitor_until: string;
+  qa_status: TransferQaStatus;
+  qa_status_at: string | null;
+  lead_phone: string | null;
+  lead_email: string | null;
+  lead_source: string | null;
+  lead_url: string | null;
+}
+
+function parseTransferEventFilters(url: URL, defaultDays = 7): TransferEventFilters {
+  const range = clampRange(
+    url.searchParams.get("from") ?? undefined,
+    url.searchParams.get("to") ?? undefined,
+    defaultDays,
+  );
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
+  const statusParam = url.searchParams.get("status");
+
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) throw new Error("bad isaId");
+    filterIsaIds.push(id);
+  }
+
+  const status =
+    statusParam && TRANSFER_EVENT_STATUSES.includes(statusParam as TransferEventStatus)
+      ? (statusParam as TransferEventStatus)
+      : null;
+
+  return { range, status, filterIsaIds };
+}
+
+async function loadTransferEventDetails(
+  env: AppContext["Bindings"],
+  filters: TransferEventFilters,
+  limit?: number,
+): Promise<TransferEventDetail[]> {
+  const params: (string | number)[] = [filters.range.from, filters.range.to];
+  let extra = "";
+  if (filters.status) {
+    extra += " AND te.status = ?";
+    params.push(filters.status);
+  }
+  if (filters.filterIsaIds.length > 0) {
+    const placeholders = filters.filterIsaIds.map(() => "?").join(",");
+    extra += ` AND te.isa_user_id IN (${placeholders})`;
+    params.push(...filters.filterIsaIds);
+  }
+  const limitClause = typeof limit === "number" ? "LIMIT ?" : "";
+  if (typeof limit === "number") {
+    params.push(limit);
+  }
+
+  const sql = `
+    SELECT te.*,
+           i.name AS isa_name,
+           ag.name AS transferred_to_agent_name,
+           l.phone AS lead_phone, l.email AS lead_email,
+           l.source AS lead_source, l.lead_url AS lead_url
+    FROM transfer_events te
+    LEFT JOIN isas i ON i.fub_user_id = te.isa_user_id
+    LEFT JOIN isas ag ON ag.fub_user_id = te.transferred_to_agent_id
+    LEFT JOIN leads l ON l.fub_person_id = te.fub_person_id
+    WHERE te.transferred_at >= ?
+      AND te.transferred_at < ?
+      ${extra}
+    ORDER BY te.transferred_at DESC
+    ${limitClause}
+  `;
+
+  const rows = await env.DB.prepare(sql).bind(...params).all<TransferEventRowWithLead>();
+  const ids = (rows.results ?? []).map((r) => r.id);
+  const callsByTransfer = new Map<number, TransferEventDetail["calls"]>();
+  if (ids.length > 0) {
+    const placeholders = ids.map(() => "?").join(",");
+    const callRows = await env.DB.prepare(
+      `SELECT fub_call_id, transfer_event_id, called_at, duration_seconds, outcome, is_incoming, recording_url
+       FROM calls WHERE transfer_event_id IN (${placeholders}) ORDER BY called_at ASC`,
+    )
+      .bind(...ids)
+      .all<{
+        fub_call_id: number;
+        transfer_event_id: number;
+        called_at: string;
+        duration_seconds: number;
+        outcome: string | null;
+        is_incoming: 0 | 1;
+        recording_url: string | null;
+      }>();
+    for (const cr of callRows.results ?? []) {
+      const list = callsByTransfer.get(cr.transfer_event_id) ?? [];
+      list.push({
+        fub_call_id: cr.fub_call_id,
+        called_at: cr.called_at,
+        duration_seconds: cr.duration_seconds,
+        outcome: cr.outcome,
+        is_incoming: cr.is_incoming,
+        recording_url: cr.recording_url,
+      });
+      callsByTransfer.set(cr.transfer_event_id, list);
+    }
+  }
+
+  return (rows.results ?? []).map((r) => ({
+    id: r.id,
+    fub_person_id: r.fub_person_id,
+    isa_user_id: r.isa_user_id,
+    isa_name: r.isa_name,
+    transferred_at: r.transferred_at,
+    status: r.status,
+    transferred_to_agent_id: r.transferred_to_agent_id,
+    transferred_to_agent_name: r.transferred_to_agent_name,
+    agent_assigned_at: r.agent_assigned_at,
+    monitor_until: r.monitor_until,
+    qa_status: r.qa_status,
+    qa_status_at: r.qa_status_at,
+    lead: {
+      phone: r.lead_phone,
+      email: r.lead_email,
+      source: r.lead_source,
+      lead_url: r.lead_url,
+    },
+    calls: callsByTransfer.get(r.id) ?? [],
+  }));
+}
+
+const TRANSFER_EXPORT_COLUMNS = [
+  "transfer_id",
+  "fub_person_id",
+  "isa_user_id",
+  "isa_name",
+  "transferred_at",
+  "status",
+  "transferred_to_agent_id",
+  "transferred_to_agent_name",
+  "agent_assigned_at",
+  "monitor_until",
+  "qa_status",
+  "qa_status_at",
+  "lead_phone",
+  "lead_email",
+  "lead_source",
+  "lead_url",
+  "call_count",
+  "calls",
+] as const;
+
+function csvEscape(value: string | number | null): string {
+  if (value == null) return "";
+  const raw = String(value);
+  if (!/[",\r\n]/.test(raw)) return raw;
+  return `"${raw.replaceAll('"', '""')}"`;
+}
+
+function summarizeCallsForCsv(calls: TransferEventDetail["calls"]): string {
+  if (calls.length === 0) return "";
+  return calls
+    .map((call) => {
+      const direction = call.is_incoming === 1 ? "incoming" : "outgoing";
+      const outcome = call.outcome ?? "none";
+      const recording = call.recording_url ?? "none";
+      return `${call.called_at} ${direction} ${call.duration_seconds}s outcome=${outcome} recording=${recording}`;
+    })
+    .join(" | ");
+}
+
+function buildTransferExportCsv(rows: TransferEventDetail[]): string {
+  const lines = [TRANSFER_EXPORT_COLUMNS.join(",")];
+  for (const row of rows) {
+    const values: Array<string | number | null> = [
+      row.id,
+      row.fub_person_id,
+      row.isa_user_id,
+      row.isa_name,
+      row.transferred_at,
+      row.status,
+      row.transferred_to_agent_id,
+      row.transferred_to_agent_name,
+      row.agent_assigned_at,
+      row.monitor_until,
+      row.qa_status,
+      row.qa_status_at,
+      row.lead.phone,
+      row.lead.email,
+      row.lead.source,
+      row.lead.lead_url,
+      row.calls.length,
+      summarizeCallsForCsv(row.calls),
+    ];
+    lines.push(values.map((value) => csvEscape(value)).join(","));
+  }
+  return `${lines.join("\n")}\n`;
+}
+
+function buildTransferExportFilename(fromIso: string, toIso: string): string {
+  const fromPart = fromIso.replaceAll(":", "-");
+  const toPart = toIso.replaceAll(":", "-");
+  return `transfer-detail-${fromPart}_to_${toPart}.csv`;
+}
 
 statsRoute.get("/transfers", async (c) => {
   const url = new URL(c.req.url);
@@ -46,39 +276,52 @@ statsRoute.get("/transfers", async (c) => {
   const tag: IsaTag =
     tagParam && isIsaTag(tagParam) ? tagParam : "ISA_TRANSFER_SUCCESSFUL";
 
-  const params: (string | number)[] = [tag, range.from, range.to];
-  let isaClause = "";
+  const isaIds: number[] = [];
   if (isaIdParam) {
     const id = parseInt(isaIdParam, 10);
     if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
-    isaClause = "AND te.isa_user_id = ?";
-    params.push(id);
+    isaIds.push(id);
   }
 
-  const sql = `
-    SELECT te.occurred_at AS occurred_at,
-           te.isa_user_id AS isa_user_id,
-           i.name AS isa_name
-    FROM tag_events te
-    LEFT JOIN isas i ON i.fub_user_id = te.isa_user_id
-    WHERE te.tag = ?
-      AND te.occurred_at >= ?
-      AND te.occurred_at < ?
-      ${isaClause}
-  `;
-  const raw = await c.env.DB.prepare(sql)
-    .bind(...params)
-    .all<{
-      occurred_at: string;
-      isa_user_id: number | null;
-      isa_name: string | null;
-    }>();
+  // Use first-occurrence semantics from `tag_event_log` so a remove +
+  // re-add cycle on FUB's side doesn't re-bucket the lead into "today";
+  // the lead first observed under this tag on day X stays in day X's
+  // bucket forever. Source rows include `isa_name` from the active-ISA
+  // join, matching the legacy LEFT JOIN behavior modulo the active
+  // filter (we deliberately keep the JOIN here as a LEFT outer to
+  // preserve historical visibility into rows orphaned from inactive
+  // ISAs; the bucket aggregation below already groups by isa_user_id
+  // so an inactive-ISA bucket simply renders without a name).
+  const firstOccurrenceRows = await selectFirstOccurrenceRows(
+    c.env,
+    { fromIso: range.from, toIso: range.to, tag },
+    { isaIds },
+  );
+  const isaNamesById = new Map<number, string | null>();
+  if (firstOccurrenceRows.length > 0) {
+    const isaIdsInRange = new Set<number>();
+    for (const r of firstOccurrenceRows) {
+      if (r.isa_user_id != null) isaIdsInRange.add(r.isa_user_id);
+    }
+    if (isaIdsInRange.size > 0) {
+      const placeholders = [...isaIdsInRange].map(() => "?").join(",");
+      const namesRow = await c.env.DB.prepare(
+        `SELECT fub_user_id, name FROM isas WHERE fub_user_id IN (${placeholders})`,
+      )
+        .bind(...isaIdsInRange)
+        .all<{ fub_user_id: number; name: string | null }>();
+      for (const n of namesRow.results ?? []) {
+        isaNamesById.set(n.fub_user_id, n.name);
+      }
+    }
+  }
 
   const tz = c.env.APP_TZ || "UTC";
   const agg = new Map<string, TransferStatBucket>();
-  for (const row of raw.results ?? []) {
-    const bucket = bucketKey(row.occurred_at, granularity, tz);
-    const key = `${bucket}|${row.isa_user_id ?? "null"}|${row.isa_name ?? ""}`;
+  for (const row of firstOccurrenceRows) {
+    const bucket = bucketKey(row.first_at, granularity, tz);
+    const isaName = row.isa_user_id != null ? isaNamesById.get(row.isa_user_id) ?? null : null;
+    const key = `${bucket}|${row.isa_user_id ?? "null"}|${isaName ?? ""}`;
     const existing = agg.get(key);
     if (existing) {
       existing.count += 1;
@@ -86,7 +329,7 @@ statsRoute.get("/transfers", async (c) => {
       agg.set(key, {
         bucket,
         isa_user_id: row.isa_user_id,
-        isa_name: row.isa_name,
+        isa_name: isaName,
         count: 1,
       });
     }
@@ -135,46 +378,17 @@ statsRoute.get("/leaderboard", async (c) => {
     filterIsaIds.push(id);
   }
 
-  const params: (string | number)[] = [range.from, range.to];
-  let isaClause = "";
-  if (filterIsaIds.length > 0) {
-    const placeholders = filterIsaIds.map(() => "?").join(",");
-    isaClause = `AND te.isa_user_id IN (${placeholders})`;
-    params.push(...filterIsaIds);
-  }
-
-  const isaSql = `
-    SELECT te.isa_user_id AS isa_user_id,
-           i.name AS isa_name,
-           SUM(CASE WHEN te.tag = 'ISA_TRANSFER_SUCCESSFUL' THEN 1 ELSE 0 END) AS successful,
-           SUM(CASE WHEN te.tag = 'ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE' THEN 1 ELSE 0 END) AS attempted_unavailable,
-           SUM(CASE WHEN te.tag = 'ISA_TRANSFER_UNSUCCESSFUL' THEN 1 ELSE 0 END) AS unsuccessful,
-           SUM(CASE WHEN te.tag = 'ISA-Working' THEN 1 ELSE 0 END) AS working,
-           SUM(CASE WHEN te.tag = 'ISA-Recycle' THEN 1 ELSE 0 END) AS recycled,
-           SUM(CASE WHEN te.tag = 'ISA-Viewed' THEN 1 ELSE 0 END) AS viewed,
-           COUNT(*) AS total_touches
-    FROM tag_events te
-    INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
-    WHERE te.occurred_at >= ?
-      AND te.occurred_at < ?
-      AND te.isa_user_id IS NOT NULL
-      ${isaClause}
-    GROUP BY te.isa_user_id, i.name
-    ORDER BY successful DESC, total_touches DESC
-  `;
-  const rawIsaRows = await c.env.DB.prepare(isaSql)
-    .bind(...params)
-    .all<{
-      isa_user_id: number | null;
-      isa_name: string | null;
-      successful: number;
-      attempted_unavailable: number;
-      unsuccessful: number;
-      working: number;
-      recycled: number;
-      viewed: number;
-      total_touches: number;
-    }>();
+  // Per-ISA tag breakdown is now read from the append-only
+  // `tag_event_log` (migration 0008) under first-occurrence semantics:
+  // a lead is counted once per (tag, ISA) pair, on the day the worker
+  // first observed the tag, regardless of subsequent remove/re-add
+  // automation churn. See `services/tag-events-log.ts` for the CTE.
+  const rawIsaRows = await computeIsaLeaderboardCounts(
+    c.env,
+    range.from,
+    range.to,
+    filterIsaIds,
+  );
 
   // Reuse the pace pipeline so leaderboard pace, trend slope, and
   // sparkline all agree with the main chart.
@@ -188,7 +402,7 @@ statsRoute.get("/leaderboard", async (c) => {
   const days = daysInRangeIso(range.from, range.to);
   const target = pace.settings.thresholds.targetDailyTransfers;
 
-  const rows: LeaderboardRow[] = (rawIsaRows.results ?? []).map((r) => {
+  const rows: LeaderboardRow[] = rawIsaRows.map((r) => {
     const series = r.isa_user_id ? paceById.get(r.isa_user_id) : undefined;
     const transfersPerDay = totalToDailyPace(r.successful, days);
     const pctOfTarget =
@@ -211,6 +425,13 @@ statsRoute.get("/leaderboard", async (c) => {
     };
   });
 
+  const agentParams: (string | number)[] = [range.from, range.to];
+  let agentIsaClause = "";
+  if (filterIsaIds.length > 0) {
+    const placeholders = filterIsaIds.map(() => "?").join(",");
+    agentIsaClause = `AND te.isa_user_id IN (${placeholders})`;
+    agentParams.push(...filterIsaIds);
+  }
   const agentSql = `
     SELECT te.transferred_to_agent_id AS agent_user_id,
            ag.name AS agent_name,
@@ -221,12 +442,12 @@ statsRoute.get("/leaderboard", async (c) => {
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       AND te.transferred_to_agent_id IS NOT NULL
-      ${isaClause}
+      ${agentIsaClause}
     GROUP BY te.transferred_to_agent_id, ag.name
     ORDER BY transfers_received DESC
   `;
   const rawAgentRows = await c.env.DB.prepare(agentSql)
-    .bind(...params)
+    .bind(...agentParams)
     .all<{
       agent_user_id: number;
       agent_name: string | null;
@@ -272,56 +493,11 @@ statsRoute.get("/summary", async (c) => {
   const url = new URL(c.req.url);
   const fromParam = url.searchParams.get("from") ?? undefined;
   const toParam = url.searchParams.get("to") ?? undefined;
-  let range: { from: string; to: string };
-  try {
-    range = clampRange(fromParam, toParam);
-  } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
-  }
-
-  const sql = `
-    SELECT
-      SUM(CASE WHEN tag = 'ISA_TRANSFER_SUCCESSFUL' THEN 1 ELSE 0 END) AS successful,
-      SUM(CASE WHEN tag = 'ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE' THEN 1 ELSE 0 END) AS attempted_unavailable,
-      SUM(CASE WHEN tag = 'ISA_TRANSFER_UNSUCCESSFUL' THEN 1 ELSE 0 END) AS unsuccessful,
-      SUM(CASE WHEN tag = 'ISA-Working' THEN 1 ELSE 0 END) AS working,
-      SUM(CASE WHEN tag = 'ISA-Recycle' THEN 1 ELSE 0 END) AS recycled,
-      SUM(CASE WHEN tag = 'ISA-Viewed' THEN 1 ELSE 0 END) AS viewed,
-      COUNT(DISTINCT fub_person_id) AS unique_leads_touched,
-      COUNT(DISTINCT isa_user_id) AS active_isas
-    FROM tag_events
-    WHERE occurred_at >= ? AND occurred_at < ?
-  `;
-  const row = await c.env.DB.prepare(sql)
-    .bind(range.from, range.to)
-    .first<Omit<KpiSummary, "from" | "to">>();
-  const summary: KpiSummary = {
-    from: range.from,
-    to: range.to,
-    successful: row?.successful ?? 0,
-    attempted_unavailable: row?.attempted_unavailable ?? 0,
-    unsuccessful: row?.unsuccessful ?? 0,
-    working: row?.working ?? 0,
-    recycled: row?.recycled ?? 0,
-    viewed: row?.viewed ?? 0,
-    unique_leads_touched: row?.unique_leads_touched ?? 0,
-    active_isas: row?.active_isas ?? 0,
-  };
-  return c.json(summary);
-});
-
-statsRoute.get("/transfer-events", async (c) => {
-  const url = new URL(c.req.url);
-  const status = url.searchParams.get("status");
   const isaIdParam = url.searchParams.get("isaId");
   const isaIdsParam = url.searchParams.get("isaIds");
   let range: { from: string; to: string };
   try {
-    range = clampRange(
-      url.searchParams.get("from") ?? undefined,
-      url.searchParams.get("to") ?? undefined,
-      7,
-    );
+    range = clampRange(fromParam, toParam);
   } catch (err) {
     return c.json({ error: (err as Error).message }, 400);
   }
@@ -338,109 +514,60 @@ statsRoute.get("/transfer-events", async (c) => {
     filterIsaIds.push(id);
   }
 
-  const params: (string | number)[] = [range.from, range.to];
-  let extra = "";
-  if (status && ["monitoring", "resolved", "stale"].includes(status)) {
-    extra += " AND te.status = ?";
-    params.push(status);
+  // Pre-2026-04-26 the tile counts came from `tag_events.occurred_at`,
+  // but that table is a state table -- when FUB removed-and-re-added an
+  // ISA tag, the row's `occurred_at` jumped to "today" even though the
+  // lead was tagged a month ago. The dashboard tile then double-counted
+  // the lead in "today's" range. Migration 0008 introduces an
+  // append-only `tag_event_log`, and `computeSummaryCounts` reads it
+  // with `MIN(occurred_at) GROUP BY (tag, fub_person_id)` so a re-apply
+  // can never inflate a later range.
+  //
+  // We forward the ISA filter so the KPI strip agrees with the
+  // leaderboard / pace / heatmap below it: with no filter the strip
+  // shows the team-wide totals, and with one or more ISAs selected the
+  // strip restricts to first-occurrences attributed to those ISAs.
+  const counts = await computeSummaryCounts(
+    c.env,
+    range.from,
+    range.to,
+    filterIsaIds,
+  );
+  const summary: KpiSummary = {
+    from: range.from,
+    to: range.to,
+    ...counts,
+  };
+  return c.json(summary);
+});
+
+statsRoute.get("/transfer-events", async (c) => {
+  let filters: TransferEventFilters;
+  try {
+    filters = parseTransferEventFilters(new URL(c.req.url), 7);
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
   }
-  if (filterIsaIds.length > 0) {
-    const placeholders = filterIsaIds.map(() => "?").join(",");
-    extra += ` AND te.isa_user_id IN (${placeholders})`;
-    params.push(...filterIsaIds);
+  const rows = await loadTransferEventDetails(c.env, filters, 200);
+  return c.json({ from: filters.range.from, to: filters.range.to, rows });
+});
+
+statsRoute.get("/transfer-events/export.csv", async (c) => {
+  let filters: TransferEventFilters;
+  try {
+    filters = parseTransferEventFilters(new URL(c.req.url), 7);
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
   }
+  const rows = await loadTransferEventDetails(c.env, filters);
+  const csv = buildTransferExportCsv(rows);
+  const filename = buildTransferExportFilename(filters.range.from, filters.range.to);
 
-  const sql = `
-    SELECT te.*,
-           i.name AS isa_name,
-           ag.name AS transferred_to_agent_name,
-           l.phone AS lead_phone, l.email AS lead_email,
-           l.source AS lead_source, l.lead_url AS lead_url
-    FROM transfer_events te
-    LEFT JOIN isas i ON i.fub_user_id = te.isa_user_id
-    LEFT JOIN isas ag ON ag.fub_user_id = te.transferred_to_agent_id
-    LEFT JOIN leads l ON l.fub_person_id = te.fub_person_id
-    WHERE te.transferred_at >= ?
-      AND te.transferred_at < ?
-      ${extra}
-    ORDER BY te.transferred_at DESC
-    LIMIT 200
-  `;
-
-  const rows = await c.env.DB.prepare(sql).bind(...params).all<{
-    id: number;
-    fub_person_id: number;
-    isa_user_id: number | null;
-    isa_name: string | null;
-    transferred_at: string;
-    status: "monitoring" | "resolved" | "stale";
-    transferred_to_agent_id: number | null;
-    transferred_to_agent_name: string | null;
-    agent_assigned_at: string | null;
-    monitor_until: string;
-    qa_status: TransferQaStatus;
-    qa_status_at: string | null;
-    lead_phone: string | null;
-    lead_email: string | null;
-    lead_source: string | null;
-    lead_url: string | null;
-  }>();
-
-  const ids = (rows.results ?? []).map((r) => r.id);
-  const callsByTransfer = new Map<number, TransferEventDetail["calls"]>();
-  if (ids.length > 0) {
-    const placeholders = ids.map(() => "?").join(",");
-    const callRows = await c.env.DB.prepare(
-      `SELECT fub_call_id, transfer_event_id, called_at, duration_seconds, outcome, is_incoming, recording_url
-       FROM calls WHERE transfer_event_id IN (${placeholders}) ORDER BY called_at ASC`,
-    )
-      .bind(...ids)
-      .all<{
-        fub_call_id: number;
-        transfer_event_id: number;
-        called_at: string;
-        duration_seconds: number;
-        outcome: string | null;
-        is_incoming: 0 | 1;
-        recording_url: string | null;
-      }>();
-    for (const cr of callRows.results ?? []) {
-      const list = callsByTransfer.get(cr.transfer_event_id) ?? [];
-      list.push({
-        fub_call_id: cr.fub_call_id,
-        called_at: cr.called_at,
-        duration_seconds: cr.duration_seconds,
-        outcome: cr.outcome,
-        is_incoming: cr.is_incoming,
-        recording_url: cr.recording_url,
-      });
-      callsByTransfer.set(cr.transfer_event_id, list);
-    }
-  }
-
-  const detail: TransferEventDetail[] = (rows.results ?? []).map((r) => ({
-    id: r.id,
-    fub_person_id: r.fub_person_id,
-    isa_user_id: r.isa_user_id,
-    isa_name: r.isa_name,
-    transferred_at: r.transferred_at,
-    status: r.status,
-    transferred_to_agent_id: r.transferred_to_agent_id,
-    transferred_to_agent_name: r.transferred_to_agent_name,
-    agent_assigned_at: r.agent_assigned_at,
-    monitor_until: r.monitor_until,
-    qa_status: r.qa_status,
-    qa_status_at: r.qa_status_at,
-    lead: {
-      phone: r.lead_phone,
-      email: r.lead_email,
-      source: r.lead_source,
-      lead_url: r.lead_url,
-    },
-    calls: callsByTransfer.get(r.id) ?? [],
-  }));
-
-  return c.json({ from: range.from, to: range.to, rows: detail });
+  return c.body(csv, 200, {
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${filename}"`,
+    "Cache-Control": "no-store",
+  });
 });
 
 statsRoute.patch("/transfer-events/:id/qa-status", async (c) => {

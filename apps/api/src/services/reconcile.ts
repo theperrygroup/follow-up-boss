@@ -7,14 +7,23 @@ import type { ReconcileResult } from "@fub-isa/shared/types";
  * In-Worker port of `apps/api/scripts/backfill-tag-events.mjs`. Drives a full
  * bidirectional sync of `tag_events` against FUB:
  *
- *   1. Snapshot D1 (`tag_events` index, `leads.tag_state_json`, `isas`).
+ *   1. Snapshot D1 (`tag_events` index, `leads.tag_state_json`, `isas`,
+ *      and existing `tag_event_log` pairs for ISA tags).
  *   2. Paginate `/people?tags=<tag>` for each ISA tag.
  *   3. Apply: ISA upserts, lead upserts (seeding `tag_state_json` only when
  *      the existing value is the default `'[]'` to preserve live webhook
  *      state), tag_events inserts (`ON CONFLICT DO NOTHING` so a real
  *      `eventCreated` is never overwritten by the `lastActivity` proxy),
- *      and ghost-row deletes for `(tag, person)` pairs that D1 has but FUB
- *      no longer reports.
+ *      `tag_event_log` appends for new pairs (so 0008+ date-range KPIs can
+ *      see backfilled work; dedupes by `(tag, fub_person_id)` like
+ *      `backfill-tag-event-log.mjs` step 2), ghost-row deletes for
+ *      `(tag, person)` pairs that D1 has but FUB no longer reports, and a
+ *      `tag_state_json` repair for leads whose ghosted tags left stored state
+ *      out of sync with FUB.
+ *
+ * Historical bootstrap of `tag_event_log` from `webhook_log` remains
+ * `apps/api/scripts/backfill-tag-event-log.mjs` — this service only
+ * appends for rows it inserts into `tag_events` in the same run.
  *
  * Idempotent and safe to re-run: the `idx_tag_events_tag_person` UNIQUE
  * INDEX (migration 0005) is the storage-layer safety net.
@@ -22,7 +31,8 @@ import type { ReconcileResult } from "@fub-isa/shared/types";
  * Designed to fit inside a single Worker invocation (~30s CPU). Network IO
  * dominates; D1 work is chunked into ≤50-statement batches to stay well
  * under the per-batch limits and to give partial progress visibility in
- * the Cloudflare dashboard.
+ * the Cloudflare dashboard. Very large FUB tag populations may need a
+ * future cron with `ctx.waitUntil` (see `routes/admin.ts`).
  */
 
 const FUB_FIELDS =
@@ -58,15 +68,25 @@ function pickEmail(person: FubPerson): string | null {
   return person.emails?.find((e) => e?.value)?.value ?? null;
 }
 
+function tagPersonKey(tag: string, fubPersonId: number): string {
+  return `${tag}\t${fubPersonId}`;
+}
+
 async function snapshotD1State(env: Env): Promise<{
   existingByTag: Map<string, Set<number>>;
   existingLeadStates: Map<number, string>;
   existingIsaIds: Set<number>;
+  existingLogPairs: Set<string>;
+  tagEventOccurredAt: Map<string, string>;
 }> {
-  const [tagEventsRes, leadsRes, isasRes] = await Promise.all([
-    env.DB.prepare(`SELECT tag, fub_person_id FROM tag_events`).all<{
+  const inPh = ISA_TAGS.map(() => "?").join(",");
+  const [tagEventsRes, leadsRes, isasRes, logRes] = await Promise.all([
+    env.DB.prepare(
+      `SELECT tag, fub_person_id, occurred_at FROM tag_events`,
+    ).all<{
       tag: string;
       fub_person_id: number;
+      occurred_at: string;
     }>(),
     env.DB.prepare(`SELECT fub_person_id, tag_state_json FROM leads`).all<{
       fub_person_id: number;
@@ -75,9 +95,18 @@ async function snapshotD1State(env: Env): Promise<{
     env.DB.prepare(`SELECT fub_user_id FROM isas`).all<{
       fub_user_id: number;
     }>(),
+    env.DB.prepare(
+      `SELECT tag, fub_person_id FROM tag_event_log WHERE tag IN (${inPh})`,
+    )
+      .bind(...ISA_TAGS)
+      .all<{
+        tag: string;
+        fub_person_id: number;
+      }>(),
   ]);
 
   const existingByTag = new Map<string, Set<number>>();
+  const tagEventOccurredAt = new Map<string, string>();
   for (const r of tagEventsRes.results ?? []) {
     let set = existingByTag.get(r.tag);
     if (!set) {
@@ -85,6 +114,10 @@ async function snapshotD1State(env: Env): Promise<{
       existingByTag.set(r.tag, set);
     }
     set.add(r.fub_person_id);
+    tagEventOccurredAt.set(
+      tagPersonKey(r.tag, r.fub_person_id),
+      r.occurred_at,
+    );
   }
 
   const existingLeadStates = new Map<number, string>();
@@ -97,7 +130,18 @@ async function snapshotD1State(env: Env): Promise<{
     existingIsaIds.add(r.fub_user_id);
   }
 
-  return { existingByTag, existingLeadStates, existingIsaIds };
+  const existingLogPairs = new Set<string>();
+  for (const r of logRes.results ?? []) {
+    existingLogPairs.add(tagPersonKey(r.tag, r.fub_person_id));
+  }
+
+  return {
+    existingByTag,
+    existingLeadStates,
+    existingIsaIds,
+    existingLogPairs,
+    tagEventOccurredAt,
+  };
 }
 
 interface PersonEntry {
@@ -222,15 +266,79 @@ async function applyLeadUpserts(
   return { inserted, seeded, preserved };
 }
 
+async function applyGhostsLeadTagStateRepair(
+  env: Env,
+  ghostsByTag: Record<string, number[]>,
+  personMap: Map<number, PersonEntry>,
+  existingLeadStates: Map<number, string>,
+): Promise<number> {
+  const ghostTagsByPerson = new Map<number, Set<string>>();
+  for (const [tag, ids] of Object.entries(ghostsByTag)) {
+    for (const pid of ids) {
+      let s = ghostTagsByPerson.get(pid);
+      if (!s) {
+        s = new Set();
+        ghostTagsByPerson.set(pid, s);
+      }
+      s.add(tag);
+    }
+  }
+  if (ghostTagsByPerson.size === 0) return 0;
+
+  const stmts: D1PreparedStatement[] = [];
+  for (const [pid, ghostTagSet] of ghostTagsByPerson) {
+    const entry = personMap.get(pid);
+    if (entry) {
+      const tags = Array.isArray(entry.person.tags)
+        ? entry.person.tags
+        : [];
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE leads
+             SET tag_state_json = ?,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE fub_person_id = ?`,
+        ).bind(JSON.stringify(tags), pid),
+      );
+    } else {
+      const raw = existingLeadStates.get(pid);
+      if (raw === undefined) continue;
+      let list: string[] = [];
+      try {
+        const p = JSON.parse(raw);
+        list = Array.isArray(p) ? p.map(String) : [];
+      } catch {
+        list = [];
+      }
+      const next = list.filter((t) => !ghostTagSet.has(t));
+      if (next.length === list.length) continue;
+      stmts.push(
+        env.DB.prepare(
+          `UPDATE leads
+             SET tag_state_json = ?,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE fub_person_id = ?`,
+        ).bind(JSON.stringify(next), pid),
+      );
+    }
+  }
+  if (stmts.length === 0) return 0;
+  await runBatched(env, stmts);
+  return stmts.length;
+}
+
 async function applyTagEventReconcile(
   env: Env,
   personMap: Map<number, PersonEntry>,
   existingByTag: Map<string, Set<number>>,
   runStartedAt: string,
+  existingLogPairs: Set<string>,
+  tagEventOccurredAt: Map<string, string>,
 ): Promise<{
   candidates: number;
   alreadyPresent: number;
   inserted: number;
+  tagEventLogAppended: number;
   ghostsDeleted: number;
   ghostsByTag: Record<string, number[]>;
   proxyHistogram: ReconcileResult["proxyHistogram"];
@@ -248,13 +356,24 @@ async function applyTagEventReconcile(
   const fubByTag = new Map<string, Set<number>>();
   for (const tag of ISA_TAGS) fubByTag.set(tag, new Set());
 
-  const insertStmts = [];
+  const insertStmts: D1PreparedStatement[] = [];
+  const logStmts: D1PreparedStatement[] = [];
+  let tagEventLogAppended = 0;
   for (const { person, isaTags } of personMap.values()) {
     const proxy = pickProxy(person);
     const isaUserId =
       typeof person.assignedUserId === "number"
         ? person.assignedUserId
         : null;
+    const personSummary = {
+      id: person.id,
+      assignedUserId: isaUserId,
+      assignedTo: person.assignedTo ?? null,
+      created: person.created ?? null,
+      updated: person.updated ?? null,
+      lastActivity: person.lastActivity ?? null,
+      tags: Array.isArray(person.tags) ? person.tags : [],
+    };
     for (const tagStr of isaTags) {
       const tag = tagStr as IsaTag;
       candidates++;
@@ -262,6 +381,27 @@ async function applyTagEventReconcile(
       const existing = existingByTag.get(tag);
       if (existing && existing.has(person.id)) {
         alreadyPresent++;
+        const lp = tagPersonKey(tag, person.id);
+        if (!existingLogPairs.has(lp)) {
+          existingLogPairs.add(lp);
+          tagEventLogAppended++;
+          const oa =
+            tagEventOccurredAt.get(lp) ?? pickProxy(person).occurredAt;
+          const logRaw = JSON.stringify({
+            backfill: true,
+            backfill_source: "tag_events",
+            backfill_run_at: runStartedAt,
+            tag_events_occurred_at: oa,
+            person_summary: personSummary,
+            note: "tag_events row pre-dated tag_event_log; backfilled to align KPIs",
+          });
+          logStmts.push(
+            env.DB.prepare(
+              `INSERT INTO tag_event_log (tag, fub_person_id, isa_user_id, occurred_at, event_id, source, raw_json)
+                 VALUES (?, ?, ?, ?, NULL, 'backfill_tag_events', ?)`,
+            ).bind(tag, person.id, isaUserId, oa, logRaw),
+          );
+        }
         continue;
       }
       proxyHistogram[proxy.source]++;
@@ -269,15 +409,7 @@ async function applyTagEventReconcile(
         backfill: true,
         backfill_source: proxy.source,
         backfill_run_at: runStartedAt,
-        person_summary: {
-          id: person.id,
-          assignedUserId: isaUserId,
-          assignedTo: person.assignedTo ?? null,
-          created: person.created ?? null,
-          updated: person.updated ?? null,
-          lastActivity: person.lastActivity ?? null,
-          tags: Array.isArray(person.tags) ? person.tags : [],
-        },
+        person_summary: personSummary,
       });
       insertStmts.push(
         env.DB.prepare(
@@ -287,6 +419,25 @@ async function applyTagEventReconcile(
         ).bind(tag, person.id, isaUserId, proxy.occurredAt, raw),
       );
       inserted++;
+
+      const lp = tagPersonKey(tag, person.id);
+      if (!existingLogPairs.has(lp)) {
+        existingLogPairs.add(lp);
+        tagEventLogAppended++;
+        const logRaw = JSON.stringify({
+          backfill: true,
+          backfill_source: "tag_events",
+          backfill_run_at: runStartedAt,
+          tag_events_occurred_at: proxy.occurredAt,
+          person_summary: personSummary,
+        });
+        logStmts.push(
+          env.DB.prepare(
+            `INSERT INTO tag_event_log (tag, fub_person_id, isa_user_id, occurred_at, event_id, source, raw_json)
+               VALUES (?, ?, ?, ?, NULL, 'backfill_tag_events', ?)`,
+          ).bind(tag, person.id, isaUserId, proxy.occurredAt, logRaw),
+        );
+      }
     }
   }
 
@@ -317,12 +468,14 @@ async function applyTagEventReconcile(
   }
 
   await runBatched(env, insertStmts);
+  await runBatched(env, logStmts);
   await runBatched(env, deleteStmts);
 
   return {
     candidates,
     alreadyPresent,
     inserted,
+    tagEventLogAppended,
     ghostsDeleted,
     ghostsByTag,
     proxyHistogram,
@@ -351,30 +504,46 @@ export async function reconcileTagEvents(env: Env): Promise<ReconcileResult> {
   const runStartedAt = new Date(startedAt).toISOString();
 
   const fub = new FubClient(env);
-  const { existingByTag, existingLeadStates, existingIsaIds } =
-    await snapshotD1State(env);
+  const {
+    existingByTag,
+    existingLeadStates,
+    existingIsaIds,
+    existingLogPairs,
+    tagEventOccurredAt,
+  } = await snapshotD1State(env);
   const { personMap, fubApiCalls } = await paginateAllIsaTags(fub);
 
-  const isasInserted = await applyIsaUpserts(env, personMap, existingIsaIds);
+  const isasUpserted = await applyIsaUpserts(env, personMap, existingIsaIds);
   const leadResult = await applyLeadUpserts(env, personMap, existingLeadStates);
+  const logPairs = new Set(existingLogPairs);
   const tagResult = await applyTagEventReconcile(
     env,
     personMap,
     existingByTag,
     runStartedAt,
+    logPairs,
+    tagEventOccurredAt,
+  );
+  const leadsTagStateGhostsRepaired = await applyGhostsLeadTagStateRepair(
+    env,
+    tagResult.ghostsByTag,
+    personMap,
+    existingLeadStates,
   );
 
   return {
     durationMs: Date.now() - startedAt,
     fubApiCalls,
-    isasInserted,
+    isasUpserted,
     leadsInserted: leadResult.inserted,
     leadsTagStateSeeded: leadResult.seeded,
     leadsTagStatePreserved: leadResult.preserved,
+    leadsTagStateGhostsRepaired,
     tagEventsCandidates: tagResult.candidates,
     tagEventsAlreadyPresent: tagResult.alreadyPresent,
     tagEventsInserted: tagResult.inserted,
     tagEventsGhostsDeleted: tagResult.ghostsDeleted,
+    tagEventLogAppended: tagResult.tagEventLogAppended,
     ghostsByTag: tagResult.ghostsByTag,
     proxyHistogram: tagResult.proxyHistogram,
   };

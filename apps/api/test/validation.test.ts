@@ -24,17 +24,32 @@ function inWindow(iso: string, fromIso: string, toIso: string): boolean {
 }
 
 function makeEnv(state: State): Env {
+  /**
+   * Simulate the `WITH first_occurrence AS (...)` CTE: collapse the
+   * synthetic `tag_event_log` rows in `state.tagEvents` to one row per
+   * (tag, fub_person_id) pair using MIN(occurred_at).
+   */
+  function firstOccurrenceForSuccessful(): TagEvent[] {
+    const grouped = new Map<number, TagEvent>();
+    for (const e of state.tagEvents) {
+      if (e.tag !== "ISA_TRANSFER_SUCCESSFUL") continue;
+      const cur = grouped.get(e.fub_person_id);
+      if (!cur || e.occurred_at < cur.occurred_at) {
+        grouped.set(e.fub_person_id, e);
+      }
+    }
+    return [...grouped.values()];
+  }
+
   function runScalar(sql: string, params: unknown[]): Record<string, unknown> {
     if (
-      /SELECT COUNT\(\*\) AS n\s+FROM tag_events\s+WHERE tag = 'ISA_TRANSFER_SUCCESSFUL'/i.test(
+      /SELECT COUNT\(\*\) AS n\s+FROM first_occurrence fo\s+WHERE fo\.first_at >= \?/i.test(
         sql,
       )
     ) {
       const [from, to] = params as [string, string];
-      const n = state.tagEvents.filter(
-        (e) =>
-          e.tag === "ISA_TRANSFER_SUCCESSFUL" &&
-          inWindow(e.occurred_at, from, to),
+      const n = firstOccurrenceForSuccessful().filter((e) =>
+        inWindow(e.occurred_at, from, to),
       ).length;
       return { n };
     }
@@ -51,17 +66,15 @@ function makeEnv(state: State): Env {
         stale_unreceived: inWin.filter((te) => te.status === "stale").length,
       };
     }
-    if (/FROM tag_events tg\s+LEFT JOIN transfer_events te/i.test(sql)) {
+    if (/FROM first_occurrence fo\s+LEFT JOIN transfer_events te/i.test(sql)) {
       const [teFrom, teTo, tgFrom, tgTo] = params as [
         string,
         string,
         string,
         string,
       ];
-      const tags = state.tagEvents.filter(
-        (e) =>
-          e.tag === "ISA_TRANSFER_SUCCESSFUL" &&
-          inWindow(e.occurred_at, tgFrom, tgTo),
+      const tags = firstOccurrenceForSuccessful().filter((e) =>
+        inWindow(e.occurred_at, tgFrom, tgTo),
       );
       const n = tags.filter(
         (tg) =>
@@ -73,7 +86,7 @@ function makeEnv(state: State): Env {
       ).length;
       return { n };
     }
-    if (/FROM transfer_events te\s+LEFT JOIN tag_events tg/i.test(sql)) {
+    if (/FROM transfer_events te\s+LEFT JOIN first_occurrence fo/i.test(sql)) {
       const [tgFrom, tgTo, teFrom, teTo] = params as [
         string,
         string,
@@ -88,9 +101,8 @@ function makeEnv(state: State): Env {
       );
       const n = transfers.filter(
         (te) =>
-          !state.tagEvents.some(
+          !firstOccurrenceForSuccessful().some(
             (tg) =>
-              tg.tag === "ISA_TRANSFER_SUCCESSFUL" &&
               tg.fub_person_id === te.fub_person_id &&
               inWindow(tg.occurred_at, tgFrom, tgTo),
           ),
