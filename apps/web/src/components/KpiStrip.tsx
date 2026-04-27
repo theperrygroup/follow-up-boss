@@ -57,24 +57,27 @@ export function isHistoryBootstrapped(
 export function KpiStrip({ summary, loading, fromIso }: Props) {
   const bootstrapped = isHistoryBootstrapped(fromIso);
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+    <div className="grid grid-cols-2 items-stretch gap-3 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-7">
       {KPIS.map(({ key, label, color }) => {
         const value = summary ? Number(summary[key]) : 0;
         return (
           <div
             key={key}
-            className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 shadow-sm backdrop-blur"
+            className="flex h-full min-w-0 flex-col rounded-xl border border-slate-800 bg-slate-900/60 p-3 shadow-sm backdrop-blur sm:p-4"
           >
-            <div className="flex min-h-[2rem] items-center gap-2">
+            <div className="flex min-h-[2.5rem] min-w-0 items-start gap-2">
               <span
-                className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+                className="mt-0.5 inline-block h-2.5 w-2.5 shrink-0 rounded-full"
                 style={{ backgroundColor: color }}
               />
-              <p className="text-xs uppercase leading-tight tracking-wider text-slate-400">
+              <p
+                title={label}
+                className="min-w-0 flex-1 line-clamp-2 break-words text-xs uppercase leading-tight tracking-wider text-slate-400"
+              >
                 {label}
               </p>
             </div>
-            <p className="mt-2 text-3xl font-semibold leading-none tabular-nums">
+            <p className="mt-2 text-2xl font-semibold leading-none tabular-nums sm:text-3xl">
               {loading ? "…" : value.toLocaleString()}
             </p>
             {bootstrapped && (
@@ -88,17 +91,24 @@ export function KpiStrip({ summary, loading, fromIso }: Props) {
 }
 
 function HistoryBootstrappedBadge({ retentionDays }: { retentionDays: number }) {
+  const fullTitle =
+    `This range extends past the ${retentionDays}-day webhook log retention window. ` +
+    "Counts before that date are imported from current tag state and may not " +
+    "reflect the true first-time application.";
   return (
     <span
-      title={
-        `This range extends past the ${retentionDays}-day webhook log retention window. ` +
-        "Counts before that date are imported from current tag state and may not " +
-        "reflect the true first-time application."
-      }
-      className="mt-2 inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] uppercase tracking-wider text-amber-300"
+      title={fullTitle}
+      className="mt-2 self-start max-w-full min-w-0 text-[9px] uppercase leading-snug tracking-wider text-amber-300 sm:text-[10px] md:text-xs"
     >
-      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-amber-300" />
-      history-bootstrapped
+      <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 sm:px-2 sm:py-0.5">
+        <span
+          aria-hidden
+          className="h-1.5 w-1.5 shrink-0 self-center rounded-full bg-amber-300"
+        />
+        <span className="min-w-0 break-words sm:line-clamp-1 sm:break-normal">
+          history-bootstrapped
+        </span>
+      </span>
     </span>
   );
 }
