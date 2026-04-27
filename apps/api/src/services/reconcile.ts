@@ -5,7 +5,7 @@ import type { ReconcileResult } from "@fub-isa/shared/types";
 
 /**
  * In-Worker port of `apps/api/scripts/backfill-tag-events.mjs`. Drives a full
- * bidirectional sync of `tag_events` against FUB:
+ * bidirectional sync of `tag_events` and `tag_event_log` against FUB:
  *
  *   1. Snapshot D1 (`tag_events` index, `leads.tag_state_json`, `isas`,
  *      and existing `tag_event_log` pairs for ISA tags).
@@ -22,8 +22,10 @@ import type { ReconcileResult } from "@fub-isa/shared/types";
  *      out of sync with FUB.
  *
  * Historical bootstrap of `tag_event_log` from `webhook_log` remains
- * `apps/api/scripts/backfill-tag-event-log.mjs` — this service only
- * appends for rows it inserts into `tag_events` in the same run.
+ * `apps/api/scripts/backfill-tag-event-log.mjs`. This service appends log
+ * rows for any `(tag, fub_person_id)` that FUB still shows but the log
+ * lacks — including new `tag_events` inserts and legacy `tag_events` rows
+ * that pre-date migration 0008.
  *
  * Idempotent and safe to re-run: the `idx_tag_events_tag_person` UNIQUE
  * INDEX (migration 0005) is the storage-layer safety net.

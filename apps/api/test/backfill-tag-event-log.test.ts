@@ -163,7 +163,7 @@ describe("buildWebhookBackfillStatements", () => {
       expect(line).toMatch(/'2026-04-20T08:00:00Z'/);
       expect(line).toMatch(/'evt-1'/);
       expect(line).toMatch(/'backfill_webhook_log'/);
-      expect(line).toMatch(/ON CONFLICT\(tag, fub_person_id, event_id\) DO NOTHING;$/);
+      expect(line).toMatch(/\);$/);
     }
   });
 

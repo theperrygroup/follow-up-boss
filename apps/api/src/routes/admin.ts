@@ -4,6 +4,10 @@ import { reconcileTagEvents } from "../services/reconcile.js";
 import { buildValidationReport } from "../services/validation.js";
 import { clampRange } from "../lib/time.js";
 
+/** Best-effort per-isolate throttle so operators cannot burn FUB/D1 in a loop. */
+const RECONCILE_MIN_INTERVAL_MS = 2 * 60_000;
+let lastReconcileStart = 0;
+
 /**
  * Admin endpoints exposed to authenticated dashboard users. All routes here
  * inherit the `cookieGuard` middleware mounted on `/api/*` in `src/index.ts`,
@@ -13,18 +17,38 @@ export const adminRoute = new Hono<AppContext>();
 
 /**
  * `POST /api/admin/reconcile-tags` -- triggers a synchronous full reconcile of
- * `tag_events` against FUB's current `?tags=<tag>` totals. Mirrors the CLI
- * script `apps/api/scripts/backfill-tag-events.mjs`. The response includes the
- * per-step counts (inserted, ghost-deleted, proxy histogram) so the dashboard
- * panel can show the same numbers the CLI prints.
+ * `tag_events` and the append-only `tag_event_log` (migration 0008) against
+ * FUB's current `?tags=<tag>` lists. Mirrors
+ * `apps/api/scripts/backfill-tag-events.mjs` for the state table; log rows
+ * use `source = 'backfill_tag_events'` the same way as
+ * `apps/api/scripts/backfill-tag-event-log.mjs` (step 2). The response
+ * includes the per-step counts (inserts, `tag_event_log` appends, ghost
+ * repair, proxy histogram) so the dashboard panel can show the same numbers
+ * a CLI would print.
  *
- * Synchronous by design: the run is bounded (~6 ISA tags × ≤25 pages × ~200ms),
- * idempotent (safe to retry on browser timeout via the UNIQUE INDEX from
- * migration 0005), and the SPA wants the result to render the panel in a
- * single click. If a future cron-driven sweep is desired, share the same
- * `reconcileTagEvents` service from `scheduled` with a `ctx.waitUntil`.
+ * Synchronous by design: the run is bounded in typical accounts (~6 ISA tags
+ * × n pages) but can exceed 30s wall time on very large FUB result sets; it
+ * is idempotent (safe to retry on browser timeout via the UNIQUE INDEX from
+ * migration 0005). The SPA returns the result in a single request. If a
+ * long-running sweep is needed, invoke the same `reconcileTagEvents` from
+ * a Cloudflare `scheduled` handler with `ctx.waitUntil` so the HTTP
+ * subrequest limit does not apply to the same degree.
  */
 adminRoute.post("/reconcile-tags", async (c) => {
+  const now = Date.now();
+  if (now - lastReconcileStart < RECONCILE_MIN_INTERVAL_MS) {
+    const waitSec = Math.max(
+      1,
+      Math.ceil(
+        (RECONCILE_MIN_INTERVAL_MS - (now - lastReconcileStart)) / 1000,
+      ),
+    );
+    return c.json(
+      { ok: false, error: "reconcile rate limited", retryAfterSeconds: waitSec },
+      429,
+    );
+  }
+  lastReconcileStart = now;
   try {
     const result = await reconcileTagEvents(c.env);
     return c.json({ ok: true, result });
@@ -49,6 +73,8 @@ adminRoute.post("/reconcile-tags", async (c) => {
  */
 adminRoute.get("/validation", async (c) => {
   const url = new URL(c.req.url);
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
   let range: { from: string; to: string };
   try {
     range = clampRange(
@@ -56,10 +82,31 @@ adminRoute.get("/validation", async (c) => {
       url.searchParams.get("to") ?? undefined,
     );
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
   }
+
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
   try {
-    const report = await buildValidationReport(c.env, range.from, range.to);
+    const report = await buildValidationReport(
+      c.env,
+      range.from,
+      range.to,
+      filterIsaIds,
+    );
     return c.json(report);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

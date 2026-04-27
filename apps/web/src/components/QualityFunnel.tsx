@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import type { QualityFunnelResponse, QualityStage } from "@fub-isa/shared/types";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 import { TrendArrow } from "./TrendSparkline.js";
 
 interface Props {
   fromIso: string;
   toIso: string;
+  isaIds: number[];
 }
 
 /**
@@ -23,26 +25,28 @@ interface Props {
  * stage drops off N% from the top of the funnel" read. Pending
  * stages render a flat ghost bar so the funnel still has a shape.
  */
-export function QualityFunnel({ fromIso, toIso }: Props) {
+export function QualityFunnel({ fromIso, toIso, isaIds }: Props) {
   const [data, setData] = useState<QualityFunnelResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
+  const isaIdsKey = isaIds.join(",");
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setData(null);
     api
-      .qualityFunnel(fromIso, toIso)
+      .qualityFunnel(fromIso, toIso, { isaIds })
       .then((r) => {
         if (!cancelled) setData(r);
       })
-      .catch((err) => !cancelled && setError((err as Error).message))
+      .catch((err) => !cancelled && setError(getErrorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
     };
-  }, [fromIso, toIso]);
+  }, [fromIso, toIso, isaIdsKey]);
 
   if (loading && !data) {
     return <div className="h-72 animate-pulse rounded-xl bg-slate-900/60" />;
@@ -67,7 +71,19 @@ export function QualityFunnel({ fromIso, toIso }: Props) {
     data.stages.find((s) => s.status === "verified" && s.count !== null)?.count ?? 0;
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+    <div
+      className={`relative rounded-xl border border-slate-800 bg-slate-900/60 p-3 ${
+        loading ? "pointer-events-none opacity-60" : ""
+      }`}
+    >
+      {loading && (
+        <div
+          className="absolute right-2 top-2 z-10 rounded border border-slate-600 bg-slate-900/90 px-2 py-0.5 text-[10px] text-slate-300"
+          aria-live="polite"
+        >
+          Updating…
+        </div>
+      )}
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-400">
         <span>
           Min qualifying call duration:{" "}

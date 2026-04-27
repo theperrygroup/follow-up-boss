@@ -458,11 +458,17 @@ statsRoute.get("/leaderboard", async (c) => {
     fromIso: range.from,
     toIso: range.to,
     granularity,
+    isaIds: filterIsaIds,
   });
   const agentPaceById = new Map(
     agentPace.rows.map((r) => [r.agent_user_id, r] as const),
   );
-  const acceptance = await computeAgentAcceptanceRates(c.env, range.from, range.to);
+  const acceptance = await computeAgentAcceptanceRates(
+    c.env,
+    range.from,
+    range.to,
+    filterIsaIds,
+  );
 
   const agent_rows: AgentReceiveLeaderboardRow[] = (rawAgentRows.results ?? []).map(
     (r) => {
@@ -574,7 +580,12 @@ statsRoute.patch("/transfer-events/:id/qa-status", async (c) => {
   const transferId = parseInt(c.req.param("id"), 10);
   if (!Number.isFinite(transferId)) return c.json({ error: "bad transfer id" }, 400);
 
-  const body = await c.req.json<{ qaStatus?: string }>();
+  let body: { qaStatus?: string };
+  try {
+    body = await c.req.json<{ qaStatus?: string }>();
+  } catch {
+    return c.json({ error: "invalid JSON body" }, 400);
+  }
   const qaStatus = body.qaStatus;
   if (!qaStatus || !TRANSFER_QA_STATUSES.includes(qaStatus as TransferQaStatus)) {
     return c.json({ error: "bad qaStatus" }, 400);
@@ -728,6 +739,8 @@ statsRoute.get("/hourly-heatmap", async (c) => {
  */
 statsRoute.get("/quality-funnel", async (c) => {
   const url = new URL(c.req.url);
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
   let range: { from: string; to: string };
   try {
     range = clampRange(
@@ -738,12 +751,28 @@ statsRoute.get("/quality-funnel", async (c) => {
     return c.json({ error: (err as Error).message }, 400);
   }
 
-  const result = await computeQualityFunnel(c.env, range.from, range.to);
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
+  const result = await computeQualityFunnel(c.env, range.from, range.to, {
+    isaIds: filterIsaIds,
+  });
   return c.json(result);
 });
 
 statsRoute.get("/reconciliation", async (c) => {
   const url = new URL(c.req.url);
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
   let range: { from: string; to: string };
   try {
     range = clampRange(
@@ -753,6 +782,21 @@ statsRoute.get("/reconciliation", async (c) => {
   } catch (err) {
     return c.json({ error: (err as Error).message }, 400);
   }
-  const result = await reconcileTransfers(c.env, range.from, range.to);
+
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
+  const result = await reconcileTransfers(c.env, range.from, range.to, {
+    isaIds: filterIsaIds,
+  });
   return c.json(result);
 });

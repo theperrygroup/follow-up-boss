@@ -14,30 +14,13 @@ import {
 } from "recharts";
 import type { PaceResponse, PaceSeries } from "@fub-isa/shared/types";
 import { formatBucket } from "../lib/dates.js";
+import { colorForIsa } from "./paceChartColors.js";
+
+export { colorForIsa } from "./paceChartColors.js";
 
 interface Props {
   data: PaceResponse | null;
   loading: boolean;
-}
-
-// Reused across the dashboard so the leaderboard sparkline and the
-// chart agree on which color each ISA renders as. A deterministic hash
-// keeps the assignment stable across reloads even when the active set
-// changes.
-const PALETTE = [
-  "#10b981",
-  "#3b82f6",
-  "#a855f7",
-  "#f97316",
-  "#ef4444",
-  "#eab308",
-  "#06b6d4",
-  "#ec4899",
-  "#84cc16",
-];
-export function colorForIsa(isaUserId: number): string {
-  const idx = Math.abs(isaUserId) % PALETTE.length;
-  return PALETTE[idx]!;
 }
 
 interface Row {

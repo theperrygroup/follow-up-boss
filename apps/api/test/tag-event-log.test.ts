@@ -474,6 +474,50 @@ describe("first-occurrence semantics over tag_event_log", () => {
     expect(out.active_isas).toBe(2);
   });
 
+  it("computeSummaryCounts includes attempted/unsuccessful and respects isaIds", async () => {
+    const state = makeFakeDb({
+      isas: ISAS,
+      log: [
+        logRow(
+          1,
+          "ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE",
+          100,
+          10,
+          "2026-04-25T08:00:00Z",
+          "a",
+        ),
+        logRow(
+          2,
+          "ISA_TRANSFER_UNSUCCESSFUL",
+          101,
+          10,
+          "2026-04-25T09:00:00Z",
+          "b",
+        ),
+        // Different ISA should be excluded by isaIds filter.
+        logRow(
+          3,
+          "ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE",
+          102,
+          11,
+          "2026-04-25T10:00:00Z",
+          "c",
+        ),
+      ],
+    });
+    const out = await computeSummaryCounts(
+      makeEnv(state),
+      "2026-04-25T00:00:00Z",
+      "2026-04-26T00:00:00Z",
+      [10],
+    );
+    expect(out.successful).toBe(0);
+    expect(out.attempted_unavailable).toBe(1);
+    expect(out.unsuccessful).toBe(1);
+    expect(out.unique_leads_touched).toBe(2);
+    expect(out.active_isas).toBe(1);
+  });
+
   it("computeIsaLeaderboardCounts groups per-ISA and respects the active filter", async () => {
     const state = makeFakeDb({
       isas: ISAS,

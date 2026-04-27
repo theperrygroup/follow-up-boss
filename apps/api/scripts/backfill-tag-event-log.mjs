@@ -56,7 +56,7 @@ import process from "node:process";
 import { writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -276,8 +276,7 @@ export function buildWebhookBackfillStatements(
         });
         lines.push(
           `INSERT INTO tag_event_log (tag, fub_person_id, isa_user_id, occurred_at, event_id, source, raw_json) ` +
-            `VALUES (${sqlString(te.tag)}, ${sqlNum(pid)}, ${sqlNum(te.isa_user_id)}, ${sqlString(eventCreated)}, ${sqlString(eventId)}, 'backfill_webhook_log', ${sqlString(raw)}) ` +
-            `ON CONFLICT(tag, fub_person_id, event_id) DO NOTHING;`,
+            `VALUES (${sqlString(te.tag)}, ${sqlNum(pid)}, ${sqlNum(te.isa_user_id)}, ${sqlString(eventCreated)}, ${sqlString(eventId)}, 'backfill_webhook_log', ${sqlString(raw)});`,
         );
       }
     }
@@ -408,7 +407,13 @@ async function main() {
 }
 
 // Only run main() when invoked as a script (not when imported by tests).
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Normalize argv[1] to a file URL so paths containing spaces behave the
+// same way as import.meta.url.
+const invokedAs =
+  process.argv[1] && process.argv[1].length > 0
+    ? pathToFileURL(path.resolve(process.argv[1])).href
+    : null;
+if (invokedAs && import.meta.url === invokedAs) {
   main().catch((err) => {
     console.error("\nbackfill-tag-event-log failed:", err);
     process.exit(1);

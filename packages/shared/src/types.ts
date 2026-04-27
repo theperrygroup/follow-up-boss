@@ -242,7 +242,7 @@ export interface ReconcileResult {
 
 /**
  * Reconciliation between ISA-generated transfers (`ISA_TRANSFER_SUCCESSFUL`
- * tag in `tag_events`) and Agent-received transfers (resolved
+ * first-occurrence row in `tag_event_log`) and Agent-received transfers (resolved
  * `transfer_events` rows). The two sources never quite line up because:
  *   - some tag events fire before the matching `transfer_events` row is
  *     monitored to `resolved` (still in flight);
@@ -326,7 +326,7 @@ export interface QualityFunnelResponse {
 export interface TransferReconciliation {
   from: string;
   to: string;
-  /** ISAs successful tags in the window (canonical "generated" count). */
+  /** ISA successful first-occurrences in the window (canonical "generated" count). */
   isaGeneratedTotal: number;
   /** Resolved transfer_events with an agent_id in the window. */
   agentReceivedTotal: number;
@@ -335,7 +335,7 @@ export interface TransferReconciliation {
   /** Transfer events that aged past their monitor window without an agent. */
   staleUnreceived: number;
   /**
-   * Tag events for ISA_TRANSFER_SUCCESSFUL that have no corresponding
+   * First-occurrence ISA_TRANSFER_SUCCESSFUL rows that have no corresponding
    * `transfer_events` row inside the window. Pre-webhook historical
    * data lives here.
    */

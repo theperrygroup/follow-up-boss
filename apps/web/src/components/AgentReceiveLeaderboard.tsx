@@ -4,6 +4,7 @@ import type {
   TransferReconciliation,
 } from "@fub-isa/shared/types";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 import { TrendArrow, TrendSparkline } from "./TrendSparkline.js";
 
 interface Props {
@@ -15,6 +16,7 @@ interface Props {
    */
   fromIso?: string;
   toIso?: string;
+  isaIds?: number[];
 }
 
 /**
@@ -24,26 +26,28 @@ interface Props {
  * always see why the agent column may be smaller (or larger) than
  * the ISA column on a given day.
  */
-export function AgentReceiveLeaderboard({ rows, fromIso, toIso }: Props) {
+export function AgentReceiveLeaderboard({ rows, fromIso, toIso, isaIds = [] }: Props) {
   const [recon, setRecon] = useState<TransferReconciliation | null>(null);
   const [reconError, setReconError] = useState<string | null>(null);
+  const isaIdsKey = isaIds.join(",");
 
   useEffect(() => {
     if (!fromIso || !toIso) return;
     let cancelled = false;
+    setRecon(null);
     setReconError(null);
     api
-      .reconciliation(fromIso, toIso)
+      .reconciliation(fromIso, toIso, { isaIds })
       .then((r) => {
         if (!cancelled) setRecon(r);
       })
       .catch((err) => {
-        if (!cancelled) setReconError((err as Error).message);
+        if (!cancelled) setReconError(getErrorMessage(err));
       });
     return () => {
       cancelled = true;
     };
-  }, [fromIso, toIso]);
+  }, [fromIso, toIso, isaIdsKey]);
 
   if (rows.length === 0) {
     return (

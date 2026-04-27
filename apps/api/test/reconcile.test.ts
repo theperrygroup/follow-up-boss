@@ -306,6 +306,24 @@ describe("reconcileTagEvents -- ghost deletion", () => {
   });
 });
 
+describe("reconcileTagEvents -- tag_event_log backfill", () => {
+  it("appends tag_event_log when tag_events exists but the log row is missing", async () => {
+    const state = createState();
+    tagEventsKey(state, "ISA-Working").set(7001, "2025-08-01T00:00:00.000Z");
+    state.leads.set(7001, { tag_state_json: '["ISA-Working"]' });
+    state.isas.add(99);
+    const env = makeEnv(state);
+    mockPaginate({
+      "ISA-Working": [person({ id: 7001, tags: ["ISA-Working"] })],
+    });
+    const result = await reconcileTagEvents(env);
+    expect(result.tagEventsInserted).toBe(0);
+    expect(result.tagEventsAlreadyPresent).toBe(1);
+    expect(result.tagEventLogAppended).toBe(1);
+    expect(state.tagEventLog.has(logPairKey("ISA-Working", 7001))).toBe(true);
+  });
+});
+
 describe("reconcileTagEvents -- no-op when in sync", () => {
   it("reports zero inserts and zero ghosts when D1 already mirrors FUB", async () => {
     const state = createState();

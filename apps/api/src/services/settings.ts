@@ -6,6 +6,14 @@ import {
   type RollingAverageWindows,
 } from "@fub-isa/shared/dashboard-config";
 
+// Reused by sanitize* when a loaded row is structurally invalid
+const DEFAULT_THRESHOLDS: DashboardThresholds = {
+  ...DEFAULT_DASHBOARD_SETTINGS.thresholds,
+};
+const DEFAULT_ROLLING: RollingAverageWindows = {
+  ...DEFAULT_DASHBOARD_SETTINGS.rollingAverageWindows,
+};
+
 /**
  * Resolve the active dashboard settings: read every row from the `settings`
  * D1 table, JSON-parse it, and merge over the static defaults.
@@ -55,33 +63,148 @@ function applySettingRow(
   switch (key) {
     case "thresholds":
       if (parsed && typeof parsed === "object") {
-        settings.thresholds = {
+        const merged: DashboardThresholds = {
           ...settings.thresholds,
           ...(parsed as Partial<DashboardThresholds>),
         };
+        const sanitized = sanitizeThresholds(merged, key);
+        settings.thresholds = sanitized;
       }
       return;
     case "rollingAverageWindows":
       if (parsed && typeof parsed === "object") {
-        settings.rollingAverageWindows = {
+        const merged: RollingAverageWindows = {
           ...settings.rollingAverageWindows,
           ...(parsed as Partial<RollingAverageWindows>),
         };
+        const sanitized = sanitizeRollingWindows(merged, key);
+        settings.rollingAverageWindows = sanitized;
       }
       return;
     case "minCallDurationSeconds":
-      if (typeof parsed === "number" && Number.isFinite(parsed)) {
-        settings.minCallDurationSeconds = parsed;
+      {
+        const value = coerceFiniteNumber(parsed);
+        if (value !== null) {
+          settings.minCallDurationSeconds = value;
+        }
       }
       return;
     case "qaApprovedRequiredForFunnel":
-      if (typeof parsed === "boolean") {
-        settings.qaApprovedRequiredForFunnel = parsed;
-      } else if (typeof parsed === "number") {
-        settings.qaApprovedRequiredForFunnel = parsed !== 0;
+      {
+        const value = coerceBoolean(parsed);
+        if (value !== null) {
+          settings.qaApprovedRequiredForFunnel = value;
+        }
       }
       return;
     default:
       return;
   }
+}
+
+function coerceFiniteNumber(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return raw;
+  }
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const n = Number(trimmed);
+  if (!Number.isFinite(n)) {
+    return null;
+  }
+  return n;
+}
+
+function coerceBoolean(raw: unknown): boolean | null {
+  if (typeof raw === "boolean") {
+    return raw;
+  }
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    return raw !== 0;
+  }
+  if (typeof raw !== "string") {
+    return null;
+  }
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "true" || normalized === "1") {
+    return true;
+  }
+  if (normalized === "false" || normalized === "0") {
+    return false;
+  }
+  return null;
+}
+
+const THRESHOLD_FIELD_KEYS: Array<keyof DashboardThresholds> = [
+  "minDailyTransfers",
+  "targetDailyTransfers",
+  "stretchDailyTransfers",
+  "exceptionalDailyTransfers",
+];
+
+/** Drop invalid D1 / manual rows so a bad value cannot poison charts. */
+function sanitizeThresholds(
+  raw: DashboardThresholds,
+  rowKey: string,
+): DashboardThresholds {
+  const out: DashboardThresholds = { ...DEFAULT_THRESHOLDS };
+  for (const f of THRESHOLD_FIELD_KEYS) {
+    const v = raw[f];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 1000) {
+      console.warn(
+        `settings: ignoring invalid ${rowKey} field ${String(f)}=${String(v)}`,
+      );
+      continue;
+    }
+    out[f] = v;
+  }
+  if (out.minDailyTransfers > out.targetDailyTransfers) {
+    console.warn(
+      `settings: ${rowKey} thresholds failed ordering; falling back to defaults for thresholds row`,
+    );
+    return { ...DEFAULT_THRESHOLDS };
+  }
+  if (out.targetDailyTransfers > out.stretchDailyTransfers) {
+    console.warn(
+      `settings: ${rowKey} thresholds failed ordering; falling back to defaults for thresholds row`,
+    );
+    return { ...DEFAULT_THRESHOLDS };
+  }
+  if (out.stretchDailyTransfers > out.exceptionalDailyTransfers) {
+    console.warn(
+      `settings: ${rowKey} thresholds failed ordering; falling back to defaults for thresholds row`,
+    );
+    return { ...DEFAULT_THRESHOLDS };
+  }
+  return out;
+}
+
+const ROLLING_FIELD_KEYS: Array<keyof RollingAverageWindows> = [
+  "hour",
+  "day",
+  "week",
+  "month",
+];
+
+function sanitizeRollingWindows(
+  raw: RollingAverageWindows,
+  rowKey: string,
+): RollingAverageWindows {
+  const out: RollingAverageWindows = { ...DEFAULT_ROLLING };
+  for (const f of ROLLING_FIELD_KEYS) {
+    const v = raw[f];
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > 365) {
+      console.warn(
+        `settings: ignoring invalid ${rowKey} field ${String(f)}=${String(v)}`,
+      );
+      continue;
+    }
+    out[f] = v;
+  }
+  return out;
 }

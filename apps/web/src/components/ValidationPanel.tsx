@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import type { ValidationReport } from "@fub-isa/shared/types";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 
 interface Props {
   fromIso: string;
   toIso: string;
+  isaIds: number[];
 }
 
 /**
@@ -24,24 +26,29 @@ interface Props {
  *    the validation route's snapshot since it is computed against
  *    the same `loadSettings()` helper as the chart routes.
  */
-export function ValidationPanel({ fromIso, toIso }: Props) {
+export function ValidationPanel({ fromIso, toIso, isaIds }: Props) {
   const [open, setOpen] = useState(false);
   const [report, setReport] = useState<ValidationReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const isaIdsKey = isaIds.join(",");
 
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setReport(null);
     api
-      .validation(fromIso, toIso)
+      .validation(fromIso, toIso, { isaIds })
       .then((r) => {
         if (!cancelled) setReport(r);
       })
       .catch((err) => {
-        if (!cancelled) setError((err as Error).message);
+        if (!cancelled) {
+          setError(getErrorMessage(err));
+          setReport(null);
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -49,7 +56,7 @@ export function ValidationPanel({ fromIso, toIso }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [open, fromIso, toIso]);
+  }, [open, fromIso, toIso, isaIdsKey]);
 
   return (
     <section className="rounded-xl border border-slate-800 bg-slate-950/60">
@@ -70,15 +77,13 @@ export function ValidationPanel({ fromIso, toIso }: Props) {
 
       {open && (
         <div className="border-t border-slate-800 p-4">
-          {loading && !report && (
-            <div className="text-sm text-slate-500">Loading report…</div>
-          )}
+          {loading && <div className="text-sm text-slate-500">Loading report…</div>}
           {error && (
             <div className="rounded-lg border border-rose-800 bg-rose-950/40 p-3 text-sm text-rose-300">
               Validation unavailable: {error}
             </div>
           )}
-          {report && <ValidationReportBody report={report} />}
+          {report && !error && <ValidationReportBody report={report} />}
         </div>
       )}
     </section>

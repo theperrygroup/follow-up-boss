@@ -4,6 +4,12 @@
 
 ## Done
 
+- [x] **Full codebase audit fix (2026-04-27, branch; see `full_codebase_audit_fix_52b0d05d` plan).**
+      API/UX/perf: QA PATCH JSON guard; funnel monotonicity + parameterized SQL;
+      settings D1 row sanitization; reconcile route throttle; `apps/web` error
+      handling + refetch behavior; `paceChartColors` + lazy `TransferPaceChart`
+      chunk. Tests: 186/186 `apps/api` Vitest; typecheck + web build clean.
+
 ### Python SDK (Hephaestus)
 
 - [x] README: Hephaestus vs GitHub remotes clarified; setup/contributing wording aligned
@@ -15,6 +21,48 @@
 
 ### ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+- [x] **Dashboard transfer metric accuracy plan completed + deployed (2026-04-27).**
+      Implemented `.cursor/plans/dashboard-transfer-metric-fix_3f0addb9.plan.md`
+      end-to-end: remote first-occurrence baseline/backfill finalized, API
+      `isaIds`/active-ISA filter contract alignment across agent pace +
+      acceptance + reconciliation + quality funnel, dashboard filter wiring for
+      reconciliation/funnel/validation, validation artifact refresh to
+      `tag_event_log` semantics, and expanded regression coverage
+      (`apps/api/test/agent-pace.test.ts` + updates to funnel/reconcile/summary/
+      heatmap/validation tests). Verification green: `npm --workspace apps/api run test`
+      (183/183), `npm run typecheck`, `npm run build:web`. Deployed:
+      Worker version `323a973e-c04e-4feb-98b4-75b7c2d9fbed`; Pages alias
+      `https://0eac3d54.fub-isa-web.pages.dev`.
+- [x] **Auth/settings hardening follow-up (2026-04-26, branch-only; not yet deployed):**
+      Verified reported bug claims for `FAILED_LOGIN_DUMMY_HASH` templating and
+      `0006_settings.sql` scalar seeds; exact failure modes did not reproduce.
+      Landed defensive hardening: `apps/api/src/lib/cookieAuth.ts` now builds
+      PBKDF2 records via a shared formatter, `apps/api/src/services/settings.ts`
+      now coerces legacy string-encoded scalar settings values (`"75"`,
+      `"true"`, `"false"`, `"1"`, `"0"`), and
+      `apps/api/migrations/0006_settings.sql` seeds scalar defaults with explicit
+      JSON literals (`json('60')`, `json('false')`). Added regressions in
+      `apps/api/test/cookieAuth.test.ts` and `apps/api/test/settings.test.ts`.
+      Verification: targeted tests pass (31/31) and `npm --workspace apps/api run typecheck`
+      is clean.
+- [x] **Transfer detail CSV export (2026-04-26, branch-only; not yet deployed):**
+      Added dedicated export endpoint
+      [apps/api/src/routes/stats.ts](apps/api/src/routes/stats.ts)
+      `GET /api/stats/transfer-events/export.csv` with shared transfer-detail
+      filters (`from`, `to`, optional `status`, `isaIds`/`isaId`), attachment
+      headers, and one-row-per-transfer CSV output (`call_count` + escaped
+      aggregated `calls` field). Kept existing
+      `GET /api/stats/transfer-events` route semantics and `LIMIT 200` unchanged.
+      Web added `api.downloadTransferEventsCsv(...)` in
+      [apps/web/src/lib/api.ts](apps/web/src/lib/api.ts) and `Transfer detail`
+      section `Export CSV` button + custom from/to modal in
+      [apps/web/src/pages/Dashboard.tsx](apps/web/src/pages/Dashboard.tsx),
+      prefilled from the active dashboard range and applying current ISA chip
+      filters. Added
+      [apps/api/test/stats-export.test.ts](apps/api/test/stats-export.test.ts)
+      for CSV header/escaping/call aggregation/filter wiring. Validation:
+      targeted export test passes, `npm run typecheck` passes, web build passes.
+- [x] **FUB reconcile + KPI alignment (2026-04-27):** [apps/api/src/services/reconcile.ts](apps/api/src/services/reconcile.ts) `reconcileTagEvents` now appends `tag_event_log` (`source = 'backfill_tag_events'`, with `(tag, fub_person_id)` pre-check and `tag_events.occurred_at` for legacy state-only pairs), runs `applyGhostsLeadTagStateRepair` after ghost deletes, and returns `isasUpserted` / `tagEventLogAppended` / `leadsTagStateGhostsRepaired` in [packages/shared/src/types.ts](packages/shared/src/types.ts). [apps/web/src/components/ReconcileButton.tsx](apps/web/src/components/ReconcileButton.tsx) + [apps/api/src/routes/admin.ts](apps/api/src/routes/admin.ts) copy updated. [apps/api/test/reconcile.test.ts](apps/api/test/reconcile.test.ts) extended. Verification: full `apps/api` Vitest is green (21 files / 183 tests) and no current quality-funnel mock debt remains. Decision: [memory-bank/decisions.md](memory-bank/decisions.md) 2026-04-27 "In-Worker Reconcile with FUB also appends `tag_event_log`…". Memory: [memory-bank/activeContext.md](memory-bank/activeContext.md) "Reconcile with FUB worker (2026-04-27)".
 - [x] **Metric tag dropdown audit (2026-04-27):** Removed non-functional
       "Metric tag" control and `RangeState.tag` from
       [apps/web/src/components/RangeControls.tsx](apps/web/src/components/RangeControls.tsx);
@@ -113,7 +161,7 @@
       into the dashboard header next to "Manage ISAs", with a modal panel
       that mirrors the CLI's stdout report (`tagEventsInserted`,
       `tagEventsGhostsDeleted`, `tagEventsAlreadyPresent`,
-      `leadsInserted` / `seeded` / `preserved`, `isasInserted`,
+      `leadsInserted` / `seeded` / `preserved`, `isasUpserted`,
       `proxyHistogram`, per-tag ghost breakdown). Shared `ReconcileResult`
       type added to `packages/shared/src/types.ts`. **22 new vitest cases**
       bring the suite to **74/74**: `handlers-tags-removed.test.ts`
@@ -314,16 +362,6 @@
 
 ## In progress
 
-- [ ] **Deploy `tag_event_log` first-application split.** Commit +
-      push → `npm run migrate:remote` (applies
-      `0008_tag_event_log.sql`) → `wrangler deploy` Worker → run
-      `node apps/api/scripts/backfill-tag-event-log.mjs --apply`
-      against remote → re-deploy Pages. Verify the "Today" tile on
-      `https://isa-web.theperry.group` collapses from
-      39 working / 16 recycled / 10 viewed (today's inflated count
-      that started this work) to the true first-application count
-      for the range (expected ~0 on the closed Sunday). Plan
-      source: `.cursor/plans/tag_event_log_first-application_3f714047.plan.md`.
 - [ ] Open PR for `feat/isa-dashboard-monorepo-deploy` against
       `johnbarry-tpg/follow-up-boss:main`. Production is already running this
       branch's tip (Pages direct-deploy with `--branch main`); the PR is for

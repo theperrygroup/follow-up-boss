@@ -21,9 +21,35 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ""
 // fub-isa-api.workers.dev directly). For same-origin it is a no-op.
 const FETCH_OPTS: RequestInit = { credentials: "include" };
 
+function httpStatusLine(res: Response): string {
+  return `${res.status} ${res.statusText}`.replace(/\s+$/, "");
+}
+
+/** Prefer JSON `error` / `message` from the Worker when the response is not ok. */
+async function httpErrorMessage(res: Response): Promise<string> {
+  const base = httpStatusLine(res);
+  const ct = res.headers.get("Content-Type") ?? "";
+  if (ct.includes("application/json")) {
+    try {
+      const j = (await res.json()) as { error?: unknown; message?: unknown };
+      if (j.error != null) {
+        return `${base}: ${String(j.error)}`;
+      }
+      if (j.message != null) {
+        return `${base}: ${String(j.message)}`;
+      }
+    } catch {
+      return base;
+    }
+  }
+  return base;
+}
+
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, FETCH_OPTS);
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+  if (!res.ok) {
+    throw new Error(await httpErrorMessage(res));
+  }
   return (await res.json()) as T;
 }
 
@@ -34,8 +60,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-  if (res.status === 204) return {} as T;
+  if (!res.ok) {
+    throw new Error(await httpErrorMessage(res));
+  }
+  if (res.status === 204) {
+    return {} as T;
+  }
   return (await res.json()) as T;
 }
 
@@ -105,7 +135,9 @@ export const api = {
       `${API_BASE}/api/stats/transfer-events/export.csv?${sp.toString()}`,
       FETCH_OPTS,
     );
-    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    if (!res.ok) {
+      throw new Error(await httpErrorMessage(res));
+    }
 
     const blob = await res.blob();
     const filename =
@@ -172,15 +204,27 @@ export const api = {
   reconcileTags(): Promise<{ ok: boolean; result: ReconcileResult }> {
     return request("POST", "/api/admin/reconcile-tags");
   },
-  validation(from: string, to: string): Promise<ValidationReport> {
-    return get(
-      `/api/admin/validation?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-    );
+  validation(
+    from: string,
+    to: string,
+    opts?: { isaIds?: number[] },
+  ): Promise<ValidationReport> {
+    const sp = new URLSearchParams({ from, to });
+    if (opts?.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/admin/validation?${sp.toString()}`);
   },
-  reconciliation(from: string, to: string): Promise<TransferReconciliation> {
-    return get(
-      `/api/stats/reconciliation?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-    );
+  reconciliation(
+    from: string,
+    to: string,
+    opts?: { isaIds?: number[] },
+  ): Promise<TransferReconciliation> {
+    const sp = new URLSearchParams({ from, to });
+    if (opts?.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/stats/reconciliation?${sp.toString()}`);
   },
   pace(opts: {
     from: string;
@@ -211,10 +255,16 @@ export const api = {
     }
     return get(`/api/stats/hourly-heatmap?${sp.toString()}`);
   },
-  qualityFunnel(from: string, to: string): Promise<QualityFunnelResponse> {
-    return get(
-      `/api/stats/quality-funnel?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-    );
+  qualityFunnel(
+    from: string,
+    to: string,
+    opts?: { isaIds?: number[] },
+  ): Promise<QualityFunnelResponse> {
+    const sp = new URLSearchParams({ from, to });
+    if (opts?.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/stats/quality-funnel?${sp.toString()}`);
   },
   settings: {
     get(): Promise<DashboardSettings> {

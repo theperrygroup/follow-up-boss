@@ -120,6 +120,46 @@ describe("loadSettings", () => {
     expect(offSettings.qaApprovedRequiredForFunnel).toBe(false);
   });
 
+  it("coerces a string minCallDurationSeconds when numeric", async () => {
+    const env = makeEnv([
+      { key: "minCallDurationSeconds", value_json: '"75"' },
+    ]);
+    const settings = await loadSettings(env);
+    expect(settings.minCallDurationSeconds).toBe(75);
+  });
+
+  it("coerces string qaApprovedRequiredForFunnel variants", async () => {
+    const trueSettings = await loadSettings(
+      makeEnv([{ key: "qaApprovedRequiredForFunnel", value_json: '"true"' }]),
+    );
+    expect(trueSettings.qaApprovedRequiredForFunnel).toBe(true);
+
+    const falseSettings = await loadSettings(
+      makeEnv([{ key: "qaApprovedRequiredForFunnel", value_json: '"false"' }]),
+    );
+    expect(falseSettings.qaApprovedRequiredForFunnel).toBe(false);
+
+    const oneSettings = await loadSettings(
+      makeEnv([{ key: "qaApprovedRequiredForFunnel", value_json: '"1"' }]),
+    );
+    expect(oneSettings.qaApprovedRequiredForFunnel).toBe(true);
+
+    const zeroSettings = await loadSettings(
+      makeEnv([{ key: "qaApprovedRequiredForFunnel", value_json: '"0"' }]),
+    );
+    expect(zeroSettings.qaApprovedRequiredForFunnel).toBe(false);
+  });
+
+  it("falls back to default on unsupported qa string values", async () => {
+    const env = makeEnv([
+      { key: "qaApprovedRequiredForFunnel", value_json: '"not-a-bool"' },
+    ]);
+    const settings = await loadSettings(env);
+    expect(settings.qaApprovedRequiredForFunnel).toBe(
+      DEFAULT_DASHBOARD_SETTINGS.qaApprovedRequiredForFunnel,
+    );
+  });
+
   it("rejects a thresholds payload that isn't an object", async () => {
     const env = makeEnv([
       { key: "thresholds", value_json: "42" },

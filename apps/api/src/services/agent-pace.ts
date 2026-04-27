@@ -28,6 +28,7 @@ export interface ComputeAgentPaceInput {
   fromIso: string;
   toIso: string;
   granularity: Granularity;
+  isaIds?: number[];
 }
 
 export async function computeAgentPace(
@@ -35,12 +36,21 @@ export async function computeAgentPace(
   input: ComputeAgentPaceInput,
 ): Promise<{ buckets: string[]; rows: AgentPaceRow[] }> {
   const { fromIso, toIso, granularity } = input;
+  const filterIsaIds = (input.isaIds ?? []).filter((id) => Number.isFinite(id));
   const tz = env.APP_TZ || "UTC";
   const settings = await loadSettings(env);
   const smoothingWindow =
     granularity === "hour"
       ? settings.rollingAverageWindows.hour
       : settings.rollingAverageWindows.day;
+
+  const params: Array<string | number> = [fromIso, toIso];
+  let isaClause = "";
+  if (filterIsaIds.length > 0) {
+    const placeholders = filterIsaIds.map(() => "?").join(",");
+    isaClause = ` AND te.isa_user_id IN (${placeholders})`;
+    params.push(...filterIsaIds);
+  }
 
   // Use COALESCE(agent_assigned_at, transferred_at) so we always have
   // a bucketable timestamp even when the transfer landed instantly.
@@ -52,8 +62,9 @@ export async function computeAgentPace(
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       AND te.transferred_to_agent_id IS NOT NULL
+      ${isaClause}
   `;
-  const raw = await env.DB.prepare(sql).bind(fromIso, toIso).all<{
+  const raw = await env.DB.prepare(sql).bind(...params).all<{
     agent_user_id: number;
     occurred_at: string;
   }>();
@@ -103,7 +114,17 @@ export async function computeAgentAcceptanceRates(
   env: Env,
   fromIso: string,
   toIso: string,
+  isaIds: number[] = [],
 ): Promise<Map<number, number | null>> {
+  const filterIsaIds = isaIds.filter((id) => Number.isFinite(id));
+  const params: Array<string | number> = [fromIso, toIso];
+  let isaClause = "";
+  if (filterIsaIds.length > 0) {
+    const placeholders = filterIsaIds.map(() => "?").join(",");
+    isaClause = ` AND te.isa_user_id IN (${placeholders})`;
+    params.push(...filterIsaIds);
+  }
+
   const sql = `
     SELECT te.transferred_to_agent_id AS agent_user_id,
            SUM(CASE WHEN te.status = 'resolved' THEN 1 ELSE 0 END) AS accepted,
@@ -113,9 +134,10 @@ export async function computeAgentAcceptanceRates(
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       AND te.transferred_to_agent_id IS NOT NULL
+      ${isaClause}
     GROUP BY te.transferred_to_agent_id
   `;
-  const raw = await env.DB.prepare(sql).bind(fromIso, toIso).all<{
+  const raw = await env.DB.prepare(sql).bind(...params).all<{
     agent_user_id: number;
     accepted: number;
     total: number;

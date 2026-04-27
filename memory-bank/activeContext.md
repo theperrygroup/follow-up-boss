@@ -4,6 +4,20 @@
 
 ## Current Focus
 
+**Full codebase audit + correction pass (2026-04-27, branch):** Plan
+[full_codebase_audit_fix_52b0d05d.plan.md](.cursor/plans/full_codebase_audit_fix_52b0d05d.plan.md)
+implemented end-to-end. Highlights: `PATCH` QA status JSON parse guard; quality
+funnel stages 2–3 deduped by `(person, local day)`; `IN (?,...)` parameters for
+`isaIds` in `quality-funnel.ts` + `reconcile-transfers.ts`; D1
+`loadSettings` sanitization for `thresholds` / `rollingAverageWindows`; per-
+isolate `POST /api/admin/reconcile-tags` rate limit (429, 2 minutes); web
+`getErrorMessage` + improved `api.ts` error bodies; stale-data fixes on
+QualityFunnel / ValidationPanel / AgentReceiveLeaderboard / HourlyHeatmap;
+`ReconcileButton` unmount guard; test mocks aligned with `INNER JOIN isas` +
+bound params; `paceChartColors.ts` extracted so Vite code-splits
+`TransferPaceChart` (~214 kB main + ~410 kB chart chunk). Verification: Vitest
+**186/186**, `npm run typecheck`, `npm -w apps/web run build` green.
+
 `tag_events` and `tag_event_log` have been split into "current state" vs
 "event history" (migration `0008_tag_event_log.sql`, plan
 `tag_event_log_first-application_3f714047.plan.md`). All date-range KPIs
@@ -27,10 +41,44 @@ pairs (best-effort floor, `event_id = NULL`). The
 the 30-day webhook log retention, so users see when a count includes
 the bootstrap floor instead of provably-first applications. Decisions
 log has a new entry: "tag_events is state, tag_event_log is event
-history, dashboard date-ranges read the log". **Not yet deployed** —
-the migration, the backfill, and the redeploy are the explicit next
-asks. Remediation plan source:
+history, dashboard date-ranges read the log". **Now deployed/live
+(2026-04-27):** remote migrations are up to date, remote
+`backfill-tag-event-log` applied 69 webhook-history inserts (then dry-run
+idempotent at 0 pending inserts), Worker deployed as version
+`323a973e-c04e-4feb-98b4-75b7c2d9fbed`, and Pages deployed at alias
+`https://0eac3d54.fub-isa-web.pages.dev`. Remediation plan source:
 [.cursor/plans/tag_event_log_first-application_3f714047.plan.md](.cursor/plans/tag_event_log_first-application_3f714047.plan.md).
+
+**"Reconcile with FUB" worker (2026-04-27) — extends
+[apps/api/src/services/reconcile.ts](apps/api/src/services/reconcile.ts):**
+`reconcileTagEvents` now keeps **KPI-consistent** state, not just
+`tag_events`. It snapshots existing `tag_event_log` pairs and
+`tag_events.occurred_at`, then appends log rows with
+`source = 'backfill_tag_events'` (same semantics as
+`backfill-tag-event-log.mjs` step 2) for any `(tag, fub_person_id)` FUB
+still shows that is missing from the log — including pre-0008
+`tag_events` rows, using the state table's `occurred_at` for
+`first_occurrence` so operators are not required to run a separate
+log-backfill for those pairs. New inserts into `tag_events` get a
+matching log row in the same run (in-memory `(tag, person)` de-dupe; NULL
+`event_id` backfills are not unique-enforced in SQLite, so the pre-check
+matters). After ghost `DELETE`s, **`applyGhostsLeadTagStateRepair`**
+realigns `leads.tag_state_json` from the merged FUB `person` when the
+lead still appears in the paginate union, or removes only the ghosted
+tag names when the person disappears from every `?tags=` result.
+[`ReconcileResult`](packages/shared/src/types.ts) exposes
+`isasUpserted`, `tagEventLogAppended`, `leadsTagStateGhostsRepaired`
+(plus the existing tag_events counters and `proxyHistogram`). The
+dashboard panel surfaces wall time and FUB API call count. Comments in
+[apps/api/src/routes/admin.ts](apps/api/src/routes/admin.ts) note that
+very large FUB result sets may need a future
+`scheduled`+`ctx.waitUntil` path. **Still true:** reconcile does **not**
+call `openTransferEvent` (no backfill of post-transfer **monitoring**).
+`backfill-tag-event-log.mjs` **step 1** (`webhook_log` history) is not
+duplicated in the worker. Verification status as of 2026-04-26 PM:
+`apps/api` full Vitest is green (21 files / 183 tests), and
+[apps/api/test/reconcile.test.ts](apps/api/test/reconcile.test.ts)
+covers the reconcile service (9 cases as of 2026-04-27).
 
 The ISA Dashboard audit + enhance pass (commit `a078199`) is **live in
 production** as of 2026-04-26 evening. The dashboard is now driven by a
@@ -120,6 +168,66 @@ Live cookie auth is now in production. v2 self-service password reset is
 
 ## Last Completed
 
+- **Dashboard transfer metric accuracy implementation (2026-04-27, deployed).**
+  Plan source:
+  [.cursor/plans/dashboard-transfer-metric-fix_3f0addb9.plan.md](.cursor/plans/dashboard-transfer-metric-fix_3f0addb9.plan.md).
+  Completed all five todos end-to-end: (1) remote first-occurrence
+  baseline finalized (`migrate:remote` clean, backfill applied, sanity
+  D1 counts captured for 1-day and 7-day windows), (2) API filter
+  contracts aligned (`isaIds` + active-ISA scope now consistent across
+  agent pace, acceptance, reconciliation, and quality funnel routes),
+  (3) dashboard filter wiring completed (`isaIds` now threaded through
+  reconciliation, quality-funnel, and validation calls), (4) validation
+  messaging refreshed to current `tag_event_log` semantics, and
+  (5) regression coverage expanded (`agent-pace.test.ts` added; funnel,
+  reconciliation, summary, heatmap, and validation stubs updated). Full
+  verification green: `npm --workspace apps/api run test` (183/183),
+  `npm run typecheck`, and `npm run build:web`. Production deploys:
+  Worker version `323a973e-c04e-4feb-98b4-75b7c2d9fbed` and Pages alias
+  `https://0eac3d54.fub-isa-web.pages.dev`.
+
+- **Auth/settings hardening follow-up (2026-04-26, branch-only; not yet deployed).**
+  Verified the two reported bug claims directly, including runtime checks for
+  `FAILED_LOGIN_DUMMY_HASH` formatting and SQLite `json_quote(...)` behavior.
+  The exact failure modes did not reproduce, but defensive hardening shipped:
+  [apps/api/src/lib/cookieAuth.ts](apps/api/src/lib/cookieAuth.ts) now uses a
+  shared `formatPbkdf2Record(...)` helper for both real and dummy PBKDF2 records;
+  [apps/api/src/services/settings.ts](apps/api/src/services/settings.ts) now
+  safely coerces legacy string-encoded scalar settings (`"75"`, `"true"`,
+  `"false"`, `"1"`, `"0"`); and
+  [apps/api/migrations/0006_settings.sql](apps/api/migrations/0006_settings.sql)
+  seeds scalar defaults with explicit JSON literals (`json('60')`,
+  `json('false')`). Regression coverage expanded in
+  [apps/api/test/cookieAuth.test.ts](apps/api/test/cookieAuth.test.ts) and
+  [apps/api/test/settings.test.ts](apps/api/test/settings.test.ts). Verification:
+  `npm --workspace apps/api run test -- test/cookieAuth.test.ts test/settings.test.ts`
+  (31/31 passing) and `npm --workspace apps/api run typecheck` (clean).
+
+- **Transfer detail CSV export (2026-04-26, branch-only; not yet deployed).**
+  Plan source:
+  [.cursor/plans/transfer_csv_export_30a2ec44.plan.md](.cursor/plans/transfer_csv_export_30a2ec44.plan.md).
+  Added a dedicated `GET /api/stats/transfer-events/export.csv` route in
+  [apps/api/src/routes/stats.ts](apps/api/src/routes/stats.ts) with
+  shared filter/query hydration (`from`, `to`, optional `status`,
+  `isaIds`/`isaId`) and attachment headers
+  (`Content-Type: text/csv`, `Content-Disposition`). CSV is one row per
+  transfer with transfer/lead/QA columns, `call_count`, and an escaped
+  aggregated `calls` summary field. Existing
+  `GET /api/stats/transfer-events` behavior remains unchanged (`LIMIT 200`)
+  for table stability. Frontend adds
+  `api.downloadTransferEventsCsv(...)` in
+  [apps/web/src/lib/api.ts](apps/web/src/lib/api.ts) and an `Export CSV`
+  button + custom date-range modal in
+  [apps/web/src/pages/Dashboard.tsx](apps/web/src/pages/Dashboard.tsx)
+  (prefills from the active range, applies current ISA chip filters).
+  Added
+  [apps/api/test/stats-export.test.ts](apps/api/test/stats-export.test.ts)
+  for CSV header/escaping/call-rollup/filter wiring. Verification:
+  targeted export tests pass, `npm run typecheck` passes, web build passes.
+  At that point the branch had unrelated SQL-mock drift in
+  `quality-funnel.test.ts`; that test-harness issue is now resolved and
+  full `apps/api` Vitest is green.
+
 - **Metric tag dropdown removed + `/transfers` route tests** (2026-04-27).
   The `RangeControls` "Metric tag" `<select>` only updated `RangeState.tag`
   in React; no dashboard fetch read it (pace/summary/leaderboard/transfer-events
@@ -131,9 +239,10 @@ Live cookie auth is now in production. v2 self-service password reset is
   first-occurrence query. Web: `npm --workspace apps/web run typecheck` +
   `build` clean. Also fixed `ReconcileButton` to use `ReconcileResult.isasUpserted`
   (label "Upserted") so `tsc` matches [packages/shared/src/types.ts](packages/shared/src/types.ts).
-  Full `npm --workspace apps/api run test` still reports unrelated failures in
-  `quality-funnel.test.ts` / `reconcile.test.ts` stubs on this branch; new
-  transfers tests pass in isolation.
+  At that point this branch still had unrelated stub drift in
+  `quality-funnel.test.ts` / `reconcile.test.ts`; that harness drift has
+  since been resolved and the full `apps/api` suite is green. New
+  transfers tests pass in isolation and in full-suite runs.
 
 - **KPI tile number-alignment fix** (2026-04-26 PM, UI-only). All six
   cards rendered by [apps/web/src/components/KpiStrip.tsx](apps/web/src/components/KpiStrip.tsx)
@@ -438,11 +547,11 @@ Live cookie auth is now in production. v2 self-service password reset is
     wired into the dashboard header next to "Manage ISAs" in
     [apps/web/src/pages/Dashboard.tsx](apps/web/src/pages/Dashboard.tsx).
     The button shows a live elapsed-time counter while the run is in
-    flight, then a modal panel mirroring the CLI's stdout report:
-    `tagEventsInserted`, `tagEventsGhostsDeleted`, `tagEventsAlreadyPresent`,
-    `leadsInserted` / `leadsTagStateSeeded` / `leadsTagStatePreserved`,
-    `isasInserted`, `proxyHistogram`, and a per-tag ghost breakdown when
-    non-empty. Shared `ReconcileResult` type lives in
+    flight, then a modal panel mirroring the expanded CLI-shaped report
+    (2026-04-27+): `tag_event_log` appends, ghost `tag_state_json`
+    realignments, `isasUpserted`, and the `tag_events` + lead counters;
+    see **Current Focus** for the full field list. Shared
+    `ReconcileResult` type lives in
     [packages/shared/src/types.ts](packages/shared/src/types.ts).
   - **22 new vitest cases** bring the suite to **74/74**:
     [apps/api/test/handlers-tags-removed.test.ts](apps/api/test/handlers-tags-removed.test.ts)

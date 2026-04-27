@@ -1,6 +1,6 @@
 import type { LeaderboardRow } from "@fub-isa/shared/types";
 import { TrendArrow, TrendSparkline } from "./TrendSparkline.js";
-import { colorForIsa } from "./TransferPaceChart.js";
+import { colorForIsa } from "./paceChartColors.js";
 import { isHistoryBootstrapped } from "./KpiStrip.js";
 
 interface Props {

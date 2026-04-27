@@ -14,14 +14,18 @@ interface CatalogRow {
 interface TagEvent {
   fub_person_id: number;
   occurred_at: string;
+  isa_user_id?: number;
+  tag?: string;
 }
 
 interface TransferEvent {
   id: number;
   fub_person_id: number;
+  isa_user_id?: number;
   transferred_at: string;
   agent_id: number | null;
   status: "monitoring" | "resolved" | "stale";
+  qa_status?: "pending" | "approved" | "rejected";
 }
 
 interface CallRow {
@@ -29,11 +33,19 @@ interface CallRow {
   duration_seconds: number;
 }
 
+interface IsaRow {
+  fub_user_id: number;
+  active: 0 | 1;
+}
+
 interface State {
   catalog: CatalogRow[];
+  settingsRows?: Array<{ key: string; value_json: string }>;
   tagEvents: TagEvent[];
   transferEvents: TransferEvent[];
   calls: CallRow[];
+  /** If omitted, every `isa_user_id` seen in tag/transfer data is treated as `active: 1`. */
+  isas?: IsaRow[];
 }
 
 const DEFAULT_CATALOG: CatalogRow[] = [
@@ -43,7 +55,7 @@ const DEFAULT_CATALOG: CatalogRow[] = [
     label: "Transfer made",
     status: "verified",
     hint: "",
-    source: "tag_events",
+    source: "tag_event_log",
   },
   {
     ord: 2,
@@ -80,6 +92,33 @@ const DEFAULT_CATALOG: CatalogRow[] = [
 ];
 
 function makeEnv(state: State, appTz = "UTC"): Env {
+  const parseInlineIsaFilter = (sql: string, alias: string): Set<number> | null => {
+    const m = sql.match(new RegExp(`${alias}\\.isa_user_id IN \\(([^)]+)\\)`));
+    if (!m?.[1]) return null;
+    if (m[1].includes("?")) {
+      return null;
+    }
+    const parsed = m[1]
+      .split(",")
+      .map((p) => Number.parseInt(p.trim(), 10))
+      .filter((n) => Number.isFinite(n));
+    return parsed.length > 0 ? new Set(parsed) : null;
+  };
+
+  const inferredIsas = new Set<number>();
+  for (const e of state.tagEvents) {
+    inferredIsas.add(e.isa_user_id ?? 1);
+  }
+  for (const e of state.transferEvents) {
+    inferredIsas.add(e.isa_user_id ?? 1);
+  }
+  const isas: IsaRow[] =
+    state.isas ??
+    [...inferredIsas].map((id) => ({ fub_user_id: id, active: 1 as const }));
+  const activeIsaIds = new Set(
+    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
+  );
+
   return {
     APP_TZ: appTz,
     DB: {
@@ -92,16 +131,52 @@ function makeEnv(state: State, appTz = "UTC"): Env {
           },
           all() {
             if (/FROM settings/i.test(sql)) {
-              return Promise.resolve({ results: [] });
+              return Promise.resolve({ results: state.settingsRows ?? [] });
             }
             if (/FROM quality_stages/i.test(sql)) {
               return Promise.resolve({ results: state.catalog });
             }
-            if (/FROM tag_events te/i.test(sql)) {
-              const [from, to] = bound as [string, string];
-              const matched = state.tagEvents.filter(
-                (e) => e.occurred_at >= from && e.occurred_at < to,
-              );
+            if (/FROM tag_event_log/i.test(sql)) {
+              // Binds: [fromIso, toIso, ...fo.isa IN (?,...)]
+              const p = bound as unknown[];
+              const fromIso = String(p[0] ?? "");
+              const toIso = String(p[1] ?? "");
+              const foParamIds = p
+                .slice(2)
+                .filter(
+                  (x) => typeof x === "number" && Number.isInteger(x),
+                ) as number[];
+              const paramFilter =
+                foParamIds.length > 0 ? new Set(foParamIds) : null;
+              const inlineFilter = parseInlineIsaFilter(sql, "fo");
+              const foIsaFilter = paramFilter ?? inlineFilter;
+              const grouped = new Map<number, TagEvent>();
+              for (const e of state.tagEvents) {
+                const tag = e.tag ?? "ISA_TRANSFER_SUCCESSFUL";
+                if (tag !== "ISA_TRANSFER_SUCCESSFUL") continue;
+                const current = grouped.get(e.fub_person_id);
+                if (!current || e.occurred_at < current.occurred_at) {
+                  grouped.set(e.fub_person_id, e);
+                }
+              }
+              const requiresActiveIsa =
+                /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id AND i\.active = 1/is.test(
+                  sql,
+                );
+              const matched = [...grouped.values()].filter((e) => {
+                // Default ISA id matches legacy test rows that omitted `isa_user_id`.
+                const isaId = e.isa_user_id ?? 1;
+                if (e.occurred_at < fromIso || e.occurred_at >= toIso) {
+                  return false;
+                }
+                if (requiresActiveIsa && !activeIsaIds.has(isaId)) {
+                  return false;
+                }
+                if (foIsaFilter && !foIsaFilter.has(isaId)) {
+                  return false;
+                }
+                return true;
+              });
               return Promise.resolve({
                 results: matched.map((e) => ({
                   person_id: e.fub_person_id,
@@ -113,10 +188,28 @@ function makeEnv(state: State, appTz = "UTC"): Env {
               /FROM transfer_events te/i.test(sql) &&
               /JOIN isas src/i.test(sql)
             ) {
-              const [from, to] = bound as [string, string];
-              const matched = state.transferEvents.filter(
-                (e) => e.transferred_at >= from && e.transferred_at < to,
-              );
+              // Binds: [fromIso, toIso, ...te.isa IN (?,...)]
+              const p = bound as unknown[];
+              const fromIso = String(p[0] ?? "");
+              const toIso = String(p[1] ?? "");
+              const teParamIds = p
+                .slice(2)
+                .filter(
+                  (x) => typeof x === "number" && Number.isInteger(x),
+                ) as number[];
+              const paramFilter =
+                teParamIds.length > 0 ? new Set(teParamIds) : null;
+              const inlineFilter = parseInlineIsaFilter(sql, "te");
+              const teIsaFilter = paramFilter ?? inlineFilter;
+              const matched = state.transferEvents.filter((e) => {
+                const teIsa = e.isa_user_id ?? 1;
+                return (
+                  e.transferred_at >= fromIso &&
+                  e.transferred_at < toIso &&
+                  activeIsaIds.has(teIsa) &&
+                  (!teIsaFilter || teIsaFilter.has(teIsa))
+                );
+              });
               return Promise.resolve({
                 results: matched.map((e) => ({
                   transfer_event_id: e.id,
@@ -124,6 +217,7 @@ function makeEnv(state: State, appTz = "UTC"): Env {
                   transferred_at: e.transferred_at,
                   agent_id: e.agent_id,
                   status: e.status,
+                  qa_status: e.qa_status ?? "pending",
                 })),
               });
             }
@@ -240,7 +334,7 @@ describe("computeQualityFunnel", () => {
     expect(byKey["qualifying_call"]!.rate_from_previous).toBe(0.5);
   });
 
-  it("does not double-count when the same person re-appears across days", async () => {
+  it("pins stage 1 to first-occurrence when a person re-appears later", async () => {
     const env = makeEnv({
       catalog: DEFAULT_CATALOG,
       tagEvents: [
@@ -267,8 +361,8 @@ describe("computeQualityFunnel", () => {
     });
     const out = await computeQualityFunnel(env, FROM, TO);
     const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
-    expect(byKey["transfer_made"]!.count).toBe(2);
-    expect(byKey["connected_to_agent"]!.count).toBe(2);
+    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["connected_to_agent"]!.count).toBe(1);
   });
 
   it("pending stages render the catalog hint/source and null metrics", async () => {
@@ -303,5 +397,94 @@ describe("computeQualityFunnel", () => {
     const out = await computeQualityFunnel(env, FROM, TO);
     const transferMade = out.stages.find((s) => s.key === "transfer_made");
     expect(transferMade!.rate_from_previous).toBeNull();
+  });
+
+  it("honors qaApprovedRequiredForFunnel on accepted and qualifying stages", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      settingsRows: [{ key: "qaApprovedRequiredForFunnel", value_json: "true" }],
+      tagEvents: [
+        { fub_person_id: 1, occurred_at: "2026-04-20T10:00:00Z" },
+        { fub_person_id: 2, occurred_at: "2026-04-20T11:00:00Z" },
+      ],
+      transferEvents: [
+        {
+          id: 11,
+          fub_person_id: 1,
+          transferred_at: "2026-04-20T10:01:00Z",
+          agent_id: 100,
+          status: "resolved",
+          qa_status: "approved",
+        },
+        {
+          id: 12,
+          fub_person_id: 2,
+          transferred_at: "2026-04-20T11:01:00Z",
+          agent_id: 100,
+          status: "resolved",
+          qa_status: "pending",
+        },
+      ],
+      calls: [
+        { transfer_event_id: 11, duration_seconds: 180 },
+        { transfer_event_id: 12, duration_seconds: 180 },
+      ],
+    });
+
+    const out = await computeQualityFunnel(env, FROM, TO);
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["connected_to_agent"]!.count).toBe(2);
+    expect(byKey["accepted_by_agent"]!.count).toBe(1);
+    expect(byKey["qualifying_call"]!.count).toBe(1);
+  });
+
+  it("treats minCallDurationSeconds=0 as a valid threshold", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      settingsRows: [{ key: "minCallDurationSeconds", value_json: "0" }],
+      tagEvents: [{ fub_person_id: 1, occurred_at: "2026-04-20T10:00:00Z" }],
+      transferEvents: [
+        {
+          id: 11,
+          fub_person_id: 1,
+          transferred_at: "2026-04-20T10:01:00Z",
+          agent_id: 100,
+          status: "resolved",
+        },
+      ],
+      calls: [{ transfer_event_id: 11, duration_seconds: 0 }],
+    });
+
+    const out = await computeQualityFunnel(env, FROM, TO);
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["accepted_by_agent"]!.count).toBe(1);
+    expect(byKey["qualifying_call"]!.count).toBe(1);
+  });
+
+  it("excludes tag rows whose ISA is inactive in D1 (inner join isas)", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      isas: [
+        { fub_user_id: 10, active: 1 },
+        { fub_user_id: 11, active: 0 },
+      ],
+      tagEvents: [
+        {
+          fub_person_id: 1,
+          occurred_at: "2026-04-20T10:00:00Z",
+          isa_user_id: 10,
+        },
+        {
+          fub_person_id: 2,
+          occurred_at: "2026-04-20T11:00:00Z",
+          isa_user_id: 11,
+        },
+      ],
+      transferEvents: [],
+      calls: [],
+    });
+    const out = await computeQualityFunnel(env, FROM, TO);
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["transfer_made"]!.count).toBe(1);
   });
 });

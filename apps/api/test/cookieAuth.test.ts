@@ -29,6 +29,25 @@ describe("cookieAuth password hashing", () => {
     expect(await verifyPassword("same", b)).toBe(true);
   });
 
+  it("emits a canonical pbkdf2 record shape", async () => {
+    const stored = await hashPassword("shape-check");
+    const parts = stored.split("$");
+    expect(parts).toHaveLength(4);
+    expect(parts[0]).toBe("pbkdf2");
+    expect(parts[1]).toBe("100000");
+    expect(parts[2]).toMatch(/^[0-9a-f]+$/);
+    expect(parts[2]).toHaveLength(32);
+    expect(parts[3]).toMatch(/^[0-9a-f]+$/);
+    expect(parts[3]).toHaveLength(64);
+  });
+
+  it("accepts a well-formed synthetic record as parseable input", async () => {
+    const synthetic = ["pbkdf2", "100000", "00".repeat(16), "00".repeat(32)].join(
+      "$",
+    );
+    expect(await verifyPassword("definitely-not-zero", synthetic)).toBe(false);
+  });
+
   it("rejects malformed stored hashes", async () => {
     expect(await verifyPassword("x", "")).toBe(false);
     expect(await verifyPassword("x", "not-a-hash")).toBe(false);

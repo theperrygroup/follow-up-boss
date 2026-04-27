@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { HourlyHeatmapResponse } from "@fub-isa/shared/types";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 
 interface Props {
   fromIso: string;
@@ -30,12 +31,13 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setData(null);
     api
       .hourlyHeatmap({ from: fromIso, to: toIso, isaIds, metric })
       .then((r) => {
         if (!cancelled) setData(r);
       })
-      .catch((err) => !cancelled && setError((err as Error).message))
+      .catch((err) => !cancelled && setError(getErrorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -77,9 +79,17 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
         </div>
       </div>
 
-      <div className="overflow-x-auto p-3">
+      <div className="relative overflow-x-auto p-3">
         {loading && !data && (
           <div className="h-48 animate-pulse rounded bg-slate-900" />
+        )}
+        {loading && data && (
+          <div
+            className="absolute right-4 top-2 z-10 rounded border border-slate-600 bg-slate-900/90 px-2 py-0.5 text-[10px] text-slate-300"
+            aria-live="polite"
+          >
+            Updating…
+          </div>
         )}
         {error && (
           <div className="p-4 text-sm text-rose-400">Heatmap error: {error}</div>

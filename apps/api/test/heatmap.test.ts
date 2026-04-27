@@ -13,6 +13,11 @@ interface TagEvent {
   fub_person_id?: number;
 }
 
+interface IsaRow {
+  fub_user_id: number;
+  active: 0 | 1;
+}
+
 /**
  * Build a `D1Database` stub good enough for `computeHourlyHeatmap`.
  *
@@ -25,7 +30,15 @@ interface TagEvent {
 function makeEnv(opts: {
   tagEvents: TagEvent[];
   appTz?: string;
+  isas?: IsaRow[];
 }): Env {
+  const inferred = new Set(opts.tagEvents.map((e) => e.isa_user_id));
+  const isas: IsaRow[] =
+    opts.isas ??
+    [...inferred].map((id) => ({ fub_user_id: id, active: 1 as const }));
+  const activeIsaIds = new Set(
+    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
+  );
   return {
     APP_TZ: opts.appTz ?? "UTC",
     DB: {
@@ -49,6 +62,10 @@ function makeEnv(opts: {
               const from = bound[tagCount] as string;
               const to = bound[tagCount + 1] as string;
               const filterIsaIds = bound.slice(tagCount + 2) as number[];
+              const requiresActiveIsa =
+                /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id AND i\.active = 1/is.test(
+                  sql,
+                );
 
               // Simulate first-occurrence semantics: group log rows by
               // (tag, fub_person_id) and keep the MIN(occurred_at).
@@ -64,6 +81,12 @@ function makeEnv(opts: {
               const matched = [...grouped.values()].filter((e) => {
                 if (e.occurred_at < from) return false;
                 if (e.occurred_at >= to) return false;
+                if (
+                  requiresActiveIsa &&
+                  !activeIsaIds.has(e.isa_user_id)
+                ) {
+                  return false;
+                }
                 if (
                   filterIsaIds.length > 0 &&
                   !filterIsaIds.includes(e.isa_user_id)
@@ -263,5 +286,60 @@ describe("computeHourlyHeatmap", () => {
       metric: "touches",
     });
     expect(out.rows[0]!.cells[7]!.count).toBe(2);
+  });
+
+  it("uses APP_TZ (non-UTC) for hour bucketing", async () => {
+    const env = makeEnv({
+      appTz: "America/Denver",
+      tagEvents: [
+        {
+          // 07:30Z == 01:30 local in Denver on 2026-04-20 (MDT)
+          occurred_at: "2026-04-20T07:30:00Z",
+          isa_user_id: 1,
+          isa_name: "Alex",
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+        },
+      ],
+    });
+    const out = await computeHourlyHeatmap(env, {
+      fromIso: FROM,
+      toIso: TO,
+      metric: "successful",
+    });
+    const cells = out.rows[0]!.cells;
+    expect(cells[1]!.count).toBe(1);
+    expect(cells[7]!.count).toBe(0);
+  });
+
+  it("drops log rows for ISAs that are inactive in D1", async () => {
+    const env = makeEnv({
+      isas: [
+        { fub_user_id: 1, active: 1 },
+        { fub_user_id: 2, active: 0 },
+      ],
+      tagEvents: [
+        {
+          occurred_at: "2026-04-20T07:00:00Z",
+          isa_user_id: 1,
+          isa_name: "Active",
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+        },
+        {
+          occurred_at: "2026-04-20T07:30:00Z",
+          isa_user_id: 2,
+          isa_name: "Inactive",
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+        },
+      ],
+    });
+    const out = await computeHourlyHeatmap(env, {
+      fromIso: FROM,
+      toIso: TO,
+      metric: "successful",
+    });
+    const row1 = out.rows.find((r) => r.isa_user_id === 1);
+    const row2 = out.rows.find((r) => r.isa_user_id === 2);
+    expect(row1?.cells[7]!.count).toBe(1);
+    expect(row2).toBeUndefined();
   });
 });

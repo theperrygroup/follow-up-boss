@@ -28,9 +28,10 @@ export async function buildValidationReport(
   env: Env,
   fromIso: string,
   toIso: string,
+  isaIds: number[] = [],
 ): Promise<ValidationReport> {
   const settings = await loadSettings(env);
-  const recon = await reconcileTransfers(env, fromIso, toIso);
+  const recon = await reconcileTransfers(env, fromIso, toIso, { isaIds });
 
   const findings: ValidationFinding[] = [
     {
@@ -44,7 +45,7 @@ export async function buildValidationReport(
       formula:
         "raw_pace[i] = count[i] * (24 / hours_per_bucket) when granularity=hour, count[i] when granularity=day. smoothed[i] = trailing rolling mean over `rollingAverageWindows.{hour|day}`. trend[i] = OLS slope*i + intercept fit on raw_pace ignoring nulls.",
       caveats: [
-        "Empty buckets (no observations) render as gaps, never zeros, because we cannot infer 'ISA was active and produced 0' from tag_events alone.",
+        "Empty buckets (no observations) render as gaps, never zeros, because we cannot infer 'ISA was active and produced 0' from first-occurrence tag_event_log rows alone.",
         "Team P25/P75 is computed across the visible ISA set, not the historical universe.",
       ],
     },
@@ -89,7 +90,7 @@ export async function buildValidationReport(
         "Hour bucketing uses `Intl.DateTimeFormat` against `APP_TZ` so DST is correct. Per-cell trend = olsTrend(per_day_xs, per_day_count_for_(isa, hour)).",
       caveats: [
         "Triangles only render when the range includes ≥ 2 calendar days.",
-        "Metric toggle (successful vs touches) is a frontend filter; the backend computes both candidates from the same tag_events table.",
+        "Metric toggle (successful vs touches) is sent as a backend query param; both modes read first-occurrence rows from tag_event_log (successful only vs all ISA tags).",
       ],
     },
     {
@@ -104,7 +105,7 @@ export async function buildValidationReport(
         "qualifying_call = accepted_by_agent rows whose linked calls have MAX(duration_seconds) >= settings.minCallDurationSeconds.",
       caveats: [
         "Stages 5-12 require ingestion of FUB appointments, deals, and lifecycle events; the funnel is honest about not having them yet.",
-        "Stage attribution joins tag_events to transfer_events on (person_id, day-in-APP_TZ); if both events fired across midnight in tz the row may attach to the wrong day.",
+        "Stage attribution joins stage-1 first-occurrence tags (from tag_event_log) to transfer_events on (person_id, day-in-APP_TZ); if both events fired across midnight in tz the row may attach to the wrong day.",
       ],
     },
     {
@@ -128,7 +129,7 @@ export async function buildValidationReport(
       conflict:
         "Two candidate definitions of 'successful live transfer' (ISA_TRANSFER_SUCCESSFUL tag vs. resolved transfer_events row).",
       resolution:
-        "ISA_TRANSFER_SUCCESSFUL tag_events is canonical for ISA performance. Agent leaderboard uses resolved transfer_events for receive-side counts. The reconciliation route exposes the difference so neither view inflates.",
+        "ISA_TRANSFER_SUCCESSFUL first-occurrence rows from tag_event_log are canonical for ISA performance. Agent leaderboard uses resolved transfer_events for receive-side counts. The reconciliation route exposes the difference so neither view inflates.",
     },
     {
       conflict:

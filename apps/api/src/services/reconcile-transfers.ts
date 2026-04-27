@@ -38,17 +38,54 @@ const FIRST_OCCURRENCE_CTE = `
     )
   `;
 
+interface ReconcileTransferOptions {
+  isaIds?: number[];
+  /**
+   * Mirror summary/pace/leaderboard scope by default: only ISAs marked
+   * active in D1 contribute to the totals.
+   */
+  activeIsasOnly?: boolean;
+}
+
 export async function reconcileTransfers(
   env: Env,
   fromIso: string,
   toIso: string,
+  options: ReconcileTransferOptions = {},
 ): Promise<TransferReconciliation> {
+  const filterIsaIds = (options.isaIds ?? []).filter((id) => Number.isInteger(id));
+  const activeIsasOnly = options.activeIsasOnly ?? true;
+  const tagInPlaceholders = filterIsaIds.map(() => "?").join(",");
+  const tagIsaClause = tagInPlaceholders
+    ? ` AND fo.isa_user_id IN (${tagInPlaceholders})`
+    : "";
+  const transferInPlaceholders = filterIsaIds.map(() => "?").join(",");
+  const transferIsaClause = transferInPlaceholders
+    ? ` AND te.isa_user_id IN (${transferInPlaceholders})`
+    : "";
+  const transferActiveJoin = activeIsasOnly
+    ? "INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1"
+    : "";
+  const filteredFirstCte = `
+    ${FIRST_OCCURRENCE_CTE},
+    filtered_first AS (
+      SELECT fo.tag,
+             fo.fub_person_id,
+             fo.isa_user_id,
+             fo.first_at
+      FROM first_occurrence fo
+      ${activeIsasOnly ? "INNER JOIN isas i ON i.fub_user_id = fo.isa_user_id AND i.active = 1" : ""}
+      WHERE fo.isa_user_id IS NOT NULL
+      ${tagIsaClause}
+    )
+  `;
+
   const tagSql = `
-    ${FIRST_OCCURRENCE_CTE}
+    ${filteredFirstCte}
     SELECT COUNT(*) AS n
-    FROM first_occurrence fo
-    WHERE fo.first_at >= ?
-      AND fo.first_at < ?
+    FROM filtered_first ff
+    WHERE ff.first_at >= ?
+      AND ff.first_at < ?
   `;
   const agentSql = `
     SELECT
@@ -56,53 +93,75 @@ export async function reconcileTransfers(
       SUM(CASE WHEN te.status = 'monitoring' THEN 1 ELSE 0 END) AS in_flight,
       SUM(CASE WHEN te.status = 'stale' THEN 1 ELSE 0 END) AS stale_unreceived
     FROM transfer_events te
+    ${transferActiveJoin}
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
+      ${transferIsaClause}
   `;
   // Tagged in window without any transfer_event for the same person inside
   // the same window. The transfer_event lives in a slightly different
   // bucket if monitoring is in flight; matching by person_id within the
   // window avoids both false-positives and missing pre-webhook history.
   const taggedWithoutTransferSql = `
-    ${FIRST_OCCURRENCE_CTE}
+    ${filteredFirstCte}
     SELECT COUNT(*) AS n
-    FROM first_occurrence fo
+    FROM filtered_first ff
     LEFT JOIN transfer_events te
-      ON te.fub_person_id = fo.fub_person_id
+      ON te.fub_person_id = ff.fub_person_id
      AND te.transferred_at >= ?
      AND te.transferred_at < ?
-    WHERE fo.first_at >= ?
-      AND fo.first_at < ?
+      ${transferIsaClause}
+      ${activeIsasOnly ? "AND EXISTS (SELECT 1 FROM isas src WHERE src.fub_user_id = te.isa_user_id AND src.active = 1)" : ""}
+    WHERE ff.first_at >= ?
+      AND ff.first_at < ?
       AND te.id IS NULL
   `;
   const receivedWithoutTagSql = `
-    ${FIRST_OCCURRENCE_CTE}
+    ${filteredFirstCte}
     SELECT COUNT(*) AS n
     FROM transfer_events te
-    LEFT JOIN first_occurrence fo
-      ON fo.fub_person_id = te.fub_person_id
-     AND fo.first_at >= ?
-     AND fo.first_at < ?
+    ${transferActiveJoin}
+    LEFT JOIN filtered_first ff
+      ON ff.fub_person_id = te.fub_person_id
+     AND ff.first_at >= ?
+     AND ff.first_at < ?
     WHERE te.status = 'resolved'
       AND te.transferred_to_agent_id IS NOT NULL
       AND te.transferred_at >= ?
       AND te.transferred_at < ?
-      AND fo.fub_person_id IS NULL
+      ${transferIsaClause}
+      AND ff.fub_person_id IS NULL
   `;
 
   // Single round-trip via D1 batch. The router only awaits one network
   // hop and we keep request count low for the validation panel which
   // re-fetches frequently.
+  // Bind order: each query's `?` follow left-to-right in the full SQL; CTE
+  // `IN (?,...)` for `fo` precedes the outer `ff.first_at` range in `tagSql`
+  // and `taggedWithoutTransferSql` / `receivedWithoutTagSql`.
+  const tagBind = [...filterIsaIds, fromIso, toIso];
+  const agentBind = [fromIso, toIso, ...filterIsaIds];
+  const twteBind = [
+    ...filterIsaIds,
+    fromIso,
+    toIso,
+    ...filterIsaIds,
+    fromIso,
+    toIso,
+  ];
+  const rwtBind = [
+    ...filterIsaIds,
+    fromIso,
+    toIso,
+    fromIso,
+    toIso,
+    ...filterIsaIds,
+  ];
   const batched = await env.DB.batch([
-    env.DB.prepare(tagSql).bind(fromIso, toIso),
-    env.DB.prepare(agentSql).bind(fromIso, toIso),
-    env.DB.prepare(taggedWithoutTransferSql).bind(
-      fromIso,
-      toIso,
-      fromIso,
-      toIso,
-    ),
-    env.DB.prepare(receivedWithoutTagSql).bind(fromIso, toIso, fromIso, toIso),
+    env.DB.prepare(tagSql).bind(...tagBind),
+    env.DB.prepare(agentSql).bind(...agentBind),
+    env.DB.prepare(taggedWithoutTransferSql).bind(...twteBind),
+    env.DB.prepare(receivedWithoutTagSql).bind(...rwtBind),
   ]);
   const tagRow = batched[0];
   const agentRow = batched[1];

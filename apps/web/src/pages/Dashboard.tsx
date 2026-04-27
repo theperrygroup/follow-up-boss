@@ -241,6 +241,7 @@ export function Dashboard() {
             rows={agentLeaderboard}
             fromIso={range.fromIso}
             toIso={range.toIso}
+            isaIds={range.isaIds}
           />
         </div>
         <div className="space-y-4">
@@ -263,7 +264,7 @@ export function Dashboard() {
         <SectionTitle subtitle="Verified stages compute counts from D1; pending stages show 'Pending FUB ingestion' until the corresponding signal lands.">
           Transfer quality funnel
         </SectionTitle>
-        <QualityFunnel fromIso={range.fromIso} toIso={range.toIso} />
+        <QualityFunnel fromIso={range.fromIso} toIso={range.toIso} isaIds={range.isaIds} />
       </section>
 
       <section className="space-y-3">
@@ -282,7 +283,7 @@ export function Dashboard() {
         <TransferTable rows={details} onQaStatusChange={handleQaStatusChange} />
       </section>
 
-      <ValidationPanel fromIso={range.fromIso} toIso={range.toIso} />
+      <ValidationPanel fromIso={range.fromIso} toIso={range.toIso} isaIds={range.isaIds} />
 
       {error && (
         <div className="fixed bottom-4 right-4 rounded-lg border border-red-700 bg-red-950/80 px-3 py-2 text-sm text-red-200">

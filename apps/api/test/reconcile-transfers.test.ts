@@ -5,18 +5,25 @@ import type { Env } from "../src/env.js";
 interface TagEvent {
   tag: string;
   fub_person_id: number;
+  isa_user_id: number;
   occurred_at: string;
 }
 interface TransferEvent {
   fub_person_id: number;
+  isa_user_id: number;
   transferred_at: string;
   status: "monitoring" | "resolved" | "stale";
   transferred_to_agent_id: number | null;
+}
+interface IsaRow {
+  fub_user_id: number;
+  active: 0 | 1;
 }
 
 interface State {
   tagEvents: TagEvent[];
   transferEvents: TransferEvent[];
+  isas?: IsaRow[];
 }
 
 function inWindow(iso: string, fromIso: string, toIso: string): boolean {
@@ -24,12 +31,36 @@ function inWindow(iso: string, fromIso: string, toIso: string): boolean {
 }
 
 function makeEnv(state: State): Env {
-  /**
-   * Simulate the `WITH first_occurrence AS (...)` CTE: collapse the
-   * synthetic `tag_event_log` rows in `state.tagEvents` to one row per
-   * (tag, fub_person_id) pair using MIN(occurred_at).
-   */
-  function firstOccurrenceForSuccessful(): TagEvent[] {
+  const inferredIds = new Set<number>();
+  for (const e of state.tagEvents) inferredIds.add(e.isa_user_id);
+  for (const e of state.transferEvents) inferredIds.add(e.isa_user_id);
+  const isas =
+    state.isas ??
+    [...inferredIds].map((id) => ({
+      fub_user_id: id,
+      active: 1 as const,
+    }));
+  const activeIsaIds = new Set(
+    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
+  );
+
+  function parseInlineIsaFilter(sql: string, alias: "fo" | "te"): Set<number> | null {
+    const m = sql.match(new RegExp(`${alias}\\.isa_user_id IN \\(([^)]+)\\)`));
+    if (!m?.[1]) return null;
+    if (/^\?|,\?/.test(m[1].replace(/\s/g, "")) || m[1].includes("?")) {
+      return null; // production uses bound IN (?,?) — use bind params in the mock
+    }
+    const ids = m[1]
+      .split(",")
+      .map((p) => Number.parseInt(p.trim(), 10))
+      .filter((n) => Number.isFinite(n));
+    return ids.length > 0 ? new Set(ids) : null;
+  }
+
+  function filteredFirstOccurrence(
+    sql: string,
+    foIsaBind: number[] = [],
+  ): TagEvent[] {
     const grouped = new Map<number, TagEvent>();
     for (const e of state.tagEvents) {
       if (e.tag !== "ISA_TRANSFER_SUCCESSFUL") continue;
@@ -38,25 +69,70 @@ function makeEnv(state: State): Env {
         grouped.set(e.fub_person_id, e);
       }
     }
-    return [...grouped.values()];
+    const requiresActiveJoin = /INNER JOIN isas i ON i\.fub_user_id = fo\.isa_user_id AND i\.active = 1/i.test(
+      sql,
+    );
+    const isaFilter =
+      foIsaBind.length > 0
+        ? new Set(foIsaBind)
+        : parseInlineIsaFilter(sql, "fo");
+    return [...grouped.values()].filter((e) => {
+      if (requiresActiveJoin && !activeIsaIds.has(e.isa_user_id)) return false;
+      if (isaFilter && !isaFilter.has(e.isa_user_id)) return false;
+      return true;
+    });
+  }
+
+  function filteredTransfers(
+    sql: string,
+    fromIso: string,
+    toIso: string,
+    teIsaBind: number[] = [],
+  ): TransferEvent[] {
+    const requiresActiveJoin =
+      /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id AND src\.active = 1/i.test(
+        sql,
+      ) ||
+      /EXISTS \(SELECT 1 FROM isas src WHERE src\.fub_user_id = te\.isa_user_id AND src\.active = 1\)/i.test(
+        sql,
+      );
+    const isaFilter =
+      teIsaBind.length > 0
+        ? new Set(teIsaBind)
+        : parseInlineIsaFilter(sql, "te");
+    return state.transferEvents.filter((te) => {
+      if (!inWindow(te.transferred_at, fromIso, toIso)) return false;
+      if (requiresActiveJoin && !activeIsaIds.has(te.isa_user_id)) return false;
+      if (isaFilter && !isaFilter.has(te.isa_user_id)) return false;
+      return true;
+    });
   }
 
   function runScalar(sql: string, params: unknown[]): Record<string, unknown> {
     if (
-      /SELECT COUNT\(\*\) AS n\s+FROM first_occurrence fo\s+WHERE fo\.first_at >= \?/i.test(
+      /SELECT COUNT\(\*\) AS n\s+FROM filtered_first ff\s+WHERE ff\.first_at >= \?/i.test(
         sql,
       )
     ) {
-      const [from, to] = params as [string, string];
-      const n = firstOccurrenceForSuccessful().filter((e) =>
-        inWindow(e.occurred_at, from, to),
-      ).length;
+      // Binds: [...fo.isa IN (?,...), fromIso, toIso]
+      const from = String(params[params.length - 2] ?? "");
+      const to = String(params[params.length - 1] ?? "");
+      const extraIsaParams = (params as unknown[]).slice(0, -2) as number[];
+      const n = filteredFirstOccurrence(
+        sql,
+        extraIsaParams,
+      ).filter((e) => inWindow(e.occurred_at, from, to)).length;
       return { n };
     }
     if (/SUM\(CASE WHEN te\.status = 'resolved'/i.test(sql)) {
-      const [from, to] = params as [string, string];
-      const inWin = state.transferEvents.filter((te) =>
-        inWindow(te.transferred_at, from, to),
+      // Binds: [fromIso, toIso, ...te.isa IN (?,...)]
+      const from = String(params[0] ?? "");
+      const to = String(params[1] ?? "");
+      const inWin = filteredTransfers(
+        sql,
+        from,
+        to,
+        (params as number[]).slice(2) as number[],
       );
       return {
         received: inWin.filter(
@@ -66,36 +142,53 @@ function makeEnv(state: State): Env {
         stale_unreceived: inWin.filter((te) => te.status === "stale").length,
       };
     }
-    if (/FROM first_occurrence fo\s+LEFT JOIN transfer_events te/i.test(sql)) {
-      const [teFrom, teTo, tgFrom, tgTo] = params as [string, string, string, string];
-      const tags = firstOccurrenceForSuccessful().filter((e) =>
-        inWindow(e.occurred_at, tgFrom, tgTo),
+    if (/FROM filtered_first ff\s+LEFT JOIN transfer_events te/i.test(sql)) {
+      // Binds: [ ...foIds (k), teFrom, teTo, ...teIds (k), ffFrom, ffTo ] — length 2k+4
+      const p = params as unknown[];
+      const pLen = p.length;
+      const k = (pLen - 4) / 2;
+      if (!Number.isInteger(k) || k < 0) {
+        throw new Error(`unexpected taggedWithout param layout: len=${pLen}`);
+      }
+      const foIds = p.slice(0, k) as number[];
+      const teFrom = String(p[k]!);
+      const teTo = String(p[k + 1]!);
+      const teIds = p.slice(k + 2, k + 2 + k) as number[];
+      const ffFrom = String(p[k + 2 + k]!);
+      const ffTo = String(p[k + 2 + k + 1]!);
+      const tags = filteredFirstOccurrence(sql, foIds).filter((e) =>
+        inWindow(e.occurred_at, ffFrom, ffTo),
       );
+      const transfers = filteredTransfers(sql, teFrom, teTo, teIds);
       const n = tags.filter(
         (tg) =>
-          !state.transferEvents.some(
-            (te) =>
-              te.fub_person_id === tg.fub_person_id &&
-              inWindow(te.transferred_at, teFrom, teTo),
-          ),
+          !transfers.some((te) => te.fub_person_id === tg.fub_person_id),
       ).length;
       return { n };
     }
-    if (/FROM transfer_events te\s+LEFT JOIN first_occurrence fo/i.test(sql)) {
-      const [tgFrom, tgTo, teFrom, teTo] = params as [string, string, string, string];
-      const transfers = state.transferEvents.filter(
+    if (/FROM transfer_events te[\s\S]*LEFT JOIN filtered_first ff/i.test(sql)) {
+      // Binds: [ ...foIds (k), ffFrom, ffTo, teFrom, teTo, ...teIds (k) ] — length 2k+4
+      const p = params as unknown[];
+      const pLen = p.length;
+      const k = (pLen - 4) / 2;
+      if (!Number.isInteger(k) || k < 0) {
+        throw new Error(`unexpected receivedWithout param layout: len=${pLen}`);
+      }
+      const foIds = p.slice(0, k) as number[];
+      const ffFrom = String(p[k]!);
+      const ffTo = String(p[k + 1]!);
+      const teFrom = String(p[k + 2]!);
+      const teTo = String(p[k + 3]!);
+      const teIds = p.slice(k + 4) as number[];
+      const transfers = filteredTransfers(sql, teFrom, teTo, teIds).filter(
         (te) =>
-          te.status === "resolved" &&
-          te.transferred_to_agent_id != null &&
-          inWindow(te.transferred_at, teFrom, teTo),
+          te.status === "resolved" && te.transferred_to_agent_id != null,
+      );
+      const tags = filteredFirstOccurrence(sql, foIds).filter((tg) =>
+        inWindow(tg.occurred_at, ffFrom, ffTo),
       );
       const n = transfers.filter(
-        (te) =>
-          !firstOccurrenceForSuccessful().some(
-            (tg) =>
-              tg.fub_person_id === te.fub_person_id &&
-              inWindow(tg.occurred_at, tgFrom, tgTo),
-          ),
+        (te) => !tags.some((tg) => tg.fub_person_id === te.fub_person_id),
       ).length;
       return { n };
     }
@@ -150,12 +243,34 @@ describe("reconcileTransfers", () => {
   it("matches generated and received when every tag has a resolved transfer", async () => {
     const env = makeEnv({
       tagEvents: [
-        { tag: "ISA_TRANSFER_SUCCESSFUL", fub_person_id: 1, occurred_at: "2026-04-10T00:00:00Z" },
-        { tag: "ISA_TRANSFER_SUCCESSFUL", fub_person_id: 2, occurred_at: "2026-04-11T00:00:00Z" },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          occurred_at: "2026-04-10T00:00:00Z",
+        },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 2,
+          isa_user_id: 10,
+          occurred_at: "2026-04-11T00:00:00Z",
+        },
       ],
       transferEvents: [
-        { fub_person_id: 1, transferred_at: "2026-04-10T00:00:00Z", status: "resolved", transferred_to_agent_id: 100 },
-        { fub_person_id: 2, transferred_at: "2026-04-11T00:00:00Z", status: "resolved", transferred_to_agent_id: 100 },
+        {
+          fub_person_id: 1,
+          isa_user_id: 10,
+          transferred_at: "2026-04-10T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 100,
+        },
+        {
+          fub_person_id: 2,
+          isa_user_id: 10,
+          transferred_at: "2026-04-11T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 100,
+        },
       ],
     });
     const result = await reconcileTransfers(env, FROM, TO);
@@ -169,10 +284,21 @@ describe("reconcileTransfers", () => {
   it("counts in-flight monitoring rows separately", async () => {
     const env = makeEnv({
       tagEvents: [
-        { tag: "ISA_TRANSFER_SUCCESSFUL", fub_person_id: 1, occurred_at: "2026-04-10T00:00:00Z" },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          occurred_at: "2026-04-10T00:00:00Z",
+        },
       ],
       transferEvents: [
-        { fub_person_id: 1, transferred_at: "2026-04-10T00:00:00Z", status: "monitoring", transferred_to_agent_id: null },
+        {
+          fub_person_id: 1,
+          isa_user_id: 10,
+          transferred_at: "2026-04-10T00:00:00Z",
+          status: "monitoring",
+          transferred_to_agent_id: null,
+        },
       ],
     });
     const result = await reconcileTransfers(env, FROM, TO);
@@ -186,7 +312,12 @@ describe("reconcileTransfers", () => {
   it("flags taggedWithoutTransferEvent when a tag has no transfer in the window", async () => {
     const env = makeEnv({
       tagEvents: [
-        { tag: "ISA_TRANSFER_SUCCESSFUL", fub_person_id: 1, occurred_at: "2026-04-10T00:00:00Z" },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          occurred_at: "2026-04-10T00:00:00Z",
+        },
       ],
       transferEvents: [],
     });
@@ -198,7 +329,13 @@ describe("reconcileTransfers", () => {
     const env = makeEnv({
       tagEvents: [],
       transferEvents: [
-        { fub_person_id: 1, transferred_at: "2026-04-10T00:00:00Z", status: "resolved", transferred_to_agent_id: 100 },
+        {
+          fub_person_id: 1,
+          isa_user_id: 10,
+          transferred_at: "2026-04-10T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 100,
+        },
       ],
     });
     const result = await reconcileTransfers(env, FROM, TO);
@@ -209,12 +346,104 @@ describe("reconcileTransfers", () => {
   it("ignores rows outside the window", async () => {
     const env = makeEnv({
       tagEvents: [
-        { tag: "ISA_TRANSFER_SUCCESSFUL", fub_person_id: 1, occurred_at: "2026-03-31T00:00:00Z" },
-        { tag: "ISA_TRANSFER_SUCCESSFUL", fub_person_id: 2, occurred_at: "2026-05-01T00:00:00Z" },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          occurred_at: "2026-03-31T00:00:00Z",
+        },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 2,
+          isa_user_id: 10,
+          occurred_at: "2026-05-01T00:00:00Z",
+        },
       ],
       transferEvents: [],
     });
     const result = await reconcileTransfers(env, FROM, TO);
     expect(result.isaGeneratedTotal).toBe(0);
+  });
+
+  it("respects isaIds filter for both generated and received totals", async () => {
+    const env = makeEnv({
+      tagEvents: [
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          occurred_at: "2026-04-10T00:00:00Z",
+        },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 2,
+          isa_user_id: 11,
+          occurred_at: "2026-04-11T00:00:00Z",
+        },
+      ],
+      transferEvents: [
+        {
+          fub_person_id: 1,
+          isa_user_id: 10,
+          transferred_at: "2026-04-10T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 100,
+        },
+        {
+          fub_person_id: 2,
+          isa_user_id: 11,
+          transferred_at: "2026-04-11T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 101,
+        },
+      ],
+    });
+    const result = await reconcileTransfers(env, FROM, TO, { isaIds: [10] });
+    expect(result.isaGeneratedTotal).toBe(1);
+    expect(result.agentReceivedTotal).toBe(1);
+    expect(result.netMismatch).toBe(0);
+  });
+
+  it("excludes inactive ISAs by default", async () => {
+    const env = makeEnv({
+      isas: [
+        { fub_user_id: 10, active: 1 },
+        { fub_user_id: 11, active: 0 },
+      ],
+      tagEvents: [
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          occurred_at: "2026-04-10T00:00:00Z",
+        },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 2,
+          isa_user_id: 11,
+          occurred_at: "2026-04-11T00:00:00Z",
+        },
+      ],
+      transferEvents: [
+        {
+          fub_person_id: 1,
+          isa_user_id: 10,
+          transferred_at: "2026-04-10T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 100,
+        },
+        {
+          fub_person_id: 2,
+          isa_user_id: 11,
+          transferred_at: "2026-04-11T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 101,
+        },
+      ],
+    });
+    const result = await reconcileTransfers(env, FROM, TO);
+    expect(result.isaGeneratedTotal).toBe(1);
+    expect(result.agentReceivedTotal).toBe(1);
+    expect(result.netMismatch).toBe(0);
   });
 });

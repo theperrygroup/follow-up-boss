@@ -40,7 +40,7 @@ defaults.
 | `rollingAverageWindows.week`     | `4`     | 4-bucket trailing mean (≈ 1 month)                              |
 | `rollingAverageWindows.month`    | `3`     | 3-bucket trailing mean (≈ 1 quarter)                            |
 | `minCallDurationSeconds`         | `60`    | Used by quality funnel `qualifying_call` stage                  |
-| `qaApprovedRequiredForFunnel`    | `false` | If `true`, only `qa_status='approved'` rows count for `qa_approved` stage |
+| `qaApprovedRequiredForFunnel`    | `false` | If `true`, only `qa_status='approved'` rows count for `accepted_by_agent` (and therefore `qualifying_call`) |
 
 ## Reconciliation report
 
@@ -52,12 +52,12 @@ render. The same shape is shipped to the SPA in
 
 | Bucket                       | Source                                                                   | Operational meaning                                                                 |
 | ---------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- |
-| `isaGeneratedTotal`          | `tag_events WHERE tag = 'ISA_TRANSFER_SUCCESSFUL'`                       | The canonical ISA-side total. Used by the pace chart and ISA leaderboard.           |
+| `isaGeneratedTotal`          | first-occurrence `tag_event_log` rows where `tag = 'ISA_TRANSFER_SUCCESSFUL'` | The canonical ISA-side total. Used by the pace chart and ISA leaderboard.           |
 | `agentReceivedTotal`         | `transfer_events WHERE status='resolved' AND transferred_to_agent_id IS NOT NULL` | The canonical agent-side total. Used by the agent leaderboard.                |
 | `inFlightMonitoring`         | `transfer_events WHERE status='monitoring'`                              | Transfer started, no agent attached yet, monitoring cron still watching.            |
 | `staleUnreceived`            | `transfer_events WHERE status='stale'`                                   | Monitoring window expired with no agent — known leakage to investigate.             |
-| `taggedWithoutTransferEvent` | `tag_events LEFT JOIN transfer_events ON person/window WHERE te.id IS NULL` | Pre-webhook history (33 such events from the historical reconcile), or webhook drift. |
-| `receivedWithoutTag`         | `transfer_events LEFT JOIN tag_events ON person/window WHERE tg.id IS NULL` | Resolved transfer with no `ISA_TRANSFER_SUCCESSFUL` tag in the window — race condition on tag application. |
+| `taggedWithoutTransferEvent` | first-occurrence `tag_event_log` LEFT JOIN `transfer_events` ON person/window WHERE `te.id IS NULL` | Pre-webhook history or webhook drift. |
+| `receivedWithoutTag`         | `transfer_events` LEFT JOIN first-occurrence `tag_event_log` ON person/window WHERE `tg.id IS NULL` | Resolved transfer with no `ISA_TRANSFER_SUCCESSFUL` tag in the window — race condition on tag application. |
 | `netMismatch`                | `isaGeneratedTotal - agentReceivedTotal`                                 | The number a manager should ask about; the four buckets above explain why it's nonzero. |
 
 **Why we surface the mismatch instead of reconciling silently:**
@@ -93,7 +93,7 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
 - **Caveats.**
   - Empty buckets (no observations) render as **gaps**, never zeros,
     because we cannot infer "ISA was active and produced 0" from
-    `tag_events` alone.
+    first-occurrence `tag_event_log` rows alone.
   - Team P25/P75 is computed across the **visible ISA set**, not the
     historical universe.
 
@@ -150,9 +150,10 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
 - **Caveats.**
   - Triangles only render when the range includes ≥ 2 calendar days
     (a single day cannot have a trend).
-  - Metric toggle (successful vs touches) is a frontend filter; the
-    backend computes both candidates from the same `tag_events` table
-    so the toggle never causes the leaderboard and heatmap to disagree.
+  - Metric toggle (successful vs touches) is sent as a backend query
+    param; both modes read first-occurrence rows from `tag_event_log`
+    (successful-only vs all ISA tags), so the toggle never causes the
+    leaderboard and heatmap to disagree.
 
 ### `quality_funnel` — Transfer Quality Funnel _(status: watch)_
 
@@ -174,7 +175,8 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
   - Stages 5-12 require ingestion of FUB appointments, deals, and
     lifecycle events; the backlog item to subscribe to those webhooks
     is the trigger for promoting them from `pending` to `verified`.
-  - Stage attribution joins `tag_events` to `transfer_events` on
+  - Stage attribution joins stage-1 first-occurrence rows from
+    `tag_event_log` to `transfer_events` on
     `(person_id, day-in-APP_TZ)`; if both events fired across midnight
     in tz the row may attach to the wrong day. This is acceptable for
     the funnel because the funnel reports counts per range, not
@@ -212,11 +214,11 @@ panel.
   ISA action) and a resolved `transfer_events` row (an agent acceptance).
   Different charts were silently using different ones, which is why the
   ISA and agent totals never matched.
-- **Resolution.** `ISA_TRANSFER_SUCCESSFUL` `tag_events` is **canonical
-  for ISA performance** (everything on the chart, the leaderboard, and
-  the heatmap). The agent leaderboard uses `resolved transfer_events`
-  for receive-side counts. The reconciliation route exposes the
-  difference so neither view inflates.
+- **Resolution.** `ISA_TRANSFER_SUCCESSFUL` first-occurrence rows from
+  `tag_event_log` are **canonical for ISA performance** (everything on
+  the chart, the leaderboard, and the heatmap). The agent leaderboard
+  uses `resolved transfer_events` for receive-side counts. The
+  reconciliation route exposes the difference so neither view inflates.
 
 ### Frontend bucketed in browser local time, backend bucketed in `APP_TZ`
 

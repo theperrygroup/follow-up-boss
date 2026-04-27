@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReconcileResult } from "@fub-isa/shared/types";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 
 type Phase =
   | { kind: "idle" }
@@ -22,6 +23,14 @@ export function ReconcileButton() {
   const [open, setOpen] = useState<boolean>(false);
   const [elapsedMs, setElapsedMs] = useState<number>(0);
   const tickRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (phase.kind !== "running") {
@@ -48,13 +57,17 @@ export function ReconcileButton() {
     setPhase({ kind: "running", startedAt: Date.now() });
     try {
       const r = await api.reconcileTags();
-      setPhase({ kind: "success", result: r.result, finishedAt: new Date() });
+      if (mountedRef.current) {
+        setPhase({ kind: "success", result: r.result, finishedAt: new Date() });
+      }
     } catch (err) {
-      setPhase({
-        kind: "error",
-        message: (err as Error).message,
-        finishedAt: new Date(),
-      });
+      if (mountedRef.current) {
+        setPhase({
+          kind: "error",
+          message: getErrorMessage(err),
+          finishedAt: new Date(),
+        });
+      }
     }
   };
 
@@ -112,11 +125,11 @@ function ReconcilePanel({
               Reconcile with FUB
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Pulls every ISA-tagged person from Follow Up Boss, syncs the
-              state table <code className="text-slate-300">tag_events</code>,
-              appends missing <code className="text-slate-300">tag_event_log</code>{" "}
-              rows (for date-range KPIs), repaires stored tag baselines when
-              ghosts are removed, and deletes ghost
+              Pulls every ISA-tagged person from Follow Up Boss, syncs{" "}
+              <code className="text-slate-300">tag_events</code>, appends any
+              missing <code className="text-slate-300">tag_event_log</code> rows
+              (date-range KPIs), realigns stored lead tag baselines when ghost
+              rows are removed, and deletes ghost
               <code className="text-slate-300"> tag_events</code>. Idempotent
               and safe to re-run.
             </p>
@@ -205,12 +218,12 @@ function ResultDetails({
   return (
     <div className="space-y-4">
       <p className="text-xs text-slate-500">
-        Finished at {finishedAt.toLocaleString()} ·{" "}
+        <span className="text-slate-300">Wall time</span>{" "}
         {formatElapsed(result.durationMs)} · {result.fubApiCalls} FUB API
-        call(s).
+        call(s) · finished {finishedAt.toLocaleString()}.
       </p>
 
-      <Section title="Tag events">
+      <Section title="Tag state (tag_events)">
         <Row label="Inserted (FUB had it, D1 didn’t)" value={result.tagEventsInserted} highlight />
         <Row
           label="Ghosts deleted (D1 had it, FUB no longer reports it)"
@@ -219,6 +232,14 @@ function ResultDetails({
         />
         <Row label="Already in sync" value={result.tagEventsAlreadyPresent} muted />
         <Row label="FUB candidates total" value={result.tagEventsCandidates} muted />
+      </Section>
+
+      <Section title="Event log (KPIs, 0008)">
+        <Row
+          label="tag_event_log rows appended"
+          value={result.tagEventLogAppended}
+          highlight={result.tagEventLogAppended > 0}
+        />
       </Section>
 
       <Section title="Leads (profile cache)">
@@ -232,10 +253,18 @@ function ResultDetails({
           value={result.leadsTagStatePreserved}
           muted
         />
+        <Row
+          label="tag_state_json realigned (after ghost removal)"
+          value={result.leadsTagStateGhostsRepaired}
+          highlight={result.leadsTagStateGhostsRepaired > 0}
+        />
       </Section>
 
-      <Section title="ISAs">
-        <Row label="Upserted" value={result.isasUpserted} />
+      <Section title="ISAs (catalog)">
+        <Row
+          label="Assignees upserted (not necessarily new rows)"
+          value={result.isasUpserted}
+        />
       </Section>
 
       <Section title="occurred_at proxy histogram">

@@ -33,6 +33,6 @@ INSERT INTO settings (key, value_json) VALUES
     'week', 4,
     'month', 3
   )),
-  ('minCallDurationSeconds', json_quote(60)),
-  ('qaApprovedRequiredForFunnel', json_quote(0))
+  ('minCallDurationSeconds', json('60')),
+  ('qaApprovedRequiredForFunnel', json('false'))
 ON CONFLICT(key) DO NOTHING;

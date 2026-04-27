@@ -11,19 +11,20 @@
  *
  * The verified-stage queries form a strict pipeline:
  *
- *   1. transfer_made       — `tag_events.tag = 'ISA_TRANSFER_SUCCESSFUL'`
+ *   1. transfer_made       — first-occurrence `tag_event_log` row where
+ *      `tag = 'ISA_TRANSFER_SUCCESSFUL'`
  *   2. connected_to_agent  — same window, joined to `transfer_events`
  *      by `(fub_person_id, transferred_at ≈ tag occurred_at)`
  *      AND `transferred_to_agent_id IS NOT NULL`.
  *   3. accepted_by_agent   — adds `transfer_events.status = 'resolved'`.
  *   4. qualifying_call     — adds at least one `calls` row whose
- *      `duration_seconds >= settings.minCallDurationSeconds` linked
- *      to the transfer event (or, if no link, attached to the same
- *      person within the monitor window).
+ *      `duration_seconds >= settings.minCallDurationSeconds` and is
+ *      linked to the transfer event's id (`calls.transfer_event_id = te.id`)
+ *      so we only count call evidence tied to that acceptance.
  *
- * Each downstream stage's count is therefore monotonically <= the
- * preceding stage's count (modulo data anomalies, which the
- * validation panel surfaces separately).
+ * Stages 2–3 dedupe to at most one (person, local day) per stage so
+ * multiple `transfer_events` for the same person/day cannot make
+ * downstream stages exceed upstream counts.
  */
 
 import type { Env } from "../env.js";
@@ -65,14 +66,29 @@ export interface QualityFunnelResponse {
   stages: QualityStage[];
 }
 
+export interface QualityFunnelOptions {
+  isaIds?: number[];
+}
+
 export async function computeQualityFunnel(
   env: Env,
   fromIso: string,
   toIso: string,
+  options: QualityFunnelOptions = {},
 ): Promise<QualityFunnelResponse> {
   const settings = await loadSettings(env);
   const minDur = settings.minCallDurationSeconds;
+  const qaApprovedRequired = settings.qaApprovedRequiredForFunnel;
   const tz = env.APP_TZ || "UTC";
+  const filterIsaIds = (options.isaIds ?? []).filter((id) => Number.isInteger(id));
+  const stagePlaceholders = filterIsaIds.map(() => "?").join(",");
+  const stageIsaClause = stagePlaceholders
+    ? ` AND fo.isa_user_id IN (${stagePlaceholders})`
+    : "";
+  const transferPlaceholders = filterIsaIds.map(() => "?").join(",");
+  const transferIsaClause = transferPlaceholders
+    ? ` AND te.isa_user_id IN (${transferPlaceholders})`
+    : "";
 
   const catalog = await env.DB.prepare(
     `SELECT ord, key, label, status, hint, source
@@ -133,8 +149,11 @@ export async function computeQualityFunnel(
      INNER JOIN isas i
        ON i.fub_user_id = fo.isa_user_id AND i.active = 1
      WHERE fo.first_at >= ? AND fo.first_at < ?
-       AND fo.isa_user_id IS NOT NULL`,
-  ).bind(fromIso, toIso).all<{
+       AND fo.isa_user_id IS NOT NULL
+       ${stageIsaClause}`,
+  )
+    .bind(fromIso, toIso, ...filterIsaIds)
+    .all<{
     person_id: number;
     occurred_at: string;
   }>();
@@ -162,36 +181,52 @@ export async function computeQualityFunnel(
             te.fub_person_id AS person_id,
             te.transferred_at AS transferred_at,
             te.transferred_to_agent_id AS agent_id,
-            te.status AS status
+            te.status AS status,
+            te.qa_status AS qa_status
      FROM transfer_events te
      INNER JOIN isas src
        ON src.fub_user_id = te.isa_user_id AND src.active = 1
-     WHERE te.transferred_at >= ? AND te.transferred_at < ?`,
-  ).bind(fromIso, toIso).all<{
+     WHERE te.transferred_at >= ? AND te.transferred_at < ?
+       ${transferIsaClause}`,
+  )
+    .bind(fromIso, toIso, ...filterIsaIds)
+    .all<{
     transfer_event_id: number;
     person_id: number;
     transferred_at: string;
     agent_id: number | null;
     status: "monitoring" | "resolved" | "stale";
+    qa_status: "pending" | "approved" | "rejected";
   }>();
 
+  const connectedSeen = new Set<string>();
+  const acceptedSeen = new Set<string>();
   const acceptedEventIds: number[] = [];
   for (const row of stageTE.results ?? []) {
     const day = formatLocalDay(dayFmt, row.transferred_at);
     const key = `${row.person_id}|${day}`;
     if (!personDayHits.has(key)) continue;
     if (row.agent_id !== null) {
-      counts.connected_to_agent += 1;
-      if (day && dayIndex.has(day)) {
-        perDay.connected_to_agent[dayIndex.get(day)!] =
-          (perDay.connected_to_agent[dayIndex.get(day)!] ?? 0) + 1;
+      if (!connectedSeen.has(key)) {
+        connectedSeen.add(key);
+        counts.connected_to_agent += 1;
+        if (day && dayIndex.has(day)) {
+          perDay.connected_to_agent[dayIndex.get(day)!] =
+            (perDay.connected_to_agent[dayIndex.get(day)!] ?? 0) + 1;
+        }
       }
       if (row.status === "resolved") {
-        counts.accepted_by_agent += 1;
-        acceptedEventIds.push(row.transfer_event_id);
-        if (day && dayIndex.has(day)) {
-          perDay.accepted_by_agent[dayIndex.get(day)!] =
-            (perDay.accepted_by_agent[dayIndex.get(day)!] ?? 0) + 1;
+        if (qaApprovedRequired && row.qa_status !== "approved") {
+          continue;
+        }
+        if (!acceptedSeen.has(key)) {
+          acceptedSeen.add(key);
+          counts.accepted_by_agent += 1;
+          acceptedEventIds.push(row.transfer_event_id);
+          if (day && dayIndex.has(day)) {
+            perDay.accepted_by_agent[dayIndex.get(day)!] =
+              (perDay.accepted_by_agent[dayIndex.get(day)!] ?? 0) + 1;
+          }
         }
       }
     }
@@ -201,7 +236,7 @@ export async function computeQualityFunnel(
   // exceeds `minCallDurationSeconds`. We only inspect calls linked
   // (via FK) to the accepted transfer events to avoid double-counting
   // unrelated calls within the same monitor window.
-  if (acceptedEventIds.length > 0 && minDur > 0) {
+  if (acceptedEventIds.length > 0) {
     const placeholders = acceptedEventIds.map(() => "?").join(",");
     const callRows = await env.DB.prepare(
       `SELECT te.id AS transfer_event_id,
@@ -217,7 +252,7 @@ export async function computeQualityFunnel(
       max_duration: number | null;
     }>();
     for (const row of callRows.results ?? []) {
-      if ((row.max_duration ?? 0) >= minDur) {
+      if ((row.max_duration ?? -1) >= minDur) {
         counts.qualifying_call += 1;
         const day = formatLocalDay(dayFmt, row.transferred_at);
         if (day && dayIndex.has(day)) {
@@ -275,7 +310,7 @@ export async function computeQualityFunnel(
     from: fromIso,
     to: toIso,
     min_call_duration_seconds: minDur,
-    qa_approved_required: settings.qaApprovedRequiredForFunnel,
+    qa_approved_required: qaApprovedRequired,
     stages,
   };
 }

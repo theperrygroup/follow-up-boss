@@ -8,9 +8,19 @@ const PBKDF2_SALT_BYTES = 16;
 const COOKIE_NAME = "auth";
 const COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60;
 
-const FAILED_LOGIN_DUMMY_HASH = `pbkdf2$${PBKDF2_ITERATIONS}$${"0".repeat(
-  PBKDF2_SALT_BYTES * 2,
-)}$${"0".repeat(PBKDF2_HASH_BYTES * 2)}`;
+function formatPbkdf2Record(
+  iterations: number,
+  saltHex: string,
+  hashHex: string,
+): string {
+  return ["pbkdf2", String(iterations), saltHex, hashHex].join("$");
+}
+
+const FAILED_LOGIN_DUMMY_HASH = formatPbkdf2Record(
+  PBKDF2_ITERATIONS,
+  "0".repeat(PBKDF2_SALT_BYTES * 2),
+  "0".repeat(PBKDF2_HASH_BYTES * 2),
+);
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -105,7 +115,7 @@ async function pbkdf2(
 export async function hashPassword(password: string): Promise<string> {
   const salt = crypto.getRandomValues(new Uint8Array(PBKDF2_SALT_BYTES));
   const hash = await pbkdf2(password, salt, PBKDF2_ITERATIONS, PBKDF2_HASH_BYTES);
-  return `pbkdf2$${PBKDF2_ITERATIONS}$${bytesToHex(salt)}$${bytesToHex(hash)}`;
+  return formatPbkdf2Record(PBKDF2_ITERATIONS, bytesToHex(salt), bytesToHex(hash));
 }
 
 export async function verifyPassword(
