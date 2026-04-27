@@ -11,6 +11,12 @@
 
 ---
 
+### 2026-04-27: SPA catch blocks use `getErrorMessage(unknown)` only
+**Decided:** Every `apps/web` `catch` / `.catch` path that surfaces a string to the user (or to `setError`, context error state, or thrown re-wraps) must extract the message with `getErrorMessage(err)` from [apps/web/src/lib/errors.ts](apps/web/src/lib/errors.ts) — not `(err as Error).message` or ad-hoc casts.
+**Reason:** Rejections may be strings, `Error` instances, or other values; the cast is both incorrect at type level and can yield empty or misleading UI text. One helper centralizes the behavior (`instanceof Error`, `typeof err === "string"`, `JSON.stringify` / `String` fallbacks) and matches the audit’s `api.ts` JSON error-body work.
+**Rejected alternatives:** Per-component `String(err)` only (loses `Error.message` for real errors); leaving a mix of cast and helper (inconsistent operator experience).
+**Do not suggest:** Reintroducing `(err as Error).message` in new or existing dashboard code without a concrete exception type guarantee.
+
 ### 2026-04-27: Dashboard transfer metrics enforce one filter contract end-to-end (`tag_event_log` + active ISA + optional `isaIds`)
 **Decided:** Treat first-occurrence `tag_event_log` as the canonical ISA-side date-range source in production and enforce one filter contract for all related APIs: default scope is active ISAs, optional `isaIds` narrows that scope consistently. Concretely: `reconcileTransfers(...)` now filters both ISA-generated and agent-received sides with the same active-ISA + optional `isaIds` rules; `/api/stats/reconciliation` and `/api/stats/quality-funnel` accept `isaIds`/`isaId`; `computeAgentPace` and `computeAgentAcceptanceRates` accept optional `isaIds`; and `/api/admin/validation` threads `isaIds` into its reconciliation snapshot. On the SPA side, reconciliation/funnel/validation calls now always forward the selected ISA chips. The first-occurrence bootstrap is now live: remote backfill applied and the Worker/Pages were redeployed.
 **Reason:** The audit found scope drift where visible ISA filters did not consistently apply across funnel/reconciliation/agent acceptance paths, which caused KPI/chart mismatches for the same date range. A single contract ("active ISAs by default, optional explicit subset") removes hidden denominator differences and makes reconciliation interpretable.

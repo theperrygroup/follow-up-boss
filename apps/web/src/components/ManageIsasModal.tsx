@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { IsaRow } from "@fub-isa/shared/types";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 
 interface Props {
   open: boolean;
@@ -29,7 +30,7 @@ export function ManageIsasModal({ open, onClose }: Props) {
         setRows(r.rows);
         setLastRefreshedAt(new Date());
       })
-      .catch((err) => !cancelled && setError((err as Error).message))
+      .catch((err) => !cancelled && setError(getErrorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -74,7 +75,7 @@ export function ManageIsasModal({ open, onClose }: Props) {
       setRows(r.rows);
       setLastRefreshedAt(new Date());
     } catch (err) {
-      setError((err as Error).message);
+      setError(getErrorMessage(err));
     } finally {
       setSyncing(false);
     }
@@ -101,7 +102,7 @@ export function ManageIsasModal({ open, onClose }: Props) {
           r.fub_user_id === id ? { ...r, active: prevActive } : r,
         ),
       );
-      setError((err as Error).message);
+      setError(getErrorMessage(err));
     } finally {
       setSavingIds((cur) => {
         const n = new Set(cur);

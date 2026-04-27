@@ -10,6 +10,7 @@ import type {
 import { AgentReceiveLeaderboard } from "../components/AgentReceiveLeaderboard.js";
 import { useAuth } from "../components/AuthGate.js";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 import { KpiStrip } from "../components/KpiStrip.js";
 import { Leaderboard } from "../components/Leaderboard.js";
 import { LiveFeed } from "../components/LiveFeed.js";
@@ -60,7 +61,7 @@ export function Dashboard() {
       .then((r) => {
         if (!cancelled) setIsas(r.rows);
       })
-      .catch((err) => !cancelled && setError((err as Error).message));
+      .catch((err) => !cancelled && setError(getErrorMessage(err)));
     return () => {
       cancelled = true;
     };
@@ -101,7 +102,7 @@ export function Dashboard() {
         setAgentLeaderboard(lb.agent_rows);
         setDetails(det.rows);
       })
-      .catch((err) => !cancelled && setError((err as Error).message))
+      .catch((err) => !cancelled && setError(getErrorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
     return () => {
       cancelled = true;
@@ -137,7 +138,7 @@ export function Dashboard() {
         );
       } catch (err) {
         setDetails(previous);
-        setError((err as Error).message);
+        setError(getErrorMessage(err));
       }
     },
     [details],
@@ -173,7 +174,7 @@ export function Dashboard() {
       });
       setExportOpen(false);
     } catch (err) {
-      setError((err as Error).message);
+      setError(getErrorMessage(err));
     } finally {
       setExportingCsv(false);
     }

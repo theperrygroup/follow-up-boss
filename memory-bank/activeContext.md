@@ -15,8 +15,15 @@ isolate `POST /api/admin/reconcile-tags` rate limit (429, 2 minutes); web
 QualityFunnel / ValidationPanel / AgentReceiveLeaderboard / HourlyHeatmap;
 `ReconcileButton` unmount guard; test mocks aligned with `INNER JOIN isas` +
 bound params; `paceChartColors.ts` extracted so Vite code-splits
-`TransferPaceChart` (~214 kB main + ~410 kB chart chunk). Verification: Vitest
-**186/186**, `npm run typecheck`, `npm -w apps/web run build` green.
+`TransferPaceChart` (~214 kB main + ~410 kB chart chunk). A follow-up **optional
+consistency sweep** completed the same `getErrorMessage` pattern in
+[apps/web/src/pages/Dashboard.tsx](apps/web/src/pages/Dashboard.tsx),
+[LiveFeed.tsx](apps/web/src/components/LiveFeed.tsx),
+[SettingsModal.tsx](apps/web/src/components/SettingsModal.tsx),
+[ManageIsasModal.tsx](apps/web/src/components/ManageIsasModal.tsx), and
+[settings.tsx](apps/web/src/lib/settings.tsx) (no remaining `err as Error` usage
+in `apps/web` source). Verification: Vitest **186/186**, `npm run typecheck`,
+`npm -w apps/web run build` green.
 
 `tag_events` and `tag_event_log` have been split into "current state" vs
 "event history" (migration `0008_tag_event_log.sql`, plan
@@ -167,6 +174,15 @@ Live cookie auth is now in production. v2 self-service password reset is
   `peopleUpdated` drift becomes routine.
 
 ## Last Completed
+
+- **Web `getErrorMessage` consistency sweep (2026-04-27, same branch as the full
+  audit).** Replaced all remaining `(err as Error).message` usages with
+  `getErrorMessage(err)` from [apps/web/src/lib/errors.ts](apps/web/src/lib/errors.ts)
+  in Dashboard, Live Feed, both modals (Settings + Manage ISAs), and
+  `SettingsProvider` / `useSettings` catch paths (optional follow-up to the
+  audit; Cursor plan `optional_geterrormessage_sweep`). Verification: no
+  `err as Error` in `apps/web` source; `npm run typecheck` and
+  `npm --workspace apps/web run build` clean.
 
 - **Dashboard transfer metric accuracy implementation (2026-04-27, deployed).**
   Plan source:

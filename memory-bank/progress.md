@@ -9,6 +9,16 @@
       settings D1 row sanitization; reconcile route throttle; `apps/web` error
       handling + refetch behavior; `paceChartColors` + lazy `TransferPaceChart`
       chunk. Tests: 186/186 `apps/api` Vitest; typecheck + web build clean.
+- [x] **Web `getErrorMessage` sweep (2026-04-27, optional; Cursor plan
+      `optional_geterrormessage_sweep`).** Extended
+      [apps/web/src/lib/errors.ts](apps/web/src/lib/errors.ts) `getErrorMessage`
+      to all remaining catch paths: [Dashboard.tsx](apps/web/src/pages/Dashboard.tsx),
+      [LiveFeed.tsx](apps/web/src/components/LiveFeed.tsx),
+      [SettingsModal.tsx](apps/web/src/components/SettingsModal.tsx),
+      [ManageIsasModal.tsx](apps/web/src/components/ManageIsasModal.tsx),
+      [settings.tsx](apps/web/src/lib/settings.tsx). No `(err as Error).message`
+      stragglers in `apps/web` source. Verification: root typecheck + web build
+      clean.
 
 ### Python SDK (Hephaestus)
 

@@ -12,6 +12,7 @@ import {
   type DashboardSettings,
 } from "@fub-isa/shared/dashboard-config";
 import { api } from "./api.js";
+import { getErrorMessage } from "./errors.js";
 
 /**
  * Shared dashboard settings context. The first render shows the static
@@ -70,7 +71,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setError(null);
     } catch (err) {
       setStatus("error");
-      setError((err as Error).message);
+      setError(getErrorMessage(err));
     }
   }, []);
 
@@ -95,7 +96,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         return next;
       } catch (err) {
         setSettings(previous);
-        setError((err as Error).message);
+        setError(getErrorMessage(err));
         throw err;
       }
     },

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
 import type { IsaTag } from "@fub-isa/shared/tags";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 import { fubLeadUrl } from "../lib/fub.js";
 import { FubLeadLink } from "./FubLeadLink.js";
 
@@ -34,7 +35,7 @@ export function LiveFeed() {
           setError(null);
         }
       } catch (err) {
-        if (!cancelled) setError((err as Error).message);
+        if (!cancelled) setError(getErrorMessage(err));
       } finally {
         if (!cancelled) {
           setLoading(false);

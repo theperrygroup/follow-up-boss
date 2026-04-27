@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
+import { getErrorMessage } from "../lib/errors.js";
 import { useSettings } from "../lib/settings.js";
 
 interface Props {
@@ -69,7 +70,7 @@ export function SettingsModal({ open, onClose }: Props) {
       await saveSettings(patch);
       setSavedAt(Date.now());
     } catch (err) {
-      setError((err as Error).message);
+      setError(getErrorMessage(err));
     } finally {
       setSaving(false);
     }
