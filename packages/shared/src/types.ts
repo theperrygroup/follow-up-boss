@@ -66,6 +66,63 @@ export interface TransferStatBucket {
   count: number;
 }
 
+/**
+ * Response shape for `/api/stats/pace`. Every numeric field is a "transfers
+ * per day" rate so hourly, daily, weekly, and monthly views are directly
+ * comparable on the same axis. `null` slots mean "no observation" and must
+ * be rendered as gaps -- the chart never interpolates.
+ *
+ * Layout:
+ *   - `buckets`: stable, sorted bucket keys (DST-safe in `APP_TZ`).
+ *   - `series[i].raw[j]`: ISA i's raw daily-pace at bucket j.
+ *   - `series[i].smoothed[j]`: trailing rolling-mean (window from settings).
+ *   - `series[i].trend[j]`: OLS-fit trendline value at bucket j.
+ *   - `team.median[j]` / `p25[j]` / `p75[j]`: cross-sectional stats across
+ *      ISAs at bucket j (active ISAs only; no historical phantoms).
+ *   - `team.trend[j]`: trendline of the team-median series.
+ *   - `thresholds`: copied from the active settings so the chart can render
+ *      bands without an extra round-trip.
+ */
+export interface PaceSeries {
+  isa_user_id: number;
+  isa_name: string | null;
+  raw: Array<number | null>;
+  smoothed: Array<number | null>;
+  trend: Array<number | null>;
+  trendSlope: number | null;
+}
+
+export interface TeamPaceSeries {
+  median: Array<number | null>;
+  p25: Array<number | null>;
+  p75: Array<number | null>;
+  trend: Array<number | null>;
+  trendSlope: number | null;
+}
+
+export interface PaceResponse {
+  from: string;
+  to: string;
+  granularity: "hour" | "day";
+  smoothingWindow: number;
+  buckets: string[];
+  series: PaceSeries[];
+  team: TeamPaceSeries;
+  thresholds: {
+    minDailyTransfers: number;
+    targetDailyTransfers: number;
+    stretchDailyTransfers: number;
+    exceptionalDailyTransfers: number;
+  };
+}
+
+/**
+ * Trend direction relative to the OLS slope of the smoothed
+ * daily-pace series. Computed on the backend so the leaderboard,
+ * sparkline arrows, and pace chart all agree.
+ */
+export type TrendDirection = "up" | "down" | "flat";
+
 export interface LeaderboardRow {
   isa_user_id: number;
   isa_name: string | null;
@@ -76,12 +133,55 @@ export interface LeaderboardRow {
   recycled: number;
   viewed: number;
   total_touches: number;
+  /**
+   * Successful transfers / day, computed by dividing the row's
+   * `successful` count by the number of calendar days in the visible
+   * range (so it stays comparable across hour/day/week views). `null`
+   * when the range is empty.
+   */
+  transfers_per_day: number | null;
+  /**
+   * `transfers_per_day / settings.thresholds.targetDailyTransfers`.
+   * 1.0 == hitting target. `null` when the target is unset or the
+   * daily pace is unknown.
+   */
+  pct_of_target: number | null;
+  /** Slope of the OLS regression on the daily-pace series. */
+  trend_slope: number | null;
+  /** Discrete classification of `trend_slope` for fast UI badges. */
+  trend_direction: TrendDirection | null;
+  /**
+   * Smoothed daily-pace samples, one per bucket of the active range,
+   * rendered as a tiny sparkline next to the trend arrow. `null` slots
+   * are gaps. Always aligned with `PaceResponse.buckets` so a future
+   * tooltip can cross-reference the main chart.
+   */
+  sparkline: Array<number | null>;
 }
 
 export interface AgentReceiveLeaderboardRow {
   agent_user_id: number;
   agent_name: string | null;
   transfers_received: number;
+  /**
+   * `transfers_received / daysInRange`. Mirrors the ISA leaderboard's
+   * `transfers_per_day` so management can compare load on the receiving
+   * side using the same units. `null` for empty ranges.
+   */
+  transfers_per_day: number | null;
+  /**
+   * Resolved transfers with an agent_id divided by all transfer_events
+   * for this agent (resolved + monitoring + stale). `null` when no
+   * transfer_events were attempted toward this agent in the window
+   * (typical for historical rows that pre-date webhook coverage).
+   */
+  acceptance_rate: number | null;
+  /** Slope of OLS regression on the receiving daily-pace series. */
+  trend_slope: number | null;
+  /** Discrete classification of `trend_slope`. */
+  trend_direction: TrendDirection | null;
+  /** Smoothed daily-pace samples, one per bucket. */
+  sparkline: Array<number | null>;
 }
 
 export interface LeaderboardResponse {
@@ -127,6 +227,156 @@ export interface ReconcileResult {
     created: number;
     now: number;
   };
+}
+
+/**
+ * Reconciliation between ISA-generated transfers (`ISA_TRANSFER_SUCCESSFUL`
+ * tag in `tag_events`) and Agent-received transfers (resolved
+ * `transfer_events` rows). The two sources never quite line up because:
+ *   - some tag events fire before the matching `transfer_events` row is
+ *     monitored to `resolved` (still in flight);
+ *   - some tag events have no `transfer_events` row at all (pre-webhook
+ *     historical rows; user manually applied the tag without a real
+ *     transfer);
+ *   - some `transfer_events` resolved rows have no matching tag in the
+ *     same window (assigned-out transfer landed but the ISA forgot to
+ *     tag, or vice versa).
+ *
+ * The `/api/stats/reconciliation` route returns this object so the
+ * Agent leaderboard footer can show "Generated 42 / Received 38, 3 in
+ * monitoring + 1 untagged" and the validation panel can flag the
+ * underlying root cause.
+ */
+/**
+ * Hourly heatmap response. Rows are ISAs (sorted by total
+ * descending), each carrying 24 hour-of-day cells. Each cell has a
+ * raw count plus an OLS slope and direction over the range's
+ * calendar days, so the UI can render a per-cell trend triangle that
+ * communicates whether that (ISA, hour) pair is improving over time.
+ *
+ * Bucketing uses `APP_TZ` (default "America/Denver") so a 7am call
+ * in Denver always counts toward the 7am column even across DST.
+ */
+export interface HeatmapCell {
+  hour: number;
+  count: number;
+  trend_slope: number | null;
+  trend_direction: TrendDirection | null;
+}
+
+export interface HeatmapRow {
+  isa_user_id: number;
+  isa_name: string | null;
+  total: number;
+  cells: HeatmapCell[];
+}
+
+export interface HourlyHeatmapResponse {
+  from: string;
+  to: string;
+  metric: "successful" | "touches";
+  hour_totals: number[];
+  rows: HeatmapRow[];
+  settings: { minDailyTransfers: number; targetDailyTransfers: number };
+}
+
+/**
+ * Quality-funnel response. The `stages` array preserves the catalog
+ * ordering from the `quality_stages` D1 table. Verified stages emit
+ * a numeric `count`, conversion rate from previous, and an OLS trend
+ * slope/direction across the range's calendar days. Pending stages
+ * emit `count = null` and an explanatory `hint`/`source` so the UI
+ * can render a "Pending FUB ingestion" badge instead of a fake
+ * number.
+ */
+export type QualityStageStatus = "verified" | "pending";
+
+export interface QualityStage {
+  ord: number;
+  key: string;
+  label: string;
+  status: QualityStageStatus;
+  hint: string;
+  source: string;
+  count: number | null;
+  rate_from_previous: number | null;
+  trend_slope: number | null;
+  trend_direction: TrendDirection | null;
+}
+
+export interface QualityFunnelResponse {
+  from: string;
+  to: string;
+  min_call_duration_seconds: number;
+  qa_approved_required: boolean;
+  stages: QualityStage[];
+}
+
+export interface TransferReconciliation {
+  from: string;
+  to: string;
+  /** ISAs successful tags in the window (canonical "generated" count). */
+  isaGeneratedTotal: number;
+  /** Resolved transfer_events with an agent_id in the window. */
+  agentReceivedTotal: number;
+  /** Open transfer_events still being monitored in the window. */
+  inFlightMonitoring: number;
+  /** Transfer events that aged past their monitor window without an agent. */
+  staleUnreceived: number;
+  /**
+   * Tag events for ISA_TRANSFER_SUCCESSFUL that have no corresponding
+   * `transfer_events` row inside the window. Pre-webhook historical
+   * data lives here.
+   */
+  taggedWithoutTransferEvent: number;
+  /**
+   * Resolved transfer_events whose owning ISA has no matching
+   * `ISA_TRANSFER_SUCCESSFUL` tag event in the window. Operationally
+   * "the agent received it but the ISA didn't tag it".
+   */
+  receivedWithoutTag: number;
+  /**
+   * Net mismatch = isaGeneratedTotal - agentReceivedTotal. Positive
+   * means the ISAs reported more than the agents got; negative means
+   * agents got more than the ISAs reported.
+   */
+  netMismatch: number;
+}
+
+/**
+ * Per-component audit finding rendered in the dashboard's validation panel.
+ * Mirrors `apps/api/src/services/validation.ts`. Kept in shared types so the
+ * frontend can render it strongly typed without re-declaring the shape.
+ */
+export interface ValidationFinding {
+  id: string;
+  title: string;
+  status: "ok" | "watch" | "todo";
+  intent: string;
+  shows: string;
+  formula: string;
+  caveats: string[];
+}
+
+export interface ValidationConflict {
+  conflict: string;
+  resolution: string;
+}
+
+export interface ValidationReport {
+  generated_at: string;
+  settings: {
+    minDailyTransfers: number;
+    targetDailyTransfers: number;
+    stretchDailyTransfers: number;
+    exceptionalDailyTransfers: number;
+    minCallDurationSeconds: number;
+    qaApprovedRequiredForFunnel: boolean;
+  };
+  reconciliation: TransferReconciliation;
+  findings: ValidationFinding[];
+  conflict_log: ValidationConflict[];
+  confirmation: string;
 }
 
 export interface TransferEventDetail {

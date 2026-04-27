@@ -13,7 +13,13 @@ export interface RangeState {
   toIso: string;
   granularity: Granularity;
   tag: IsaTag;
-  isaId?: number;
+  /**
+   * Set of FUB user ids the dashboard is filtered to. Empty array means
+   * "all active ISAs" (the typical state). The Pace chart, ISA leaderboard,
+   * Agent leaderboard, heatmap, and quality funnel all read from this
+   * single selection. Replaces the legacy single-select `isaId`.
+   */
+  isaIds: number[];
 }
 
 interface Props {
@@ -28,6 +34,7 @@ export function defaultRange(): RangeState {
     toIso: endOfTodayLocal().toISOString(),
     granularity: "hour",
     tag: "ISA_TRANSFER_SUCCESSFUL",
+    isaIds: [],
   };
 }
 
@@ -40,6 +47,7 @@ const PRESETS: Array<{ id: string; label: string; build: () => RangeState }> = [
       toIso: endOfTodayLocal().toISOString(),
       granularity: "hour",
       tag: "ISA_TRANSFER_SUCCESSFUL",
+      isaIds: [],
     }),
   },
   {
@@ -55,6 +63,7 @@ const PRESETS: Array<{ id: string; label: string; build: () => RangeState }> = [
         toIso: end.toISOString(),
         granularity: "hour",
         tag: "ISA_TRANSFER_SUCCESSFUL",
+        isaIds: [],
       };
     },
   },
@@ -71,6 +80,7 @@ const PRESETS: Array<{ id: string; label: string; build: () => RangeState }> = [
         toIso: end.toISOString(),
         granularity: "day",
         tag: "ISA_TRANSFER_SUCCESSFUL",
+        isaIds: [],
       };
     },
   },
@@ -87,6 +97,7 @@ const PRESETS: Array<{ id: string; label: string; build: () => RangeState }> = [
         toIso: end.toISOString(),
         granularity: "day",
         tag: "ISA_TRANSFER_SUCCESSFUL",
+        isaIds: [],
       };
     },
   },
@@ -98,76 +109,106 @@ export function RangeControls({ value, onChange, isas }: Props) {
 
   const update = (patch: Partial<RangeState>) => onChange({ ...value, ...patch });
 
+  const toggleIsa = (id: number) => {
+    const set = new Set(value.isaIds);
+    if (set.has(id)) set.delete(id);
+    else set.add(id);
+    update({ isaIds: Array.from(set).sort((a, b) => a - b) });
+  };
+
   return (
-    <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4 sm:flex-row sm:flex-wrap sm:items-end">
-      <div className="flex flex-wrap gap-2">
-        {PRESETS.map((p) => (
-          <button
-            key={p.id}
-            onClick={() => onChange({ ...p.build(), isaId: value.isaId, tag: value.tag })}
-            className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+    <div className="flex flex-col gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map((p) => (
+            <button
+              key={p.id}
+              onClick={() =>
+                onChange({
+                  ...p.build(),
+                  isaIds: value.isaIds,
+                  tag: value.tag,
+                })
+              }
+              className="rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700"
+            >
+              {p.label}
+            </button>
+          ))}
+        </div>
+
+        <Field label="From">
+          <input
+            type="datetime-local"
+            value={fromInput}
+            onChange={(e) => update({ fromIso: inputValueToIso(e.target.value) })}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
+          />
+        </Field>
+        <Field label="To">
+          <input
+            type="datetime-local"
+            value={toInput}
+            onChange={(e) => update({ toIso: inputValueToIso(e.target.value) })}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
+          />
+        </Field>
+        <Field label="Granularity">
+          <select
+            value={value.granularity}
+            onChange={(e) => update({ granularity: e.target.value as Granularity })}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
           >
-            {p.label}
-          </button>
-        ))}
+            <option value="hour">Hour</option>
+            <option value="day">Day</option>
+          </select>
+        </Field>
+        <Field label="Metric tag">
+          <select
+            value={value.tag}
+            onChange={(e) => update({ tag: e.target.value as IsaTag })}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
+          >
+            {ISA_TAGS.map((t) => (
+              <option key={t} value={t}>
+                {TAG_LABELS[t]}
+              </option>
+            ))}
+          </select>
+        </Field>
       </div>
 
-      <Field label="From">
-        <input
-          type="datetime-local"
-          value={fromInput}
-          onChange={(e) => update({ fromIso: inputValueToIso(e.target.value) })}
-          className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-        />
-      </Field>
-      <Field label="To">
-        <input
-          type="datetime-local"
-          value={toInput}
-          onChange={(e) => update({ toIso: inputValueToIso(e.target.value) })}
-          className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-        />
-      </Field>
-      <Field label="Granularity">
-        <select
-          value={value.granularity}
-          onChange={(e) => update({ granularity: e.target.value as Granularity })}
-          className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-        >
-          <option value="hour">Hour</option>
-          <option value="day">Day</option>
-        </select>
-      </Field>
-      <Field label="Metric tag">
-        <select
-          value={value.tag}
-          onChange={(e) => update({ tag: e.target.value as IsaTag })}
-          className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-        >
-          {ISA_TAGS.map((t) => (
-            <option key={t} value={t}>
-              {TAG_LABELS[t]}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field label="ISA">
-        <select
-          value={value.isaId ?? ""}
-          onChange={(e) =>
-            update({
-              isaId: e.target.value === "" ? undefined : Number(e.target.value),
-            })
-          }
-          className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-        >
-          <option value="">All ISAs</option>
-          {isas.map((i) => (
-            <option key={i.fub_user_id} value={i.fub_user_id}>
-              {i.name ?? `User #${i.fub_user_id}`}
-            </option>
-          ))}
-        </select>
+      <Field label={`ISAs (${value.isaIds.length === 0 ? "all" : value.isaIds.length})`}>
+        <div className="flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            onClick={() => update({ isaIds: [] })}
+            className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+              value.isaIds.length === 0
+                ? "border-emerald-500 bg-emerald-500/10 text-emerald-200"
+                : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+            }`}
+          >
+            All ISAs
+          </button>
+          {isas.map((i) => {
+            const active = value.isaIds.includes(i.fub_user_id);
+            return (
+              <button
+                key={i.fub_user_id}
+                type="button"
+                onClick={() => toggleIsa(i.fub_user_id)}
+                className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                  active
+                    ? "border-blue-500 bg-blue-500/10 text-blue-200"
+                    : "border-slate-700 bg-slate-950 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                {i.name ?? `User #${i.fub_user_id}`}
+              </button>
+            );
+          })}
+        </div>
       </Field>
     </div>
   );

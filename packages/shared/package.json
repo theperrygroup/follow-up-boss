@@ -8,7 +8,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./tags": "./src/tags.ts",
-    "./types": "./src/types.ts"
+    "./types": "./src/types.ts",
+    "./dashboard-config": "./src/dashboard-config.ts",
+    "./normalization": "./src/normalization.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

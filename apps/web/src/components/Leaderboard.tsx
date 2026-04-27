@@ -1,9 +1,19 @@
 import type { LeaderboardRow } from "@fub-isa/shared/types";
+import { TrendArrow, TrendSparkline } from "./TrendSparkline.js";
+import { colorForIsa } from "./TransferPaceChart.js";
 
 interface Props {
   rows: LeaderboardRow[];
 }
 
+/**
+ * ISA leaderboard. Pace/day, %-of-target, trend arrow + sparkline
+ * are all derived on the server from the same `computeIsaPace`
+ * pipeline that powers the main chart, so this table can never
+ * disagree with it. Sorting falls back to total successful (the
+ * canonical "generated transfers" count) so a row with a strong
+ * trend but few transfers does not jump above a heavyweight ISA.
+ */
 export function Leaderboard({ rows }: Props) {
   if (rows.length === 0) {
     return (
@@ -19,6 +29,15 @@ export function Leaderboard({ rows }: Props) {
           <tr>
             <th className="px-4 py-2 text-left">ISA</th>
             <th className="px-3 py-2 text-right">Successful</th>
+            <th className="px-3 py-2 text-right" title="Successful / day in range">
+              Pace/day
+            </th>
+            <th className="px-3 py-2 text-right" title="Pace / target threshold">
+              % of target
+            </th>
+            <th className="px-3 py-2 text-left" title="OLS slope on smoothed pace">
+              Trend
+            </th>
             <th className="px-3 py-2 text-right">Realtor Unavail.</th>
             <th className="px-3 py-2 text-right">Unsuccessful</th>
             <th className="px-3 py-2 text-right">Working</th>
@@ -28,35 +47,68 @@ export function Leaderboard({ rows }: Props) {
           </tr>
         </thead>
         <tbody>
-          {rows.map((r, idx) => (
-            <tr
-              key={`${r.isa_user_id}-${idx}`}
-              className="border-t border-slate-800 hover:bg-slate-900/40"
-            >
-              <td className="px-4 py-2 font-medium">
-                {r.isa_name ?? `User #${r.isa_user_id ?? "?"}`}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums text-emerald-400">
-                {r.successful}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums text-amber-400">
-                {r.attempted_unavailable}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums text-red-400">
-                {r.unsuccessful}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums">{r.working}</td>
-              <td className="px-3 py-2 text-right tabular-nums">{r.recycled}</td>
-              <td className="px-3 py-2 text-right tabular-nums text-slate-400">
-                {r.viewed}
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums font-semibold">
-                {r.total_touches}
-              </td>
-            </tr>
-          ))}
+          {rows.map((r, idx) => {
+            const sparkColor = r.isa_user_id ? colorForIsa(r.isa_user_id) : undefined;
+            const pctOfTargetClass = pctClass(r.pct_of_target);
+            return (
+              <tr
+                key={`${r.isa_user_id}-${idx}`}
+                className="border-t border-slate-800 hover:bg-slate-900/40"
+              >
+                <td className="px-4 py-2 font-medium">
+                  {r.isa_name ?? `User #${r.isa_user_id ?? "?"}`}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums text-emerald-400">
+                  {r.successful}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">
+                  {r.transfers_per_day === null
+                    ? <span className="text-slate-500">—</span>
+                    : r.transfers_per_day.toFixed(2)}
+                </td>
+                <td
+                  className={`px-3 py-2 text-right tabular-nums ${pctOfTargetClass}`}
+                >
+                  {r.pct_of_target === null
+                    ? <span className="text-slate-500">—</span>
+                    : `${Math.round(r.pct_of_target * 100)}%`}
+                </td>
+                <td className="px-3 py-2">
+                  <div className="flex items-center gap-2">
+                    <TrendArrow direction={r.trend_direction} />
+                    <TrendSparkline
+                      values={r.sparkline}
+                      direction={r.trend_direction}
+                      stroke={sparkColor}
+                    />
+                  </div>
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums text-amber-400">
+                  {r.attempted_unavailable}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums text-red-400">
+                  {r.unsuccessful}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{r.working}</td>
+                <td className="px-3 py-2 text-right tabular-nums">{r.recycled}</td>
+                <td className="px-3 py-2 text-right tabular-nums text-slate-400">
+                  {r.viewed}
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums font-semibold">
+                  {r.total_touches}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
   );
+}
+
+function pctClass(pct: number | null): string {
+  if (pct === null) return "text-slate-500";
+  if (pct < 0.6) return "text-rose-400";
+  if (pct < 1) return "text-amber-300";
+  return "text-emerald-400";
 }

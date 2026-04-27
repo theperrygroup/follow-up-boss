@@ -132,6 +132,68 @@
       vs. unknown-email (no enumeration); `wrangler tail` shows zero
       `Cookie auth disabled` / `Access guard disabled` warnings and zero
       exceptions.
+- [x] **ISA Dashboard audit + enhance pass landed in code (2026-04-26
+      evening, not yet deployed).** Single canonical "successful live
+      transfer" definition is now `tag_events.tag = 'ISA_TRANSFER_SUCCESSFUL'`
+      for ISA-side metrics; agent-side metrics use resolved
+      `transfer_events`; the gap is reconciled and surfaced explicitly via
+      `GET /api/stats/reconciliation`. New shared services
+      `services/pace.ts::computeIsaPace`,
+      `services/agent-pace.ts::computeAgentPace` /
+      `computeAgentAcceptanceRates`, and `services/heatmap.ts::computeHourlyHeatmap`
+      are the single source for pace, smoothed pace, OLS trend, and
+      sparklines — chart, leaderboard, and validation panel all consume
+      the same numbers. New shared settings layer (D1 `settings` table,
+      `0006_settings.sql`, `GET`/`PUT /api/settings`,
+      `packages/shared/src/dashboard-config.ts` defaults, `useSettings()`
+      hook, `<SettingsModal />` in dashboard header) drives every threshold
+      band, `% of target`, qualifying-call duration, and rolling-mean
+      window without a deploy. Five charts: pace chart
+      (`<TransferPaceChart />`, replaces `<TransferChart />`) with red/yellow/green
+      bands, P25-P75 percentile band, raw + smoothed + trend per ISA + team
+      median + team trend; ISA leaderboard (`<Leaderboard />` with
+      `Pace/day`, `% of target`, trend arrow + sparkline columns); agent
+      leaderboard (`<AgentReceiveLeaderboard />` with `Per day`,
+      `Acceptance`, `Trend` columns + reconciliation footer); hourly
+      heatmap (`<HourlyHeatmap />`, rows = ISAs, cols = hour-of-day in
+      `America/Denver`, per-cell trend triangle, metric toggle); quality
+      funnel (`<QualityFunnel />`, 12-stage catalog seeded by
+      `0007_quality_stage_catalog.sql`, 4 verified stages compute live
+      counts + per-day OLS trend, 8 pending stages render explicit
+      `Pending FUB ingestion` badge with per-stage `hint`/`source`).
+      Multi-ISA filter chips in `<RangeControls />`. New collapsed
+      `<ValidationPanel />` footer pulling `GET /api/admin/validation` —
+      same data exported to
+      [memory-bank/validation-report.md](memory-bank/validation-report.md).
+      Vitest suite is now **138/138** (24 new cases:
+      `series.test.ts`, `normalization.test.ts`, `reconcile-transfers.test.ts`,
+      `heatmap.test.ts`, `quality-funnel.test.ts`, `settings.test.ts`,
+      `validation.test.ts`). `npm run typecheck` + `npm run lint` clean
+      across the monorepo. Decisions log gained three new entries
+      (canonical-definition, settings layer, honest-funnel scaffolding).
+      Production is still on commit `902ed5d` — deploy is the next
+      explicit ask.
+
+- [x] **Reconcile button + tag-removal handling are live in production
+      (2026-04-26 evening, commit `902ed5d`).** Pre-flight clean
+      (`git status` clean, both typechecks green, 74/74 vitest, web build
+      OK), `migrate:remote` returned "No migrations to apply!" (schema
+      unchanged — `applyTagRemovals` and `reconcileTagEvents` use only
+      pre-existing columns, `0005_tag_events_unique.sql` was already
+      applied). Worker deployed: version
+      `b323f5f8-158d-4a04-a403-62b6361fdffe` (rollback target
+      `2485dfe4-d652-4fef-9a87-685ec1517173`), routes still bound on
+      `*.workers.dev` and `isa-web.theperry.group/api/*`, cron
+      `* * * * *` preserved. Pages deployed to `--branch main` (alias
+      `https://31e802ef.fub-isa-web.pages.dev`); custom domain serves
+      `index-D58QmMjT.js`, and the bundle confirmed to contain
+      `Reconcile with FUB`, `reconcile-tags`, and `reconcileTags`. CLI
+      smoke green: `/healthz` returns `{"ok":true}` on both hostnames,
+      `POST /api/admin/reconcile-tags` without cookie returns
+      `401 auth_required` (new endpoint inherits `cookieGuard`), and the
+      Pages root returns `HTTP/2 200`. Browser click of the reconcile
+      button and the live tag-removal smoke are non-blocking manual
+      confirmations.
 
 ## In progress
 
@@ -148,6 +210,19 @@
 
 ### Dashboard follow-ups (post-merge)
 
+- [ ] **Deploy the 2026-04-26 evening dashboard audit + enhance pass.**
+      Migrations to push: `0006_settings.sql` (creates `settings` table) and
+      `0007_quality_stage_catalog.sql` (creates + seeds `quality_stages`).
+      Run `npm --workspace apps/api run migrate:remote` first; then
+      `npm --workspace apps/api run deploy` (Worker) and a Pages deploy of
+      `apps/web/dist` on `--branch main`. Smoke-test the new
+      `GET /api/settings`, `PUT /api/settings`,
+      `GET /api/stats/pace`, `GET /api/stats/hourly-heatmap`,
+      `GET /api/stats/quality-funnel`,
+      `GET /api/stats/reconciliation`, and `GET /api/admin/validation`
+      endpoints behind cookie auth. Rollback target if a regression
+      lands: Worker version `b323f5f8-158d-4a04-a403-62b6361fdffe`
+      (commit `902ed5d`).
 - [x] Pages custom domain `isa-web.theperry.group` attached to the
       `fub-isa-web` project (see 2026-04-26 decisions entry).
 - [ ] Optional: add a Worker custom domain on `theperry.group` (e.g.

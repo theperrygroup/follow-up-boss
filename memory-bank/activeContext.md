@@ -4,39 +4,182 @@
 
 ## Current Focus
 
+The ISA Dashboard audit + enhance pass (2026-04-26 evening) has landed in
+code. The dashboard is now driven by a single canonical "successful live
+transfer" definition (ISA side: `tag_events.tag = 'ISA_TRANSFER_SUCCESSFUL'`;
+agent side: resolved `transfer_events`; cross-side gap reconciled and
+surfaced explicitly), a shared settings layer (D1 `settings` + `useSettings`
+hook + `SettingsModal`), centralized pace/trend/heatmap/funnel services,
+and a new `ValidationPanel` that renders the live audit + reconciliation
++ formulas + conflict-resolution log straight from
+[`/api/admin/validation`](apps/api/src/services/validation.ts). Audit
+deliverable also exported to
+[memory-bank/validation-report.md](memory-bank/validation-report.md).
+
+**Production is still on commit `902ed5d`** (Worker version
+`b323f5f8-158d-4a04-a403-62b6361fdffe`). The audit work is staged on disk
+only; the next explicit ask is to push migrations
+`0006_settings.sql` + `0007_quality_stage_catalog.sql` and deploy the
+Worker + Pages bundles.
+
 Live cookie auth is now in production. v2 self-service password reset is
 **deferred** per the 2026-04-26 decisions entry; full spec lives in
 [memory-bank/v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md).
 
-**Production state — 2026-04-26 PM after Plan B deploy:**
-- Worker `fub-isa-api` is on version `4c506e66-4670-420b-9df1-5f0d38cabc13`
-  (commit `fb33a0a`). New routes bound:
+**Production state — 2026-04-26 PM after reconcile-button deploy:**
+- Worker `fub-isa-api` is on version `b323f5f8-158d-4a04-a403-62b6361fdffe`
+  (commit `902ed5d`, "implement real-time tag removal handling and dashboard
+  reconcile button"). Same routes bound as before:
   `https://fub-isa-api.tpg-cloudflare.workers.dev`,
   `isa-web.theperry.group/api/*` (zone `theperry.group`),
-  cron `* * * * *`.
-- Pages production deploy on branch `main`, source commit `fb33a0a`,
-  alias `https://7e765375.fub-isa-web.pages.dev`. Custom domain
-  `https://isa-web.theperry.group` is serving asset hash `index-Ch8rUe9m.js`,
-  matching the local build output (relative `/api/*` calls).
-- Worker secrets after deploy: `AUTH_COOKIE_SECRET` (32-byte random hex,
-  generated via `openssl rand -hex 32 | wrangler secret put`),
-  `AUTH_USERS_JSON` (two-record array for `john@theperry.group` and
-  `john.barry@theperry.group`, each with their own PBKDF2 hash),
-  plus the existing `FOLLOW_UP_BOSS_*` trio. Legacy
-  `FOLLOW_UP_BOSS_WEBHOOK_SECRET` is unused and safe to delete.
-- Verification curls: `/api/auth/me` and `/api/isas` both return
-  `401 {"error":"auth_required"}` on both `isa-web.theperry.group` and
-  `fub-isa-api.tpg-cloudflare.workers.dev`. `POST /api/auth/login` with bogus
-  creds returns `401 {"error":"invalid_credentials"}` and is byte-identical
-  for known-but-wrong-password vs. unknown-email (no enumeration).
-- `wrangler tail` over ~45s captured 6 × 200 + 6 × 401, zero exceptions, zero
-  `Cookie auth disabled` / `Access guard disabled` warnings — both gates are
-  reading their secrets and operating cleanly.
+  cron `* * * * *`. Prior version (rollback target if needed) was
+  `2485dfe4-d652-4fef-9a87-685ec1517173`. Secrets and bindings unchanged
+  (`AUTH_COOKIE_SECRET`, `AUTH_USERS_JSON`, `FOLLOW_UP_BOSS_*`,
+  `D1: fub-isa`, `AI`).
+- Pages production deploy on branch `main`, source commit `902ed5d`,
+  alias `https://31e802ef.fub-isa-web.pages.dev`. Custom domain
+  `https://isa-web.theperry.group` is serving asset hash `index-D58QmMjT.js`,
+  matching the local build output. Bundle confirmed to contain
+  `Reconcile with FUB`, `reconcile-tags`, and `reconcileTags` strings via
+  `curl https://isa-web.theperry.group/assets/index-D58QmMjT.js | grep -oE`,
+  so the new `<ReconcileButton />` is on the wire.
+- D1 schema unchanged: `migrate:remote` reports "No migrations to apply!"
+  (migration `0005_tag_events_unique.sql` was already applied during the
+  prior session). `applyTagRemovals` and `reconcileTagEvents` use only
+  pre-existing columns.
+- Smoke (2026-04-26 evening, all green from CLI):
+  - `curl https://fub-isa-api.tpg-cloudflare.workers.dev/healthz` →
+    `{"ok":true}`.
+  - `curl https://isa-web.theperry.group/api/healthz` → `{"ok":true}`
+    (Worker is reachable through the same-origin route).
+  - `curl -X POST https://isa-web.theperry.group/api/admin/reconcile-tags`
+    (no cookie) → `HTTP 401 {"error":"auth_required"}` — the new admin
+    endpoint correctly inherits `cookieGuard`.
+  - `curl -I https://isa-web.theperry.group/` → `HTTP/2 200`, returns the
+    new bundle hash, confirming the Pages production alias is updated.
+- Manual confirmations to perform when convenient (not blocking):
+  - In a logged-in browser, click "Reconcile with FUB" in the dashboard
+    header. Expected ~30s, then a result panel with `tagEventsInserted = 0`,
+    `tagEventsGhostsDeleted = 0`, and `tagEventsAlreadyPresent` summing to
+    the FUB-aligned 2455 across the six ISA tags
+    (1339 + 592 + 455 + 33 + 12 + 24).
+  - Live tag-removal smoke: remove `ISA-Viewed` from a known FUB test lead
+    → wait ~10s → `tag_events` count for `ISA-Viewed` should drop by exactly
+    1; re-add the tag in FUB to restore.
+- FUB webhook subscriptions (ids 250 / 251 / 252) are unchanged; they
+  already target `*.workers.dev` and the Worker hostname did not move.
 - Cloudflare Access remains **declined**; `accessGuard` is retained as a
   self-disabled kill-switch. See the two 2026-04-26 entries in the decisions
   log.
+- Auto-reconcile cron is **deliberately deferred** per the new
+  2026-04-26 reconcile-button decisions entry; revisit only if
+  `peopleUpdated` drift becomes routine.
 
 ## Last Completed
+
+- **ISA Dashboard audit + enhance pass** (2026-04-26 evening). End-to-end
+  rebuild of the chart/leaderboard/funnel pipeline against a single canonical
+  "successful live transfer" definition, a single shared settings layer, and
+  reconciled cross-side totals. Plan source: `.cursor/plans/isa_dashboard_audit_and_enhance_ec20c998.plan.md`.
+  Audit deliverable: [memory-bank/validation-report.md](memory-bank/validation-report.md).
+  - **Canonical metric:** ISA-side metrics now route through
+    [apps/api/src/services/pace.ts](apps/api/src/services/pace.ts)
+    (`computeIsaPace`) — the single source of truth for daily-pace,
+    smoothed pace, OLS trend, sparklines, and `pct_of_target`. Agent-side
+    metrics route through
+    [apps/api/src/services/agent-pace.ts](apps/api/src/services/agent-pace.ts)
+    (`computeAgentPace`, `computeAgentAcceptanceRates`). The two sides are
+    deliberately different sources (`tag_events` vs resolved
+    `transfer_events`); the gap is surfaced via
+    [apps/api/src/services/reconcile-transfers.ts](apps/api/src/services/reconcile-transfers.ts)
+    + `GET /api/stats/reconciliation`, with the breakdown rendered both as
+    a footer on the agent leaderboard and as a section in the new
+    validation panel.
+  - **Settings layer:** New D1 table `settings` (migration
+    `0006_settings.sql`), shared defaults in
+    [packages/shared/src/dashboard-config.ts](packages/shared/src/dashboard-config.ts),
+    `GET`/`PUT /api/settings` (`apps/api/src/routes/settings.ts`), worker-side
+    `loadSettings(env)` resolver
+    ([apps/api/src/services/settings.ts](apps/api/src/services/settings.ts)),
+    and a `SettingsProvider` + `useSettings()` SPA hook
+    ([apps/web/src/lib/settings.tsx](apps/web/src/lib/settings.tsx)) wired
+    into a new admin
+    [apps/web/src/components/SettingsModal.tsx](apps/web/src/components/SettingsModal.tsx)
+    opened from the dashboard header. Every chart, leaderboard, validation
+    finding, and funnel stage reads from the same resolved settings object.
+  - **Pace chart (Chart 1):** Replaced `TransferChart` with new
+    [apps/web/src/components/TransferPaceChart.tsx](apps/web/src/components/TransferPaceChart.tsx).
+    Recharts `ComposedChart` with red/yellow/green performance bands keyed
+    off the configured thresholds, P25-P75 percentile area across the visible
+    ISA set, raw + smoothed + OLS-fit trend lines per ISA, and a team-median
+    line + team trend. Hourly/daily granularity drives the X-axis aggregation;
+    the Y-axis is always "transfers per day" via `countsToDailyPace`.
+    Empty buckets render as gaps, never zeros.
+  - **ISA leaderboard (Chart 2):** Extended
+    [apps/web/src/components/Leaderboard.tsx](apps/web/src/components/Leaderboard.tsx)
+    with `Pace/day`, `% of target`, and `Trend` (arrow + sparkline) columns.
+    The sparkline is the smoothed pace from the same `computeIsaPace`
+    pipeline that drives the chart, so the leaderboard cannot disagree with
+    the chart it sits next to. New
+    [apps/web/src/components/TrendSparkline.tsx](apps/web/src/components/TrendSparkline.tsx)
+    renders the arrow + tiny SVG polyline.
+  - **Agent leaderboard (Chart 3):** Extended
+    [apps/web/src/components/AgentReceiveLeaderboard.tsx](apps/web/src/components/AgentReceiveLeaderboard.tsx)
+    with `Per day`, `Acceptance`, and `Trend` columns. New reconciliation
+    footer pulls `/api/stats/reconciliation` for the same window and shows
+    `ISA-generated`, `Agent-received`, `Net mismatch`, `In flight`,
+    `Stale unreceived`, `Tagged w/o transfer-event`, and `Received w/o tag`
+    so management never has to ask "why don't these two columns agree?"
+  - **Hourly heatmap (Chart 4):** New
+    [apps/api/src/services/heatmap.ts](apps/api/src/services/heatmap.ts) and
+    [apps/web/src/components/HourlyHeatmap.tsx](apps/web/src/components/HourlyHeatmap.tsx).
+    Rows = ISAs, columns = hours 0..23 in `APP_TZ` (default
+    `America/Denver`); cell value = count, cell triangle = OLS slope sign
+    over the range's calendar days. Metric toggle (successful vs touches)
+    is a frontend filter; the backend computes both candidates from the
+    same `tag_events` table.
+  - **Quality funnel (Chart 5):** New 12-stage catalog seeded by migration
+    `0007_quality_stage_catalog.sql`; 4 stages backed by live D1 counts
+    (`transfer_made`, `connected_to_agent`, `accepted_by_agent`,
+    `qualifying_call`), 8 stages render a `Pending FUB ingestion` badge
+    with a per-stage `hint` and `source` so the gap is visible instead of
+    silently rendered as 0%. Backed by
+    [apps/api/src/services/quality-funnel.ts](apps/api/src/services/quality-funnel.ts)
+    (`computeQualityFunnel`) + `GET /api/stats/quality-funnel`, surfaced as
+    [apps/web/src/components/QualityFunnel.tsx](apps/web/src/components/QualityFunnel.tsx).
+  - **Multi-ISA filtering:**
+    [apps/web/src/components/RangeControls.tsx](apps/web/src/components/RangeControls.tsx)
+    now exposes multi-select chips (`isaIds: number[]`); every chart and
+    leaderboard share the same filter via `RangeState`. API routes
+    (`/api/stats/pace`, `/api/stats/leaderboard`,
+    `/api/stats/transfer-events`, `/api/stats/hourly-heatmap`) accept
+    `isaIds=1,2,3`.
+  - **Validation panel:** New
+    [apps/web/src/components/ValidationPanel.tsx](apps/web/src/components/ValidationPanel.tsx)
+    renders below the transfer detail table as a collapsed footer. Pulls
+    from a new `GET /api/admin/validation` route
+    ([apps/api/src/routes/admin.ts](apps/api/src/routes/admin.ts) +
+    [apps/api/src/services/validation.ts](apps/api/src/services/validation.ts))
+    and shows: a confirmation statement, the active settings snapshot, the
+    live reconciliation report for the window, a per-chart audit section
+    with intent + display-truth + formula + caveats per finding, and a
+    conflict-resolution log. The same data is exported to
+    [memory-bank/validation-report.md](memory-bank/validation-report.md).
+  - **Tests:** 24 new vitest cases (138 total, all green):
+    [apps/api/test/series.test.ts](apps/api/test/series.test.ts) (16
+    cases), [apps/api/test/normalization.test.ts](apps/api/test/normalization.test.ts)
+    (18), [apps/api/test/reconcile-transfers.test.ts](apps/api/test/reconcile-transfers.test.ts)
+    (6), [apps/api/test/heatmap.test.ts](apps/api/test/heatmap.test.ts)
+    (6), [apps/api/test/quality-funnel.test.ts](apps/api/test/quality-funnel.test.ts)
+    (6), [apps/api/test/settings.test.ts](apps/api/test/settings.test.ts)
+    (8), [apps/api/test/validation.test.ts](apps/api/test/validation.test.ts)
+    (4). Worker `npm run typecheck` + `npm run lint` both clean.
+  - **Decisions log entries** for the canonical-definition guarantee, the
+    settings layer, and the quality-funnel honest-scaffolding choice are
+    appended to [memory-bank/decisions.md](memory-bank/decisions.md).
+  - **Not yet deployed.** All work is staged on disk; production is still
+    on commit `902ed5d` with the prior dashboard. Deploy is the next
+    explicit ask.
 
 - **Real-time tag-removal handling + dashboard reconcile button** (2026-04-26
   PM, follow-up to the FUB-aligned `tag_events` work below). Closes the two

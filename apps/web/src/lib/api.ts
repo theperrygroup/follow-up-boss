@@ -1,13 +1,19 @@
 import type {
+  HourlyHeatmapResponse,
   IsaRow,
   KpiSummary,
   LeaderboardResponse,
+  PaceResponse,
+  QualityFunnelResponse,
   ReconcileResult,
   TransferQaStatus,
   TransferEventDetail,
+  TransferReconciliation,
   TransferStatBucket,
+  ValidationReport,
 } from "@fub-isa/shared/types";
 import type { IsaTag } from "@fub-isa/shared/tags";
+import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
 
@@ -63,21 +69,26 @@ export const api = {
   leaderboard(
     from: string,
     to: string,
-    opts?: { isaId?: number },
+    opts?: { isaIds?: number[]; granularity?: "hour" | "day" },
   ): Promise<LeaderboardResponse> {
     const sp = new URLSearchParams({ from, to });
-    if (opts?.isaId) sp.set("isaId", String(opts.isaId));
+    if (opts?.granularity) sp.set("granularity", opts.granularity);
+    if (opts?.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
     return get(`/api/stats/leaderboard?${sp.toString()}`);
   },
   transferEvents(opts: {
     from: string;
     to: string;
     status?: string;
-    isaId?: number;
+    isaIds?: number[];
   }): Promise<{ rows: TransferEventDetail[] }> {
     const sp = new URLSearchParams({ from: opts.from, to: opts.to });
     if (opts.status) sp.set("status", opts.status);
-    if (opts.isaId) sp.set("isaId", String(opts.isaId));
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
     return get(`/api/stats/transfer-events?${sp.toString()}`);
   },
   updateTransferQaStatus(
@@ -130,5 +141,57 @@ export const api = {
   },
   reconcileTags(): Promise<{ ok: boolean; result: ReconcileResult }> {
     return request("POST", "/api/admin/reconcile-tags");
+  },
+  validation(from: string, to: string): Promise<ValidationReport> {
+    return get(
+      `/api/admin/validation?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    );
+  },
+  reconciliation(from: string, to: string): Promise<TransferReconciliation> {
+    return get(
+      `/api/stats/reconciliation?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    );
+  },
+  pace(opts: {
+    from: string;
+    to: string;
+    granularity: "hour" | "day";
+    isaIds?: number[];
+  }): Promise<PaceResponse> {
+    const sp = new URLSearchParams({
+      from: opts.from,
+      to: opts.to,
+      granularity: opts.granularity,
+    });
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/stats/pace?${sp.toString()}`);
+  },
+  hourlyHeatmap(opts: {
+    from: string;
+    to: string;
+    metric?: "successful" | "touches";
+    isaIds?: number[];
+  }): Promise<HourlyHeatmapResponse> {
+    const sp = new URLSearchParams({ from: opts.from, to: opts.to });
+    if (opts.metric) sp.set("metric", opts.metric);
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/stats/hourly-heatmap?${sp.toString()}`);
+  },
+  qualityFunnel(from: string, to: string): Promise<QualityFunnelResponse> {
+    return get(
+      `/api/stats/quality-funnel?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+    );
+  },
+  settings: {
+    get(): Promise<DashboardSettings> {
+      return get("/api/settings");
+    },
+    update(patch: Partial<DashboardSettings>): Promise<DashboardSettings> {
+      return request("PUT", "/api/settings", patch);
+    },
   },
 };

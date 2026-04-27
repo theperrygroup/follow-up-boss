@@ -1,0 +1,171 @@
+/**
+ * Dashboard validation report.
+ *
+ * Powers the "audit" panel rendered as a collapsed footer on the
+ * dashboard. Every entry below is structured so a manager *and* an
+ * engineer can both read it: short title + intent + display-truth
+ * statement + formula + known caveats. The engine pulls a few live
+ * numbers (reconciliation totals, last reconcile timestamp) so the
+ * panel doubles as an at-a-glance health check.
+ *
+ * The list is intentionally encoded in code rather than a JSON
+ * resource: changing a chart's formula should require a code change
+ * (and a code review), and the report should travel with the same
+ * version of the worker that runs the formula. We avoid drift this
+ * way.
+ */
+
+import type { Env } from "../env.js";
+import type {
+  ValidationConflict,
+  ValidationFinding,
+  ValidationReport,
+} from "@fub-isa/shared/types";
+import { reconcileTransfers } from "./reconcile-transfers.js";
+import { loadSettings } from "./settings.js";
+
+export async function buildValidationReport(
+  env: Env,
+  fromIso: string,
+  toIso: string,
+): Promise<ValidationReport> {
+  const settings = await loadSettings(env);
+  const recon = await reconcileTransfers(env, fromIso, toIso);
+
+  const findings: ValidationFinding[] = [
+    {
+      id: "pace_chart",
+      title: "ISA Live Transfer Pace",
+      status: "ok",
+      intent:
+        "Show daily transfer pace per ISA, the team median, P25-P75 corridor, and trend direction so management can spot below-threshold ISAs.",
+      shows:
+        "Per-ISA raw, smoothed, and OLS-fit trend lines. Team median and P25-P75 band. Performance bands (red/yellow/green) keyed off the configured thresholds.",
+      formula:
+        "raw_pace[i] = count[i] * (24 / hours_per_bucket) when granularity=hour, count[i] when granularity=day. smoothed[i] = trailing rolling mean over `rollingAverageWindows.{hour|day}`. trend[i] = OLS slope*i + intercept fit on raw_pace ignoring nulls.",
+      caveats: [
+        "Empty buckets (no observations) render as gaps, never zeros, because we cannot infer 'ISA was active and produced 0' from tag_events alone.",
+        "Team P25/P75 is computed across the visible ISA set, not the historical universe.",
+      ],
+    },
+    {
+      id: "isa_leaderboard",
+      title: "ISA Leaderboard",
+      status: "ok",
+      intent:
+        "Rank ISAs by total successful transfers, daily pace, % of target, and trend direction.",
+      shows:
+        "successful (total), transfers_per_day (total / days_in_range), pct_of_target (pace / target threshold), OLS slope direction + sparkline. Sparkline is the smoothed pace from the same `computeIsaPace` pipeline that drives the chart, guaranteeing reconciliation.",
+      formula:
+        "transfers_per_day = successful / daysInRangeIso(from, to). pct_of_target = transfers_per_day / settings.thresholds.targetDailyTransfers.",
+      caveats: [
+        "Uses calendar days, not worked days; if a manager wants 'transfers per worked day' that requires schedule data we don't yet ingest.",
+      ],
+    },
+    {
+      id: "agent_leaderboard",
+      title: "Receiving Agents Leaderboard",
+      status: "watch",
+      intent:
+        "Show which agents receive the most successful transfers, their daily pace, acceptance rate, and trend direction.",
+      shows:
+        "transfers_received (resolved transfer_events with an agent_id), per-day pace, acceptance_rate = resolved / (resolved + monitoring + stale) over `transfer_events` for that agent, OLS slope + sparkline.",
+      formula:
+        "agent_acceptance = SUM(status='resolved') / COUNT(*) on transfer_events with the same agent in the window.",
+      caveats: [
+        "Acceptance rate is null for agents with no `transfer_events` in the window (typical for historical, pre-webhook data).",
+        "Reconciliation panel below the table shows the canonical mismatch between ISA-generated and Agent-received totals.",
+      ],
+    },
+    {
+      id: "hourly_heatmap",
+      title: "Hourly Heatmap",
+      status: "ok",
+      intent:
+        "Reveal which hours-of-day each ISA is most productive in, plus directional trend across the range.",
+      shows:
+        "Rows = ISAs, columns = hour-of-day (0..23). Cell value = transfer (or all-tag-touch) count in that hour. Cell triangle = OLS slope sign over the range's calendar days.",
+      formula:
+        "Hour bucketing uses `Intl.DateTimeFormat` against `APP_TZ` so DST is correct. Per-cell trend = olsTrend(per_day_xs, per_day_count_for_(isa, hour)).",
+      caveats: [
+        "Triangles only render when the range includes ≥ 2 calendar days.",
+        "Metric toggle (successful vs touches) is a frontend filter; the backend computes both candidates from the same tag_events table.",
+      ],
+    },
+    {
+      id: "quality_funnel",
+      title: "Transfer Quality Funnel",
+      status: "watch",
+      intent:
+        "Measure whether ISAs are sending high-quality transfers across a 12-stage funnel.",
+      shows:
+        "Stages 1-4 (transfer_made, connected_to_agent, accepted_by_agent, qualifying_call) compute live counts and a per-day OLS trend. Stages 5-12 render a 'Pending FUB ingestion' placeholder with a hint and a source description from the `quality_stages` catalog.",
+      formula:
+        "qualifying_call = accepted_by_agent rows whose linked calls have MAX(duration_seconds) >= settings.minCallDurationSeconds.",
+      caveats: [
+        "Stages 5-12 require ingestion of FUB appointments, deals, and lifecycle events; the funnel is honest about not having them yet.",
+        "Stage attribution joins tag_events to transfer_events on (person_id, day-in-APP_TZ); if both events fired across midnight in tz the row may attach to the wrong day.",
+      ],
+    },
+    {
+      id: "settings_layer",
+      title: "Global settings layer",
+      status: "ok",
+      intent:
+        "Provide a single source of truth for thresholds, rolling-average windows, qualifying-call duration, and QA-required toggle.",
+      shows:
+        "GET /api/settings + PUT /api/settings backed by D1 `settings` table. SettingsProvider in the SPA wires every chart to the same hook so a threshold change immediately re-colors bands, % of target, and the funnel's qualifying stage.",
+      formula:
+        "loadSettings(env) merges the D1 row over `DEFAULT_DASHBOARD_SETTINGS` from `@fub-isa/shared/dashboard-config`. PUT validates and applies a partial patch.",
+      caveats: [
+        "The Worker accepts any cookie-authenticated user; full RBAC for settings is a future enhancement.",
+      ],
+    },
+  ];
+
+  const conflictLog: ValidationConflict[] = [
+    {
+      conflict:
+        "Two candidate definitions of 'successful live transfer' (ISA_TRANSFER_SUCCESSFUL tag vs. resolved transfer_events row).",
+      resolution:
+        "ISA_TRANSFER_SUCCESSFUL tag_events is canonical for ISA performance. Agent leaderboard uses resolved transfer_events for receive-side counts. The reconciliation route exposes the difference so neither view inflates.",
+    },
+    {
+      conflict:
+        "Frontend was bucketing in browser local time while the backend bucketed in APP_TZ.",
+      resolution:
+        "All bucketing now happens server-side in APP_TZ via `bucketKey`; the frontend just renders the labels via `formatBucket`. The new pace, leaderboard, and heatmap routes all read the same `enumerateBuckets` helper.",
+    },
+    {
+      conflict:
+        "Comparing hourly counts directly to daily counts mixes units.",
+      resolution:
+        "Every numeric series is normalized to 'transfers per day' via `countsToDailyPace` before display, OLS, or rolling-mean smoothing.",
+    },
+    {
+      conflict:
+        "Empty buckets being rendered as zero misled the trend line.",
+      resolution:
+        "We render no observation as `null` (a gap), never zero. `rollingMean`, `olsTrend`, and `percentileAcross` skip nulls, and Recharts renders gaps via `connectNulls={false}`.",
+    },
+  ];
+
+  const confirmation =
+    "Dashboard now reflects ISA performance, Agent transfer distribution, time-based productivity, transfer quality, and trend direction over time using a single shared transfer definition and a single shared settings layer. Reconciliation between ISA-generated and Agent-received totals is surfaced explicitly rather than reconciled silently.";
+
+  return {
+    generated_at: new Date().toISOString(),
+    settings: {
+      minDailyTransfers: settings.thresholds.minDailyTransfers,
+      targetDailyTransfers: settings.thresholds.targetDailyTransfers,
+      stretchDailyTransfers: settings.thresholds.stretchDailyTransfers,
+      exceptionalDailyTransfers: settings.thresholds.exceptionalDailyTransfers,
+      minCallDurationSeconds: settings.minCallDurationSeconds,
+      qaApprovedRequiredForFunnel: settings.qaApprovedRequiredForFunnel,
+    },
+    reconciliation: recon,
+    findings,
+    conflict_log: conflictLog,
+    confirmation,
+  };
+}
