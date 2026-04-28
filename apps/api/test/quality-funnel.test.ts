@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { computeQualityFunnel } from "../src/services/quality-funnel.js";
+import {
+  computeQualityFunnel,
+  computeQualityFunnelDiagnostics,
+  pickAnchoredTransferEvent,
+  FUNNEL_TE_ANCHOR_MAX_MS,
+} from "../src/services/quality-funnel.js";
 import type { Env } from "../src/env.js";
 
 interface CatalogRow {
@@ -86,8 +91,8 @@ const DEFAULT_CATALOG: CatalogRow[] = [
     key: "appointment_set",
     label: "Appointment set",
     status: "pending",
-    hint: "Pending FUB appointments ingestion",
-    source: "fub.appointments",
+    hint: "Stage not implemented in Worker yet — requires future FUB appointments ingestion into D1.",
+    source: "Not tracked in dashboard yet (future FUB ingestion)",
   },
 ];
 
@@ -116,6 +121,9 @@ function makeEnv(state: State, appTz = "UTC"): Env {
     state.isas ??
     [...inferredIsas].map((id) => ({ fub_user_id: id, active: 1 as const }));
   const rosterIsaIds = new Set(isas.map((i) => i.fub_user_id));
+  const activeIsaIds = new Set(
+    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
+  );
 
   return {
     APP_TZ: appTz,
@@ -159,13 +167,17 @@ function makeEnv(state: State, appTz = "UTC"): Env {
               }
               const requiresRosterJoinFo =
                 /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id/is.test(sql);
+              const requiresActiveJoinFo =
+                requiresRosterJoinFo && /i\.active = 1/i.test(sql);
+              const allowedRosterIds = requiresActiveJoinFo
+                ? activeIsaIds
+                : rosterIsaIds;
               const matched = [...grouped.values()].filter((e) => {
-                // Default ISA id matches legacy test rows that omitted `isa_user_id`.
                 const isaId = e.isa_user_id ?? 1;
                 if (e.occurred_at < fromIso || e.occurred_at >= toIso) {
                   return false;
                 }
-                if (requiresRosterJoinFo && !rosterIsaIds.has(isaId)) {
+                if (requiresRosterJoinFo && !allowedRosterIds.has(isaId)) {
                   return false;
                 }
                 if (foIsaFilter && !foIsaFilter.has(isaId)) {
@@ -184,8 +196,48 @@ function makeEnv(state: State, appTz = "UTC"): Env {
               /FROM transfer_events te/i.test(sql) &&
               /JOIN isas src/i.test(sql)
             ) {
-              // Binds: [fromIso, toIso, ...te.isa IN (?,...)]
               const p = bound as unknown[];
+              const nums = p.filter(
+                (x): x is number =>
+                  typeof x === "number" && Number.isInteger(x),
+              );
+              const personInMatch = sql.match(/fub_person_id IN \(([^)]+)\)/);
+              const inlineFilter = parseInlineIsaFilter(sql, "te");
+              const requiresActiveSrc = /src\.active = 1/i.test(sql);
+              const allowedSrcIds = requiresActiveSrc
+                ? activeIsaIds
+                : rosterIsaIds;
+
+              if (personInMatch) {
+                const nPerson = personInMatch[1].split(",").length;
+                const isaInMatch = sql.match(/te\.isa_user_id IN \(([^)]+)\)/);
+                const nIsa = isaInMatch ? isaInMatch[1].split(",").length : 0;
+                const personChunk = nums.slice(0, nPerson);
+                const isaChunk =
+                  nIsa > 0 ? nums.slice(nPerson, nPerson + nIsa) : [];
+                const teIsaFilter =
+                  isaChunk.length > 0 ? new Set(isaChunk) : null;
+                const resolvedIsaFilter = teIsaFilter ?? inlineFilter;
+                const matched = state.transferEvents.filter((e) => {
+                  const teIsa = e.isa_user_id ?? 1;
+                  return (
+                    personChunk.includes(e.fub_person_id) &&
+                    allowedSrcIds.has(teIsa) &&
+                    (!resolvedIsaFilter || resolvedIsaFilter.has(teIsa))
+                  );
+                });
+                return Promise.resolve({
+                  results: matched.map((e) => ({
+                    transfer_event_id: e.id,
+                    person_id: e.fub_person_id,
+                    transferred_at: e.transferred_at,
+                    agent_id: e.agent_id,
+                    status: e.status,
+                    qa_status: e.qa_status ?? "pending",
+                  })),
+                });
+              }
+
               const fromIso = String(p[0] ?? "");
               const toIso = String(p[1] ?? "");
               const teParamIds = p
@@ -195,14 +247,13 @@ function makeEnv(state: State, appTz = "UTC"): Env {
                 ) as number[];
               const paramFilter =
                 teParamIds.length > 0 ? new Set(teParamIds) : null;
-              const inlineFilter = parseInlineIsaFilter(sql, "te");
               const teIsaFilter = paramFilter ?? inlineFilter;
               const matched = state.transferEvents.filter((e) => {
                 const teIsa = e.isa_user_id ?? 1;
                 return (
                   e.transferred_at >= fromIso &&
                   e.transferred_at < toIso &&
-                  rosterIsaIds.has(teIsa) &&
+                  allowedSrcIds.has(teIsa) &&
                   (!teIsaFilter || teIsaFilter.has(teIsa))
                 );
               });
@@ -249,6 +300,48 @@ function makeEnv(state: State, appTz = "UTC"): Env {
 
 const FROM = "2026-04-20T00:00:00Z";
 const TO = "2026-04-23T00:00:00Z"; // 3 days
+
+describe("pickAnchoredTransferEvent", () => {
+  const base = {
+    person_id: 1,
+    agent_id: 100 as number | null,
+    status: "resolved" as const,
+    qa_status: "pending" as const,
+  };
+
+  it("prefers exact transferred_at === first_at", () => {
+    const first = "2026-04-20T10:00:00Z";
+    const picked = pickAnchoredTransferEvent(first, [
+      {
+        transfer_event_id: 2,
+        transferred_at: "2026-04-21T10:00:00Z",
+        ...base,
+      },
+      {
+        transfer_event_id: 1,
+        transferred_at: first,
+        ...base,
+      },
+    ]);
+    expect(picked?.transfer_event_id).toBe(1);
+  });
+
+  it("returns null when every TE is outside the anchor window", () => {
+    const first = "2026-04-20T10:00:00Z";
+    const far = new Date(
+      Date.parse(first) + FUNNEL_TE_ANCHOR_MAX_MS + 86400000,
+    ).toISOString();
+    expect(
+      pickAnchoredTransferEvent(first, [
+        {
+          transfer_event_id: 1,
+          transferred_at: far,
+          ...base,
+        },
+      ]),
+    ).toBeNull();
+  });
+});
 
 describe("computeQualityFunnel", () => {
   it("emits one stage per catalog row in catalog order", async () => {
@@ -378,7 +471,7 @@ describe("computeQualityFunnel", () => {
     expect(pending!.rate_from_previous).toBeNull();
     expect(pending!.trend_slope).toBeNull();
     expect(pending!.trend_direction).toBeNull();
-    expect(pending!.hint).toContain("Pending FUB");
+    expect(pending!.hint).toMatch(/not implemented|ingestion/i);
   });
 
   it("rate_from_previous is null on the first verified stage", async () => {
@@ -457,7 +550,12 @@ describe("computeQualityFunnel", () => {
     expect(byKey["qualifying_call"]!.count).toBe(1);
   });
 
-  it("counts tag rows for inactive ISA when present on roster (inner join isas)", async () => {
+  /**
+   * Validity contract from decisions.md 2026-04-27: inactive ISAs must be
+   * excluded from the funnel (the funnel reads the same first-occurrence
+   * pipeline as the leaderboard / chart / KPI tiles).
+   */
+  it("excludes tag rows for inactive ISAs even when present on roster", async () => {
     const env = makeEnv({
       catalog: DEFAULT_CATALOG,
       isas: [
@@ -481,6 +579,126 @@ describe("computeQualityFunnel", () => {
     });
     const out = await computeQualityFunnel(env, FROM, TO);
     const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
-    expect(byKey["transfer_made"]!.count).toBe(2);
+    expect(byKey["transfer_made"]!.count).toBe(1);
+  });
+
+  it("anchors transfer_events across calendar days when within 7d of first_at", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      tagEvents: [
+        {
+          fub_person_id: 1,
+          occurred_at: "2026-04-20T23:00:00Z",
+          isa_user_id: 1,
+        },
+      ],
+      transferEvents: [
+        {
+          id: 101,
+          fub_person_id: 1,
+          isa_user_id: 1,
+          transferred_at: "2026-04-21T02:00:00Z",
+          agent_id: 50,
+          status: "resolved",
+          qa_status: "pending",
+        },
+      ],
+      calls: [{ transfer_event_id: 101, duration_seconds: 120 }],
+    });
+    const out = await computeQualityFunnel(env, FROM, TO);
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["connected_to_agent"]!.count).toBe(1);
+    expect(byKey["accepted_by_agent"]!.count).toBe(1);
+    expect(byKey["qualifying_call"]!.count).toBe(1);
+  });
+
+  it("does not anchor a TE farther than the anchor window from first_at", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      tagEvents: [
+        {
+          fub_person_id: 99,
+          occurred_at: "2026-04-20T10:00:00Z",
+          isa_user_id: 1,
+        },
+      ],
+      transferEvents: [
+        {
+          id: 200,
+          fub_person_id: 99,
+          isa_user_id: 1,
+          transferred_at: new Date(
+            Date.parse("2026-04-20T10:00:00Z") +
+              FUNNEL_TE_ANCHOR_MAX_MS +
+              86_400_000,
+          ).toISOString(),
+          agent_id: 50,
+          status: "resolved",
+          qa_status: "pending",
+        },
+      ],
+      calls: [{ transfer_event_id: 200, duration_seconds: 120 }],
+    });
+    const out = await computeQualityFunnel(env, FROM, TO);
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["connected_to_agent"]!.count).toBe(0);
+    expect(byKey["accepted_by_agent"]!.count).toBe(0);
+    expect(byKey["qualifying_call"]!.count).toBe(0);
+  });
+
+  it("shows zero downstream stages when tag cohort has no transfer_events row", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      tagEvents: [
+        {
+          fub_person_id: 7,
+          occurred_at: "2026-04-20T10:00:00Z",
+          isa_user_id: 1,
+        },
+      ],
+      transferEvents: [],
+      calls: [],
+    });
+    const out = await computeQualityFunnel(env, FROM, TO);
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["connected_to_agent"]!.count).toBe(0);
+    const diag = await computeQualityFunnelDiagnostics(env, FROM, TO);
+    expect(diag.persons_without_anchor_transfer).toBe(1);
+    expect(diag.persons_with_anchor_transfer).toBe(0);
+  });
+
+  it("counts monitoring-only anchored TE as zero connected until resolved", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      tagEvents: [
+        {
+          fub_person_id: 8,
+          occurred_at: "2026-04-20T12:00:00Z",
+          isa_user_id: 1,
+        },
+      ],
+      transferEvents: [
+        {
+          id: 301,
+          fub_person_id: 8,
+          isa_user_id: 1,
+          transferred_at: "2026-04-20T12:00:05Z",
+          agent_id: null,
+          status: "monitoring",
+          qa_status: "pending",
+        },
+      ],
+      calls: [],
+    });
+    const out = await computeQualityFunnel(env, FROM, TO);
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["connected_to_agent"]!.count).toBe(0);
+    const diag = await computeQualityFunnelDiagnostics(env, FROM, TO);
+    expect(diag.persons_with_anchor_transfer).toBe(1);
+    expect(diag.anchor_monitoring_or_stale_no_agent).toBe(1);
   });
 });

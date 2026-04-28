@@ -41,6 +41,9 @@ function makeEnv(state: State): Env {
       active: 1 as const,
     }));
   const rosterIsaIds = new Set(isas.map((i) => i.fub_user_id));
+  const activeIsaIds = new Set(
+    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
+  );
 
   function parseInlineIsaFilter(sql: string, alias: "fo" | "te"): Set<number> | null {
     const m = sql.match(new RegExp(`${alias}\\.isa_user_id IN \\(([^)]+)\\)`));
@@ -63,9 +66,12 @@ function makeEnv(state: State): Env {
     }
     const requiresRosterJoinFo =
       /INNER JOIN isas i ON i\.fub_user_id = fo\.isa_user_id/i.test(sql);
+    const requiresActiveJoinFo =
+      requiresRosterJoinFo && /i\.active = 1/i.test(sql);
+    const allowedFoIds = requiresActiveJoinFo ? activeIsaIds : rosterIsaIds;
     const isaFilter = parseInlineIsaFilter(sql, "fo");
     return [...grouped.values()].filter((e) => {
-      if (requiresRosterJoinFo && !rosterIsaIds.has(e.isa_user_id)) return false;
+      if (requiresRosterJoinFo && !allowedFoIds.has(e.isa_user_id)) return false;
       if (isaFilter && !isaFilter.has(e.isa_user_id)) return false;
       return true;
     });
@@ -76,13 +82,18 @@ function makeEnv(state: State): Env {
     fromIso: string,
     toIso: string,
   ): TransferEvent[] {
-    const requiresRosterJoinTe =
-      /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id/i.test(sql) ||
-      /EXISTS \(SELECT 1 FROM isas src WHERE src\.fub_user_id = te\.isa_user_id\)/i.test(sql);
+    const hasInnerJoinSrc =
+      /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id/i.test(sql);
+    const hasExistsSrc =
+      /EXISTS \(SELECT 1 FROM isas src WHERE src\.fub_user_id = te\.isa_user_id/i.test(sql);
+    const requiresRosterJoinTe = hasInnerJoinSrc || hasExistsSrc;
+    const requiresActiveTe =
+      requiresRosterJoinTe && /src\.active = 1/i.test(sql);
+    const allowedTeIds = requiresActiveTe ? activeIsaIds : rosterIsaIds;
     const isaFilter = parseInlineIsaFilter(sql, "te");
     return state.transferEvents.filter((te) => {
       if (!inWindow(te.transferred_at, fromIso, toIso)) return false;
-      if (requiresRosterJoinTe && !rosterIsaIds.has(te.isa_user_id)) return false;
+      if (requiresRosterJoinTe && !allowedTeIds.has(te.isa_user_id)) return false;
       if (isaFilter && !isaFilter.has(te.isa_user_id)) return false;
       return true;
     });

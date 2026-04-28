@@ -40,11 +40,25 @@ export interface FirstOccurrenceQueryOptions {
   /** Optional: restrict to first-occurrence rows whose `isa_user_id` matches one of these ids. */
   isaIds?: number[];
   /**
-   * When true: INNER JOIN `isas` so only known roster accounts count (any `isas.active`).
-   * Chip-picker visibility uses `isas.active = 1`; KPI/chart scope uses full roster so inactive
-   * assignees are not silently dropped.
+   * When true: INNER JOIN `isas` so only known roster accounts count.
+   *
+   * Combine with `requireActiveIsa: true` (the default contract for KPI / chart /
+   * leaderboard / heatmap / funnel callers as of 2026-04-27) to also require
+   * `isas.active = 1`. The active flag is the human-curated "Manage ISAs" roster
+   * and is the validity gate for "is this row a real ISA?". Auto-upserts from
+   * `peopleUpdated.assignedUserId` (receiving agents, sync placeholders) land on
+   * the roster as `active = 0` and must be excluded from KPI views.
+   *
+   * NOTE: this supersedes the 2026-04-28 contract that joined the full roster
+   * regardless of `isas.active`; that gate let agents and sync users leak into
+   * the ISA leaderboard / chart / KPI tiles.
    */
   joinIsaRoster?: boolean;
+  /**
+   * When true (and `joinIsaRoster` is also true): also require `isas.active = 1`.
+   * The validity contract for any KPI / chart / leaderboard / heatmap / funnel.
+   */
+  requireActiveIsa?: boolean;
   /** Optional: require `isa_user_id IS NOT NULL` (matches leaderboard / pace which excludes orphan tags). */
   requireIsa?: boolean;
 }
@@ -104,6 +118,9 @@ export function buildFromClause(
   }
   if (options.requireIsa || options.joinIsaRoster) {
     whereSql += " AND fo.isa_user_id IS NOT NULL";
+  }
+  if (options.joinIsaRoster && options.requireActiveIsa) {
+    whereSql += " AND i.active = 1";
   }
   if (options.isaIds && options.isaIds.length > 0) {
     const ph = options.isaIds.map(() => "?").join(",");
@@ -184,7 +201,7 @@ export async function computeSummaryCounts(
   const cte = buildCteFragment({ fromIso, toIso });
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true },
+    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
   );
   const sql = `
     ${cte.sql}
@@ -260,7 +277,7 @@ export async function computeIsaLeaderboardCounts(
   const cte = buildCteFragment({ fromIso, toIso });
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true },
+    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
   );
   const sql = `
     ${cte.sql}

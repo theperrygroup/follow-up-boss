@@ -160,10 +160,28 @@ export interface LeaderboardRow {
   sparkline: Array<number | null>;
 }
 
+/** How receiving-agent attribution was resolved for leaderboard aggregates. */
+export type ReceivingAgentAttributionTier =
+  | "confirmed"
+  | "snapshot"
+  | "inferred";
+
 export interface AgentReceiveLeaderboardRow {
   agent_user_id: number;
   agent_name: string | null;
   transfers_received: number;
+  /** Count attributed via resolved `transfer_events.transferred_to_agent_id`. */
+  transfers_received_confirmed: number;
+  /** Count attributed via snapshot (`lead_snapshot_json`) or lead fallback (`last_seen_assigned_user_id`). */
+  transfers_received_inferred: number;
+  /**
+   * Share of this agent's `transfers_received` within total cohort-attributed volume (0..1).
+   */
+  pct_share_of_attributed: number | null;
+  /**
+   * Dominant tier when counts mix; lowest-trust tier present wins for the badge.
+   */
+  primary_attribution_tier: ReceivingAgentAttributionTier;
   /**
    * `transfers_received / daysInRange`. Mirrors the ISA leaderboard's
    * `transfers_per_day` so management can compare load on the receiving
@@ -185,11 +203,32 @@ export interface AgentReceiveLeaderboardRow {
   sparkline: Array<number | null>;
 }
 
+/** Developer-facing diagnostics for receiving-agent leaderboard attribution (also shown lightly in UI when cohort > 0). */
+export interface ReceivingAgentLeaderboardDiagnostics {
+  /** `isaIds` query length; 0 means full roster scope (no chip filter). */
+  selectedIsaFilterCount: number;
+  /** Successful-transfer cohort size (`ISA_TRANSFER_SUCCESSFUL` first-in-range), aligned with reconciliation `isaGeneratedTotal`. */
+  cohortTransferCount: number;
+  tierConfirmedCount: number;
+  tierSnapshotCount: number;
+  tierInferredCount: number;
+  unresolvedTransferCount: number;
+  /** Distinct agents with ≥1 attributed transfer before top-% cut. */
+  distinctAgentsBeforeCut: number;
+  /** Rows returned after `max(1, ceil(N * 0.10))`. */
+  displayedAgentRows: number;
+  /** Human-readable rule, e.g. `max(1, ceil(N * 0.10))`. */
+  topPercentCutoffRule: string;
+  /** Sum of attributed transfers (excludes unresolved). */
+  totalAttributedTransfers: number;
+}
+
 export interface LeaderboardResponse {
   from: string;
   to: string;
   rows: LeaderboardRow[];
   agent_rows: AgentReceiveLeaderboardRow[];
+  agent_leaderboard_diagnostics?: ReceivingAgentLeaderboardDiagnostics;
 }
 
 export interface KpiSummary {
@@ -361,6 +400,25 @@ export interface QualityFunnelResponse {
   stages: QualityStage[];
 }
 
+/** GET /api/admin/quality-funnel-diagnostics — cohort anchor breakdown (debug). */
+export interface QualityFunnelDiagnostics {
+  from: string;
+  to: string;
+  cohort_rule: string;
+  anchor_window_ms: number;
+  transfer_events_rows_for_cohort_persons: number;
+  stage1_transfer_made: number;
+  persons_with_anchor_transfer: number;
+  persons_without_anchor_transfer: number;
+  anchor_with_agent_id: number;
+  anchor_monitoring_or_stale_no_agent: number;
+  connected_to_agent: number;
+  accepted_by_agent: number;
+  qualifying_call: number;
+  min_call_duration_seconds: number;
+  qa_approved_required: boolean;
+}
+
 export interface TransferReconciliation {
   from: string;
   to: string;
@@ -390,6 +448,11 @@ export interface TransferReconciliation {
    * agents got more than the ISAs reported.
    */
   netMismatch: number;
+  /**
+   * Distinct persons with first-in-range ISA-HANDOFF and a transfer_events row
+   * in the same window (same metric as validation tag_integrity).
+   */
+  handoffWithTransferEventConflicts: number;
 }
 
 /**

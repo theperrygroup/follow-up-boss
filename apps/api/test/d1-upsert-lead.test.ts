@@ -107,10 +107,15 @@ describe("Db.upsertLeadProfile (no tag_state_json clobber)", () => {
 describe("Db.upsertLeadFromPerson (tag-aware path, regression guard)", () => {
   it("reads previous tag_state_json and DOES rewrite it on conflict", async () => {
     const { env, queries } = makeFakeEnv({
-      selectFirst: () => ({ tag_state_json: JSON.stringify(["ISA-Viewed"]) }),
+      selectFirst: () => ({
+        tag_state_json: JSON.stringify(["ISA-Viewed"]),
+        last_seen_assigned_user_id: null,
+      }),
     });
-    const { previousTags } = await new Db(env).upsertLeadFromPerson(samplePerson);
+    const { previousTags, previousAssignedUserId } =
+      await new Db(env).upsertLeadFromPerson(samplePerson);
     expect(previousTags).toEqual(["ISA-VIEWED"]);
+    expect(previousAssignedUserId).toBeNull();
 
     expect(queries).toHaveLength(2);
     expect(queries[0]!.sql).toMatch(/^\s*SELECT tag_state_json/);
@@ -120,5 +125,19 @@ describe("Db.upsertLeadFromPerson (tag-aware path, regression guard)", () => {
     expect(queries[1]!.params).toContain(
       JSON.stringify(["ISA-VIEWED", "Hot Lead"]),
     );
+  });
+
+  it("returns previousAssignedUserId from last_seen_assigned_user_id before overwrite", async () => {
+    const priorAssignee = 500;
+    const { env } = makeFakeEnv({
+      selectFirst: () => ({
+        tag_state_json: JSON.stringify(["ISA-VIEWED"]),
+        last_seen_assigned_user_id: priorAssignee,
+      }),
+    });
+    const { previousAssignedUserId } = await new Db(env).upsertLeadFromPerson(
+      samplePerson,
+    );
+    expect(previousAssignedUserId).toBe(priorAssignee);
   });
 });

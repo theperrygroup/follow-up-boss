@@ -60,13 +60,17 @@ export async function computeIsaPace(
   // Source rows from `tag_event_log` under first-occurrence semantics so
   // a remove/re-add cycle (FUB action plan, smart list) can't shift a
   // historical transfer into today's bucket. Both the chart and the
-  // leaderboard sparkline read this same path.
+  // leaderboard sparkline read this same path. `requireActiveIsa: true`
+  // gates the join on `isas.active = 1` so receiving agents and sync
+  // placeholders auto-upserted via `peopleUpdated` don't surface here
+  // (see decisions.md 2026-04-27).
   const rawRows = await selectFirstOccurrenceRows(
     env,
     { fromIso, toIso, tag: "ISA_TRANSFER_SUCCESSFUL" },
     {
       isaIds: filterIsaIds,
       joinIsaRoster: true,
+      requireActiveIsa: true,
     },
   );
 
@@ -90,13 +94,21 @@ export async function computeIsaPace(
     bucket.counts[idx] = (bucket.counts[idx] ?? 0) + 1;
   }
 
-  // Force-include any caller-requested ISA so leaderboard/legend ordering
-  // remains stable when an ISA logged zero transfers in the window.
-  if (filterIsaIds.length > 0) {
-    for (const id of filterIsaIds) {
-      if (!isas.has(id)) {
-        isas.set(id, { name: null, counts: new Array(buckets.length).fill(0) });
-      }
+  // Force-include the curated active roster (intersected with caller-requested
+  // ISAs when supplied) so the chart legend matches the leaderboard rows
+  // exactly: every chip-eligible ISA renders even with no activity in the
+  // window. This keeps the "ISA Live Transfer Pace" chart reconciled with
+  // the leaderboard's zero-fill behaviour (decisions.md 2026-04-27).
+  const rosterToSeed = await loadActiveRosterForSeed(env, filterIsaIds);
+  for (const { fub_user_id, name } of rosterToSeed) {
+    const existing = isas.get(fub_user_id);
+    if (!existing) {
+      isas.set(fub_user_id, {
+        name,
+        counts: new Array(buckets.length).fill(0),
+      });
+    } else if (!existing.name && name) {
+      existing.name = name;
     }
   }
 
@@ -152,4 +164,27 @@ export function trendDirectionOrNull(
   const cls = classifyTrend(slope);
   if (cls === "unknown") return null;
   return cls;
+}
+
+/**
+ * Loads the curated active roster (rows in `isas` with `active = 1`).
+ * When `filterIsaIds` is non-empty, the returned set is `active ∩ filterIsaIds`
+ * so chip-driven views never seed unrelated ISAs.
+ */
+async function loadActiveRosterForSeed(
+  env: Env,
+  filterIsaIds: number[],
+): Promise<Array<{ fub_user_id: number; name: string | null }>> {
+  let sql =
+    "SELECT fub_user_id, name FROM isas WHERE active = 1 AND fub_user_id IS NOT NULL";
+  const binds: number[] = [];
+  if (filterIsaIds.length > 0) {
+    const ph = filterIsaIds.map(() => "?").join(",");
+    sql += ` AND fub_user_id IN (${ph})`;
+    binds.push(...filterIsaIds);
+  }
+  const r = await env.DB.prepare(sql)
+    .bind(...binds)
+    .all<{ fub_user_id: number; name: string | null }>();
+  return r.results ?? [];
 }

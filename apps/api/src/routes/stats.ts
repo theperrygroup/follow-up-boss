@@ -21,6 +21,10 @@ import {
   computeAgentPace,
   computeAgentAcceptanceRates,
 } from "../services/agent-pace.js";
+import {
+  computeReceivingAgentLeaderboard,
+  enrichAgentRowsWithPace,
+} from "../services/receiving-agent-leaderboard.js";
 import { computeHourlyHeatmap, type HeatmapMetric } from "../services/heatmap.js";
 import { computeQualityFunnel } from "../services/quality-funnel.js";
 import {
@@ -397,6 +401,9 @@ statsRoute.get("/leaderboard", async (c) => {
   // a lead is counted once per (tag, ISA) pair, on the day the worker
   // first observed the tag, regardless of subsequent remove/re-add
   // automation churn. See `services/tag-events-log.ts` for the CTE.
+  // The query is now gated on `isas.active = 1` (decisions.md
+  // 2026-04-27) so receiving agents and sync placeholders auto-upserted
+  // via `peopleUpdated` cannot leak in as ISA rows.
   const rawIsaRows = await computeIsaLeaderboardCounts(
     c.env,
     range.from,
@@ -416,58 +423,82 @@ statsRoute.get("/leaderboard", async (c) => {
   const days = daysInRangeIso(range.from, range.to);
   const target = pace.settings.thresholds.targetDailyTransfers;
 
-  const rows: LeaderboardRow[] = rawIsaRows.map((r) => {
-    const series = r.isa_user_id ? paceById.get(r.isa_user_id) : undefined;
-    const transfersPerDay = totalToDailyPace(r.successful, days);
+  // Load the curated active roster (or active-roster ∩ isaIds when chips are
+  // selected) so every valid ISA renders, even with zero activity in the
+  // window. This is the chosen empty-state UX: "All valid ISAs … empty
+  // rows render with 0/—". `computeIsaLeaderboardCounts` only returns rows
+  // for ISAs with at least one first-occurrence in the range; we left-merge
+  // the count rows onto the roster and zero-fill the rest. See
+  // decisions.md 2026-04-27.
+  const rosterRows = await loadActiveLeaderboardRoster(c.env, filterIsaIds);
+  const countsByIsa = new Map(
+    rawIsaRows.map((r) => [r.isa_user_id ?? 0, r] as const),
+  );
+  const rosterIds = new Set(rosterRows.map((r) => r.fub_user_id));
+  const buildRow = (
+    isaId: number,
+    isaName: string | null,
+    counts: typeof rawIsaRows[number] | undefined,
+  ): LeaderboardRow => {
+    const totalTouches = counts?.total_touches ?? 0;
+    const successful = counts?.successful ?? 0;
+    const series = paceById.get(isaId);
+    const transfersPerDay = totalToDailyPace(successful, days);
     const pctOfTarget =
       transfersPerDay !== null && target > 0 ? transfersPerDay / target : null;
+    // Zero-fill rows show the "—/0" empty state — no trend or sparkline since
+    // there's no data to fit. The chart still renders the ISA in its legend
+    // via `computeIsaPace`'s active-roster seed (decisions.md 2026-04-27).
+    const hasActivity = totalTouches > 0;
     return {
-      isa_user_id: r.isa_user_id ?? 0,
-      isa_name: r.isa_name,
-      successful: r.successful,
-      attempted_unavailable: r.attempted_unavailable,
-      unsuccessful: r.unsuccessful,
-      working: r.working,
-      recycled: r.recycled,
-      viewed: r.viewed,
-      handoff: r.handoff,
-      total_touches: r.total_touches,
+      isa_user_id: isaId,
+      isa_name: counts?.isa_name ?? isaName,
+      successful,
+      attempted_unavailable: counts?.attempted_unavailable ?? 0,
+      unsuccessful: counts?.unsuccessful ?? 0,
+      working: counts?.working ?? 0,
+      recycled: counts?.recycled ?? 0,
+      viewed: counts?.viewed ?? 0,
+      handoff: counts?.handoff ?? 0,
+      total_touches: totalTouches,
       transfers_per_day: transfersPerDay,
       pct_of_target: pctOfTarget,
-      trend_slope: series?.trendSlope ?? null,
-      trend_direction: trendDirectionOrNull(series?.trendSlope ?? null),
-      sparkline: series?.smoothed ?? [],
+      trend_slope: hasActivity ? series?.trendSlope ?? null : null,
+      trend_direction: hasActivity
+        ? trendDirectionOrNull(series?.trendSlope ?? null)
+        : null,
+      sparkline: hasActivity ? series?.smoothed ?? [] : [],
     };
+  };
+
+  const rows: LeaderboardRow[] = rosterRows.map((r) =>
+    buildRow(r.fub_user_id, r.name, countsByIsa.get(r.fub_user_id)),
+  );
+  // Defensive: if a count row appears for an isa_user_id outside the active
+  // roster (shouldn't happen post-fix, but guard against drift), surface it
+  // so any drift is immediately visible in the leaderboard rather than
+  // silently dropped.
+  for (const r of rawIsaRows) {
+    const isaId = r.isa_user_id ?? 0;
+    if (isaId && !rosterIds.has(isaId)) {
+      rows.push(buildRow(isaId, r.isa_name, r));
+    }
+  }
+  rows.sort((a, b) => {
+    if (b.successful !== a.successful) return b.successful - a.successful;
+    if (b.total_touches !== a.total_touches) return b.total_touches - a.total_touches;
+    const an = a.isa_name ?? "";
+    const bn = b.isa_name ?? "";
+    if (an !== bn) return an < bn ? -1 : 1;
+    return a.isa_user_id - b.isa_user_id;
   });
 
-  const agentParams: (string | number)[] = [range.from, range.to];
-  let agentIsaClause = "";
-  if (filterIsaIds.length > 0) {
-    const placeholders = filterIsaIds.map(() => "?").join(",");
-    agentIsaClause = `AND te.isa_user_id IN (${placeholders})`;
-    agentParams.push(...filterIsaIds);
-  }
-  const agentSql = `
-    SELECT te.transferred_to_agent_id AS agent_user_id,
-           ag.name AS agent_name,
-           COUNT(*) AS transfers_received
-    FROM transfer_events te
-    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id
-    LEFT JOIN isas ag ON ag.fub_user_id = te.transferred_to_agent_id
-    WHERE te.transferred_at >= ?
-      AND te.transferred_at < ?
-      AND te.transferred_to_agent_id IS NOT NULL
-      ${agentIsaClause}
-    GROUP BY te.transferred_to_agent_id, ag.name
-    ORDER BY transfers_received DESC
-  `;
-  const rawAgentRows = await c.env.DB.prepare(agentSql)
-    .bind(...agentParams)
-    .all<{
-      agent_user_id: number;
-      agent_name: string | null;
-      transfers_received: number;
-    }>();
+  const { rows: agentRowsBase, diagnostics: agentLeaderboardDiagnostics } =
+    await computeReceivingAgentLeaderboard(c.env, {
+      fromIso: range.from,
+      toIso: range.to,
+      isaIds: filterIsaIds,
+    });
 
   const agentPace = await computeAgentPace(c.env, {
     fromIso: range.from,
@@ -485,21 +516,11 @@ statsRoute.get("/leaderboard", async (c) => {
     filterIsaIds,
   );
 
-  const agent_rows: AgentReceiveLeaderboardRow[] = (rawAgentRows.results ?? []).map(
-    (r) => {
-      const tp = totalToDailyPace(r.transfers_received, days);
-      const ap = agentPaceById.get(r.agent_user_id);
-      return {
-        agent_user_id: r.agent_user_id,
-        agent_name: r.agent_name,
-        transfers_received: r.transfers_received,
-        transfers_per_day: tp,
-        acceptance_rate: acceptance.get(r.agent_user_id) ?? null,
-        trend_slope: ap?.trend_slope ?? null,
-        trend_direction: ap?.trend_direction ?? null,
-        sparkline: ap?.sparkline ?? [],
-      };
-    },
+  const agent_rows: AgentReceiveLeaderboardRow[] = enrichAgentRowsWithPace(
+    agentRowsBase,
+    agentPaceById,
+    acceptance,
+    days,
   );
 
   return c.json({
@@ -507,6 +528,7 @@ statsRoute.get("/leaderboard", async (c) => {
     to: range.to,
     rows,
     agent_rows,
+    agent_leaderboard_diagnostics: agentLeaderboardDiagnostics,
   });
 });
 
@@ -695,9 +717,9 @@ statsRoute.get("/tags", (c) =>
  *
  * Pipeline:
  *  1. Load settings to read the rolling-average window for the granularity.
- *  2. Query `tag_events` for `ISA_TRANSFER_SUCCESSFUL` rows in the window,
- *     optionally restricted to the requested ISAs, and bucket each row
- *     in the `APP_TZ` timezone via `bucketKey()`.
+ *  2. Query first-occurrence rows from `tag_event_log` for
+ *     `ISA_TRANSFER_SUCCESSFUL` via `computeIsaPace`, optionally restricted to
+ *     the requested ISAs, and bucket each row in `APP_TZ` via `bucketKey()`.
  *  3. Enumerate the dense bucket list so a zero-observation bucket
  *     becomes a `null` slot in the chart instead of being silently
  *     dropped (charts must not interpolate missing data).
@@ -810,9 +832,12 @@ statsRoute.get("/hourly-heatmap", async (c) => {
  *
  * Returns the 12-stage transfer-quality funnel. Verified stages have
  * real counts + a per-day OLS trend; pending stages emit `count =
- * null` plus a hint so the UI can render a "Pending FUB ingestion"
- * placeholder. The shared settings layer determines the minimum call
- * duration that qualifies stage 4.
+ * null` plus a hint (catalog copy — downstream CRM stages are "not
+ * tracked yet", not failed ingestion). Cohort: first-occurrence
+ * ISA_TRANSFER_SUCCESSFUL in range (`tag_event_log`); stages 2–4 anchor
+ * to `transfer_events` within 7d of that first_at — see
+ * `services/quality-funnel.ts` (`QUALITY_FUNNEL_COHORT_RULE`). Settings:
+ * minCallDurationSeconds, qaApprovedRequiredForFunnel.
  */
 statsRoute.get("/quality-funnel", async (c) => {
   const url = new URL(c.req.url);
@@ -877,3 +902,30 @@ statsRoute.get("/reconciliation", async (c) => {
   });
   return c.json(result);
 });
+
+/**
+ * Loads the curated active ISA roster (`isas.active = 1`) for the leaderboard.
+ * When `filterIsaIds` is non-empty the result is intersected so chip-driven
+ * views never seed unrelated ISAs. Result rows are returned in name-asc /
+ * id-asc order so the zero-filled fallback is deterministic when sort keys
+ * are tied at zero.
+ */
+async function loadActiveLeaderboardRoster(
+  env: AppContext["Bindings"],
+  filterIsaIds: number[],
+): Promise<Array<{ fub_user_id: number; name: string | null }>> {
+  let sql =
+    "SELECT fub_user_id, name FROM isas WHERE active = 1 AND fub_user_id IS NOT NULL";
+  const binds: number[] = [];
+  if (filterIsaIds.length > 0) {
+    const ph = filterIsaIds.map(() => "?").join(",");
+    sql += ` AND fub_user_id IN (${ph})`;
+    binds.push(...filterIsaIds);
+  }
+  sql +=
+    " ORDER BY CASE WHEN name IS NULL OR name = '' THEN 1 ELSE 0 END, name COLLATE NOCASE ASC, fub_user_id ASC";
+  const r = await env.DB.prepare(sql)
+    .bind(...binds)
+    .all<{ fub_user_id: number; name: string | null }>();
+  return r.results ?? [];
+}

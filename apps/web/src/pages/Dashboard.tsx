@@ -1,17 +1,21 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { computeKpiPatternAlerts } from "@fub-isa/shared";
 import type {
   AgentReceiveLeaderboardRow,
   IsaRow,
   KpiSummary,
   PaceResponse,
   QaSummaryResponse,
+  ReceivingAgentLeaderboardDiagnostics,
   TransferEventDetail,
   TransferQaStatus,
+  TransferReconciliation,
 } from "@fub-isa/shared/types";
 import { AgentReceiveLeaderboard } from "../components/AgentReceiveLeaderboard.js";
 import { useAuth } from "../components/AuthGate.js";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
+import { KpiPatternAlerts } from "../components/KpiPatternAlerts.js";
 import { KpiStrip } from "../components/KpiStrip.js";
 import { Leaderboard } from "../components/Leaderboard.js";
 import { LiveFeed } from "../components/LiveFeed.js";
@@ -24,6 +28,7 @@ import { QualityFunnel } from "../components/QualityFunnel.js";
 import { SettingsModal } from "../components/SettingsModal.js";
 import { QaSummaryPanel } from "../components/QaSummaryPanel.js";
 import { ValidationPanel } from "../components/ValidationPanel.js";
+import { downloadKpiDefinitionsFile } from "../lib/kpiDefinitionsExport.js";
 import { inputValueToIso, localToInputValue } from "../lib/dates.js";
 
 const TransferPaceChart = lazy(() =>
@@ -45,8 +50,13 @@ export function Dashboard() {
     Awaited<ReturnType<typeof api.leaderboard>>["rows"]
   >([]);
   const [agentLeaderboard, setAgentLeaderboard] = useState<AgentReceiveLeaderboardRow[]>([]);
+  const [agentLeaderboardDiag, setAgentLeaderboardDiag] =
+    useState<ReceivingAgentLeaderboardDiagnostics | null>(null);
   const [details, setDetails] = useState<TransferEventDetail[]>([]);
   const [qaSummary, setQaSummary] = useState<QaSummaryResponse | null>(null);
+  const [reconciliation, setReconciliation] = useState<TransferReconciliation | null>(
+    null,
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState<boolean>(false);
@@ -79,6 +89,7 @@ export function Dashboard() {
     let cancelled = false;
     setLoading(true);
     setError(null);
+    setReconciliation(null);
     Promise.all([
       api.summary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
       api.pace({
@@ -97,15 +108,18 @@ export function Dashboard() {
         isaIds: range.isaIds,
       }),
       api.qaSummary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
+      api.reconciliation(range.fromIso, range.toIso, { isaIds: range.isaIds }),
     ])
-      .then(([s, p, lb, det, qa]) => {
+      .then(([s, p, lb, det, qa, recon]) => {
         if (cancelled) return;
         setSummary(s);
         setPace(p);
         setLeaderboard(lb.rows);
         setAgentLeaderboard(lb.agent_rows);
+        setAgentLeaderboardDiag(lb.agent_leaderboard_diagnostics ?? null);
         setDetails(det.rows);
         setQaSummary(qa);
+        setReconciliation(recon);
       })
       .catch((err) => !cancelled && setError(getErrorMessage(err)))
       .finally(() => !cancelled && setLoading(false));
@@ -160,6 +174,15 @@ export function Dashboard() {
   const rangeLabel = useMemo(() => {
     return `${new Date(range.fromIso).toLocaleString()} → ${new Date(range.toIso).toLocaleString()}`;
   }, [range.fromIso, range.toIso]);
+
+  const kpiPatternAlerts = useMemo(
+    () => computeKpiPatternAlerts(summary, reconciliation),
+    [summary, reconciliation],
+  );
+
+  const handleExportKpiDefinitions = useCallback(() => {
+    downloadKpiDefinitionsFile(rangeLabel);
+  }, [rangeLabel]);
   const exportFromInput = useMemo(
     () => localToInputValue(new Date(exportFromIso)),
     [exportFromIso],
@@ -234,7 +257,24 @@ export function Dashboard() {
 
       <RangeControls value={range} onChange={setRange} isas={isas} />
 
-      <KpiStrip summary={summary} loading={loading} fromIso={range.fromIso} />
+      <section className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-slate-300">ISA KPIs</h2>
+          <button
+            type="button"
+            onClick={handleExportKpiDefinitions}
+            className="text-xs font-medium text-sky-400/90 underline-offset-2 hover:text-sky-300 hover:underline"
+          >
+            Export definitions
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-500">
+          Manager reference: hover or focus the info icons. On touch devices, tap an icon to open;
+          tap outside or press Escape to close.
+        </p>
+        <KpiStrip summary={summary} loading={loading} fromIso={range.fromIso} />
+        <KpiPatternAlerts alerts={kpiPatternAlerts} />
+      </section>
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-4">
@@ -253,9 +293,11 @@ export function Dashboard() {
           <SectionTitle>Receiving agents leaderboard</SectionTitle>
           <AgentReceiveLeaderboard
             rows={agentLeaderboard}
+            diagnostics={agentLeaderboardDiag}
             fromIso={range.fromIso}
             toIso={range.toIso}
             isaIds={range.isaIds}
+            sharedReconciliation={reconciliation}
           />
         </div>
         <div className="space-y-4">

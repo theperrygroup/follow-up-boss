@@ -15,9 +15,9 @@ interface Props {
  *
  * The list of stages comes from the `quality_stages` table seeded by
  * migration `0007_quality_stage_catalog.sql`. Verified stages render
- * a real count + conversion rate + OLS trend; pending stages render
- * a "Pending FUB ingestion" badge with the catalog hint, so the
- * funnel never invents data.
+ * a real count + conversion rate + OLS trend; pending stages are
+ * not implemented in the Worker yet — we show a neutral "Not tracked
+ * yet" line with the catalog hint (not a live sync health signal).
  *
  * Visually, each stage row is a horizontal bar whose width is
  * proportional to the count relative to the first verified stage
@@ -130,7 +130,7 @@ function FunnelRow({ stage, top }: { stage: QualityStage; top: number }) {
           <span className="text-slate-200">
             {verified
               ? stage.count?.toLocaleString() ?? "0"
-              : "Pending FUB ingestion"}
+              : "Not tracked yet"}
           </span>
           <span className="flex items-center gap-2 text-slate-300">
             {stage.rate_from_previous !== null && (

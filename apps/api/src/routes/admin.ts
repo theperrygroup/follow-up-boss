@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { AppContext } from "../env.js";
 import { reconcileTagEvents } from "../services/reconcile.js";
 import { buildValidationReport } from "../services/validation.js";
+import { computeQualityFunnelDiagnostics } from "../services/quality-funnel.js";
 import { clampRange } from "../lib/time.js";
 
 /** Best-effort per-isolate throttle so operators cannot burn FUB/D1 in a loop. */
@@ -111,6 +112,55 @@ adminRoute.get("/validation", async (c) => {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("buildValidationReport failed", err);
+    return c.json({ error: message }, 500);
+  }
+});
+
+/**
+ * `GET /api/admin/quality-funnel-diagnostics` — cohort + anchor matching
+ * breakdown for debugging verified funnel stages (same filters as
+ * `/api/stats/quality-funnel`). Read-only; cookie-auth required.
+ */
+adminRoute.get("/quality-funnel-diagnostics", async (c) => {
+  const url = new URL(c.req.url);
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
+  let range: { from: string; to: string };
+  try {
+    range = clampRange(
+      url.searchParams.get("from") ?? undefined,
+      url.searchParams.get("to") ?? undefined,
+    );
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
+  }
+
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
+  try {
+    const report = await computeQualityFunnelDiagnostics(
+      c.env,
+      range.from,
+      range.to,
+      { isaIds: filterIsaIds },
+    );
+    return c.json(report);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("computeQualityFunnelDiagnostics failed", err);
     return c.json({ error: message }, 500);
   }
 });

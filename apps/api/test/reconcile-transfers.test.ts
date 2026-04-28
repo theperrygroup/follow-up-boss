@@ -41,6 +41,9 @@ function makeEnv(state: State): Env {
       active: 1 as const,
     }));
   const rosterIsaIds = new Set(isas.map((i) => i.fub_user_id));
+  const activeIsaIds = new Set(
+    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
+  );
 
   function parseInlineIsaFilter(sql: string, alias: "fo" | "te"): Set<number> | null {
     const m = sql.match(new RegExp(`${alias}\\.isa_user_id IN \\(([^)]+)\\)`));
@@ -69,12 +72,15 @@ function makeEnv(state: State): Env {
     }
     const requiresRosterJoinFo =
       /INNER JOIN isas i ON i\.fub_user_id = fo\.isa_user_id/i.test(sql);
+    const requiresActiveJoinFo =
+      requiresRosterJoinFo && /i\.active = 1/i.test(sql);
+    const allowedFoIds = requiresActiveJoinFo ? activeIsaIds : rosterIsaIds;
     const isaFilter =
       foIsaBind.length > 0
         ? new Set(foIsaBind)
         : parseInlineIsaFilter(sql, "fo");
     return [...grouped.values()].filter((e) => {
-      if (requiresRosterJoinFo && !rosterIsaIds.has(e.isa_user_id)) return false;
+      if (requiresRosterJoinFo && !allowedFoIds.has(e.isa_user_id)) return false;
       if (isaFilter && !isaFilter.has(e.isa_user_id)) return false;
       return true;
     });
@@ -86,16 +92,21 @@ function makeEnv(state: State): Env {
     toIso: string,
     teIsaBind: number[] = [],
   ): TransferEvent[] {
-    const requiresRosterJoinTe =
-      /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id/i.test(sql) ||
-      /EXISTS \(SELECT 1 FROM isas src WHERE src\.fub_user_id = te\.isa_user_id\)/i.test(sql);
+    const hasInnerJoinSrc =
+      /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id/i.test(sql);
+    const hasExistsSrc =
+      /EXISTS \(SELECT 1 FROM isas src WHERE src\.fub_user_id = te\.isa_user_id/i.test(sql);
+    const requiresRosterJoinTe = hasInnerJoinSrc || hasExistsSrc;
+    const requiresActiveTe =
+      requiresRosterJoinTe && /src\.active = 1/i.test(sql);
+    const allowedTeIds = requiresActiveTe ? activeIsaIds : rosterIsaIds;
     const isaFilter =
       teIsaBind.length > 0
         ? new Set(teIsaBind)
         : parseInlineIsaFilter(sql, "te");
     return state.transferEvents.filter((te) => {
       if (!inWindow(te.transferred_at, fromIso, toIso)) return false;
-      if (requiresRosterJoinTe && !rosterIsaIds.has(te.isa_user_id)) return false;
+      if (requiresRosterJoinTe && !allowedTeIds.has(te.isa_user_id)) return false;
       if (isaFilter && !isaFilter.has(te.isa_user_id)) return false;
       return true;
     });
@@ -185,7 +196,64 @@ function makeEnv(state: State): Env {
       ).length;
       return { n };
     }
+    if (
+      sql.includes("COUNT(DISTINCT fo.fub_person_id)") &&
+      sql.includes("INNER JOIN transfer_events te")
+    ) {
+      return mockHandoffTransferConflictCount(
+        state,
+        sql,
+        params as unknown[],
+      );
+    }
     throw new Error(`unhandled sql: ${sql}`);
+  }
+
+  function mockHandoffTransferConflictCount(
+    st: State,
+    sql: string,
+    params: unknown[],
+  ): { n: number } {
+    const rosterIsaIds = new Set((st.isas ?? []).filter((i) => i.active === 1).map((i) => i.fub_user_id));
+    const rosterAnyIds = new Set((st.isas ?? []).map((i) => i.fub_user_id));
+    const usesActiveIsa =
+      /INNER JOIN isas i ON i\.fub_user_id = fo\.isa_user_id[\s\S]*i\.active = 1/i.test(
+        sql,
+      );
+    const rosterIds = usesActiveIsa ? rosterIsaIds : rosterAnyIds;
+
+    const teFrom = String(params[1] ?? "");
+    const teTo = String(params[2] ?? "");
+    const foFrom = String(params[3] ?? "");
+    const foTo = String(params[4] ?? "");
+    const extraIsa = params.slice(5) as number[];
+    const isaFilter =
+      extraIsa.length > 0 ? new Set(extraIsa.map((x) => Number(x))) : null;
+
+    const handoffMin = new Map<number, TagEvent>();
+    for (const e of st.tagEvents) {
+      if (e.tag !== "ISA-HANDOFF") continue;
+      const cur = handoffMin.get(e.fub_person_id);
+      if (!cur || e.occurred_at < cur.occurred_at) {
+        handoffMin.set(e.fub_person_id, e);
+      }
+    }
+
+    let n = 0;
+    for (const [, ev] of handoffMin) {
+      if (!inWindow(ev.occurred_at, foFrom, foTo)) continue;
+      if (!rosterIds.has(ev.isa_user_id)) continue;
+      if (isaFilter && !isaFilter.has(ev.isa_user_id)) continue;
+      const hasTe = st.transferEvents.some(
+        (te) =>
+          te.fub_person_id === ev.fub_person_id &&
+          inWindow(te.transferred_at, teFrom, teTo) &&
+          rosterIds.has(te.isa_user_id) &&
+          (!isaFilter || isaFilter.has(te.isa_user_id)),
+      );
+      if (hasTe) n += 1;
+    }
+    return { n };
   }
 
   function makeStmt(sql: string): unknown {
@@ -197,6 +265,9 @@ function makeEnv(state: State): Env {
       },
       all() {
         return Promise.resolve({ results: [runScalar(sql, bound)] });
+      },
+      first() {
+        return Promise.resolve(runScalar(sql, bound));
       },
     };
     return stmt;
@@ -230,6 +301,7 @@ describe("reconcileTransfers", () => {
       taggedWithoutTransferEvent: 0,
       receivedWithoutTag: 0,
       netMismatch: 0,
+      handoffWithTransferEventConflicts: 0,
     });
   });
 
@@ -397,7 +469,14 @@ describe("reconcileTransfers", () => {
     expect(result.netMismatch).toBe(0);
   });
 
-  it("includes inactive ISAs when present on roster (restrictToIsaRoster default)", async () => {
+  /**
+   * Validity contract from decisions.md 2026-04-27: reconciliation defaults
+   * to `restrictToActiveIsaRoster: true`, so inactive ISAs (auto-upserted
+   * receiving agents and sync placeholders) are excluded from both the
+   * tag-side and transfer-side cohort. Compare with the prior 2026-04-28
+   * contract which used the full roster regardless of `isas.active`.
+   */
+  it("excludes inactive ISAs by default (restrictToActiveIsaRoster)", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 10, active: 1 },
@@ -435,8 +514,8 @@ describe("reconcileTransfers", () => {
       ],
     });
     const result = await reconcileTransfers(env, FROM, TO);
-    expect(result.isaGeneratedTotal).toBe(2);
-    expect(result.agentReceivedTotal).toBe(2);
+    expect(result.isaGeneratedTotal).toBe(1);
+    expect(result.agentReceivedTotal).toBe(1);
     expect(result.netMismatch).toBe(0);
   });
 });

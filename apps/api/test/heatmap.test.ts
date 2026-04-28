@@ -37,6 +37,9 @@ function makeEnv(opts: {
     opts.isas ??
     [...inferred].map((id) => ({ fub_user_id: id, active: 1 as const }));
   const rosterIsaIds = new Set(isas.map((i) => i.fub_user_id));
+  const activeIsaIds = new Set(
+    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
+  );
   return {
     APP_TZ: opts.appTz ?? "UTC",
     DB: {
@@ -62,9 +65,12 @@ function makeEnv(opts: {
               const filterIsaIds = bound.slice(tagCount + 2) as number[];
               const requiresRosterJoinFo =
                 /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id/is.test(sql);
+              const requiresActiveJoinFo =
+                requiresRosterJoinFo && /i\.active = 1/i.test(sql);
+              const allowedRosterIds = requiresActiveJoinFo
+                ? activeIsaIds
+                : rosterIsaIds;
 
-              // Simulate first-occurrence semantics: group log rows by
-              // (tag, fub_person_id) and keep the MIN(occurred_at).
               const grouped = new Map<string, TagEvent>();
               let synthetic = 0;
               for (const e of opts.tagEvents) {
@@ -79,7 +85,7 @@ function makeEnv(opts: {
                 if (e.occurred_at >= to) return false;
                 if (
                   requiresRosterJoinFo &&
-                  !rosterIsaIds.has(e.isa_user_id)
+                  !allowedRosterIds.has(e.isa_user_id)
                 ) {
                   return false;
                 }
@@ -307,7 +313,13 @@ describe("computeHourlyHeatmap", () => {
     expect(cells[7]!.count).toBe(0);
   });
 
-  it("counts log rows for inactive ISAs when present on roster", async () => {
+  /**
+   * Validity contract from decisions.md 2026-04-27: KPI / chart / leaderboard
+   * / heatmap views must exclude rows whose `isa_user_id` is not on the
+   * curated active roster. Auto-upserts from `peopleUpdated` (receiving
+   * agents, sync placeholders) land as `active = 0` and must stay hidden.
+   */
+  it("excludes log rows for inactive ISAs even when present on roster", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 1, active: 1 },
@@ -336,6 +348,6 @@ describe("computeHourlyHeatmap", () => {
     const row1 = out.rows.find((r) => r.isa_user_id === 1);
     const row2 = out.rows.find((r) => r.isa_user_id === 2);
     expect(row1?.cells[7]!.count).toBe(1);
-    expect(row2?.cells[7]!.count).toBe(1);
+    expect(row2).toBeUndefined();
   });
 });

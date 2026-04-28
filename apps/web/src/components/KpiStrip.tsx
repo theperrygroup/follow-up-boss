@@ -1,5 +1,7 @@
+import { getKpiTooltipDefinition, type KpiTooltipKey } from "@fub-isa/shared";
 import type { KpiSummary } from "@fub-isa/shared/types";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
+import { KpiInfoTooltip } from "./KpiInfoTooltip.js";
 import {
   HISTORY_RETENTION_DAYS,
   isHistoryBootstrapped,
@@ -12,7 +14,7 @@ interface Props {
   fromIso?: string;
 }
 
-const KPIS: Array<{ key: keyof KpiSummary; label: string; color: string }> = [
+const KPIS: Array<{ key: KpiTooltipKey; label: string; color: string }> = [
   {
     key: "successful",
     label: TAG_LABELS.ISA_TRANSFER_SUCCESSFUL,
@@ -56,6 +58,7 @@ export function KpiStrip({ summary, loading, fromIso }: Props) {
               >
                 {label}
               </p>
+              <KpiInfoTooltip definition={getKpiTooltipDefinition(key)} />
             </div>
             <p className="mt-2 text-2xl font-semibold leading-none tabular-nums sm:text-3xl">
               {loading ? "…" : value.toLocaleString()}

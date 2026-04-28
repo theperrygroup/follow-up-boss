@@ -67,7 +67,7 @@ export class Db {
    */
   async upsertLeadFromPerson(
     person: FubPerson,
-  ): Promise<{ previousTags: string[] }> {
+  ): Promise<{ previousTags: string[]; previousAssignedUserId: number | null }> {
     const phone = person.phones?.find((p) => p.value)?.value ?? null;
     const email = person.emails?.find((e) => e.value)?.value ?? null;
     const leadUrl = person.sourceUrl ?? null;
@@ -79,10 +79,10 @@ export class Db {
     const currentTags = normalizeTagListForStorage(rawTags);
 
     const prevRow = await this.env.DB.prepare(
-      `SELECT tag_state_json FROM leads WHERE fub_person_id = ?`,
+      `SELECT tag_state_json, last_seen_assigned_user_id FROM leads WHERE fub_person_id = ?`,
     )
       .bind(person.id)
-      .first<{ tag_state_json: string }>();
+      .first<{ tag_state_json: string; last_seen_assigned_user_id: number | null }>();
 
     let previousTags: string[] = [];
     if (prevRow?.tag_state_json) {
@@ -121,7 +121,12 @@ export class Db {
       )
       .run();
 
-    return { previousTags };
+    const previousAssignedUserId =
+      typeof prevRow?.last_seen_assigned_user_id === "number"
+        ? prevRow.last_seen_assigned_user_id
+        : null;
+
+    return { previousTags, previousAssignedUserId };
   }
 
   /**

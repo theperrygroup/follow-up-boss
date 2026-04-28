@@ -11,6 +11,7 @@ import {
   normalizeTagListForStorage,
 } from "@fub-isa/shared/tags";
 import { verifyFubSignature } from "./verify.js";
+import { creditIsaUserIdForTag } from "../lib/isa-attribution.js";
 
 interface FubWebhookPayload {
   eventId?: string;
@@ -110,11 +111,14 @@ export async function processPersonTagsChange(
 ): Promise<void> {
   const person = await fub.getPerson(fubPersonId);
   const rawTagList = Array.isArray(person.tags) ? person.tags : [];
-  const isaUserId =
+  const assignedUserId =
     typeof person.assignedUserId === "number" ? person.assignedUserId : null;
 
-  const { previousTags } = await db.upsertLeadFromPerson(person);
+  const { previousTags, previousAssignedUserId } =
+    await db.upsertLeadFromPerson(person);
   await db.upsertIsaFromPerson(person);
+
+  const addedIsaTags = diffNewIsaTags(rawTagList, previousTags);
 
   // Always append to the event log for every ISA tag the incoming webhook
   // reports the lead currently carries. Unlike `addedIsaTags` below, this
@@ -128,12 +132,22 @@ export async function processPersonTagsChange(
   // row. Date-range KPIs read this table via `MIN(occurred_at) GROUP BY
   // (tag, fub_person_id)` so re-applies cannot inflate the count: the
   // first observation in the range wins.
+  //
+  // `creditIsaUserIdForTag` attributes newly added tags to the assignee before
+  // this payload (when known) so reassignment to a receiving agent in the
+  // same update does not mis-credit ISA production KPIs.
   const seenLog = new Set<IsaTag>();
   for (const raw of rawTagList) {
     const tag = normalizeIsaTag(raw);
     if (tag == null) continue;
     if (seenLog.has(tag)) continue;
     seenLog.add(tag);
+    const isaUserId = creditIsaUserIdForTag(
+      tag,
+      addedIsaTags,
+      previousAssignedUserId,
+      assignedUserId,
+    );
     await db.appendTagEventLog({
       tag,
       fubPersonId,
@@ -145,9 +159,13 @@ export async function processPersonTagsChange(
     });
   }
 
-  const addedIsaTags = diffNewIsaTags(rawTagList, previousTags);
-
   for (const tag of addedIsaTags) {
+    const isaUserId = creditIsaUserIdForTag(
+      tag,
+      addedIsaTags,
+      previousAssignedUserId,
+      assignedUserId,
+    );
     await db.insertTagEvent({
       tag,
       fubPersonId,

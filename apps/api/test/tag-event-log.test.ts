@@ -549,6 +549,64 @@ describe("first-occurrence semantics over tag_event_log", () => {
     expect(bea.working).toBe(1);
   });
 
+  /**
+   * Pins the validity contract from decisions.md 2026-04-27: KPI / chart /
+   * leaderboard joins must include `i.active = 1` so receiving agents and
+   * sync placeholders auto-upserted via `peopleUpdated` cannot leak into
+   * the ISA dimension.
+   */
+  it("computeIsaLeaderboardCounts emits SQL gated on i.active = 1", async () => {
+    let capturedSql = "";
+    const env = {
+      DB: {
+        prepare(sql: string) {
+          capturedSql = sql;
+          return {
+            bind() {
+              return this;
+            },
+            all() {
+              return Promise.resolve({ results: [] });
+            },
+          };
+        },
+      },
+    } as unknown as Env;
+    await computeIsaLeaderboardCounts(
+      env,
+      "2026-04-25T00:00:00Z",
+      "2026-04-26T00:00:00Z",
+    );
+    expect(capturedSql).toMatch(/INNER JOIN isas i/);
+    expect(capturedSql).toMatch(/i\.active = 1/);
+  });
+
+  it("computeSummaryCounts emits SQL gated on i.active = 1", async () => {
+    let capturedSql = "";
+    const env = {
+      DB: {
+        prepare(sql: string) {
+          capturedSql = sql;
+          return {
+            bind() {
+              return this;
+            },
+            first() {
+              return Promise.resolve(null);
+            },
+          };
+        },
+      },
+    } as unknown as Env;
+    await computeSummaryCounts(
+      env,
+      "2026-04-25T00:00:00Z",
+      "2026-04-26T00:00:00Z",
+    );
+    expect(capturedSql).toMatch(/INNER JOIN isas i/);
+    expect(capturedSql).toMatch(/i\.active = 1/);
+  });
+
   it("selectFirstOccurrenceRows returns one row per (tag, lead) pair", async () => {
     const state = makeFakeDb({
       isas: ISAS,

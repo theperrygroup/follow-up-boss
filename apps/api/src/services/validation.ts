@@ -21,7 +21,7 @@ import type {
   ValidationFinding,
   ValidationReport,
 } from "@fub-isa/shared/types";
-import { computeIsaOutcomes, countHandoffWithTransferEventConflicts } from "./isa-outcomes.js";
+import { computeIsaOutcomes } from "./isa-outcomes.js";
 import { reconcileTransfers } from "./reconcile-transfers.js";
 import { loadSettings } from "./settings.js";
 
@@ -32,10 +32,9 @@ export async function buildValidationReport(
   isaIds: number[] = [],
 ): Promise<ValidationReport> {
   const settings = await loadSettings(env);
-  const [recon, isaOutcomes, handoffTransferConflicts] = await Promise.all([
+  const [recon, isaOutcomes] = await Promise.all([
     reconcileTransfers(env, fromIso, toIso, { isaIds }),
     computeIsaOutcomes(env, fromIso, toIso, isaIds),
-    countHandoffWithTransferEventConflicts(env, fromIso, toIso, isaIds),
   ]);
 
   const findings: ValidationFinding[] = [
@@ -73,14 +72,14 @@ export async function buildValidationReport(
       title: "Receiving Agents Leaderboard",
       status: "watch",
       intent:
-        "Show which agents receive the most successful transfers, their daily pace, acceptance rate, and trend direction.",
+        "Show which agents receive the most ISA-attributed successful transfers (same cohort as reconciliation ISA-generated), tiered receiving-agent resolution, top ~10% of agents by volume (minimum one row when attributable agents exist).",
       shows:
-        "transfers_received (resolved transfer_events with an agent_id), per-day pace, acceptance_rate = resolved / (resolved + monitoring + stale) over `transfer_events` for that agent, OLS slope + sparkline.",
+        "Cohort = first-in-range `ISA_TRANSFER_SUCCESSFUL` rows from `tag_event_log` (matches reconciliation). Attribution tiers: (1) resolved `transfer_events.transferred_to_agent_id`, (2) snapshot `assignedUserId` from `lead_snapshot_json` when TE exists but unresolved, (3) `leads.last_seen_assigned_user_id` when ≠ ISA. Per-day pace, acceptance (TE-only), OLS sparkline when TE-backed pace exists. Subcounts: confirmed vs inferred. API returns `agent_leaderboard_diagnostics`.",
       formula:
-        "agent_acceptance = SUM(status='resolved') / COUNT(*) on transfer_events with the same agent in the window.",
+        "Display rows = top max(1, ceil(N×0.10)) agents by attributed count (N = distinct agents before cut). agent_acceptance unchanged: SUM(resolved)/COUNT(*) on `transfer_events` for that agent.",
       caveats: [
-        "Acceptance rate is null for agents with no `transfer_events` in the window (typical for historical, pre-webhook data).",
-        "Reconciliation panel below the table shows the canonical mismatch between ISA-generated and Agent-received totals.",
+        "Sparkline/acceptance come from canonical `transfer_events` only; inferred-only agents may show — until webhook resolution lands.",
+        "Reconciliation footer remains ISA tag-log vs resolved TE; inferred leaderboard counts can exceed Agent-received until transfers resolve.",
       ],
     },
     {
@@ -105,12 +104,12 @@ export async function buildValidationReport(
       intent:
         "Measure whether ISAs are sending high-quality transfers across a 12-stage funnel.",
       shows:
-        "Stages 1-4 (transfer_made, connected_to_agent, accepted_by_agent, qualifying_call) compute live counts and a per-day OLS trend. Stages 5-12 render a 'Pending FUB ingestion' placeholder with a hint and a source description from the `quality_stages` catalog.",
+        "Stages 1-4 (transfer_made, connected_to_agent, accepted_by_agent, qualifying_call) compute live counts and a per-day OLS trend. Stages 5-12 are catalog placeholders (not implemented in Worker yet). Debug: GET /api/admin/quality-funnel-diagnostics (same range/ISA filters).",
       formula:
-        "qualifying_call = accepted_by_agent rows whose linked calls have MAX(duration_seconds) >= settings.minCallDurationSeconds.",
+        "Cohort = first-occurrence ISA_TRANSFER_SUCCESSFUL in range (tag_event_log). Stages 2-3 use the transfer_events row anchored to that first_at: closest transferred_at within 7 days (exact match preferred). qualifying_call = accepted rows with linked calls MAX(duration_seconds) >= settings.minCallDurationSeconds.",
       caveats: [
-        "Stages 5-12 require ingestion of FUB appointments, deals, and lifecycle events; the funnel is honest about not having them yet.",
-        "Stage attribution joins stage-1 first-occurrence tags (from tag_event_log) to transfer_events on (person_id, day-in-APP_TZ); if both events fired across midnight in tz the row may attach to the wrong day.",
+        "Stages 5-12 are not FUB-sync failures — the Worker does not ingest appointments/deals into D1 yet; copy in migration 0010 describes 'not tracked' vs future ingestion.",
+        "If stage 1 is high and 2-4 are zero, check GET /api/admin/quality-funnel-diagnostics: persons_without_anchor_transfer (no TE in 7d of first_at), or anchor still monitoring (no receiving agent).",
       ],
     },
     {
@@ -174,7 +173,7 @@ export async function buildValidationReport(
     conflict_log: conflictLog,
     confirmation,
     tag_integrity: {
-      handoff_with_transfer_event_conflicts: handoffTransferConflicts,
+      handoff_with_transfer_event_conflicts: recon.handoffWithTransferEventConflicts,
     },
     isa_outcomes: isaOutcomes,
   };

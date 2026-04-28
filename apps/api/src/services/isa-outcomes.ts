@@ -45,7 +45,7 @@ export async function countHandoffWithTransferEventConflicts(
   } satisfies FirstOccurrenceFilter);
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true },
+    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
   );
   const sql = `
     ${cte.sql}
@@ -80,7 +80,7 @@ export async function computeIsaOutcomes(
   const cte = buildCteFragment(filter);
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true },
+    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
   );
   const baseBinds: (string | number)[] = [...cte.binds, ...fromClause.binds];
   const { fromSql, whereSql } = fromClause;

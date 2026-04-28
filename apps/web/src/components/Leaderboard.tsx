@@ -22,7 +22,7 @@ export function Leaderboard({ rows, fromIso }: Props) {
   if (rows.length === 0) {
     return (
       <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-center text-sm text-slate-500">
-        No ISA activity in this range yet.
+        No ISAs are marked active. Open <span className="font-medium text-slate-300">Manage ISAs</span> and toggle Active on the ISAs you want to see here — receiving agents and sync placeholders stay hidden.
       </div>
     );
   }

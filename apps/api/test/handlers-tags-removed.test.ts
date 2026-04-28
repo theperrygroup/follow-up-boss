@@ -423,7 +423,7 @@ describe("remove-then-readd does not inflate the first-occurrence KPI", () => {
     const integrationDb = new Db(env);
     integrationDb.upsertLeadFromPerson = async () => ({
       previousTags: [],
-      isNew: false,
+      previousAssignedUserId: null,
     });
     integrationDb.upsertIsaFromPerson = async () => undefined;
     integrationDb.insertTagEvent = async () => undefined;
@@ -471,5 +471,72 @@ describe("remove-then-readd does not inflate the first-occurrence KPI", () => {
       "2026-05-01T00:00:00Z",
     );
     expect(totalCount).toBe(1);
+  });
+});
+
+describe("processPersonTagsChange — ISA credit vs reassignment", () => {
+  it("credits previous assignee for newly added tags when FUB snapshot shows new assignee", async () => {
+    const priorIsa = 500;
+    const receivingAgent = 600;
+    const personId = 4242;
+    const log: Array<{ tag: string; isa_user_id: number | null }> = [];
+    let transferIsa: number | null = null;
+
+    const env = {
+      MONITOR_WINDOW_MINUTES: "15",
+    } as Env;
+
+    const integrationDb = {
+      upsertLeadFromPerson: async () => ({
+        previousTags: ["ISA-WORKING"],
+        previousAssignedUserId: priorIsa,
+      }),
+      upsertIsaFromPerson: async () => undefined,
+      appendTagEventLog: async (args: {
+        tag: string;
+        isaUserId: number | null;
+      }) => {
+        log.push({ tag: args.tag, isa_user_id: args.isaUserId });
+      },
+      insertTagEvent: async (args: {
+        tag: string;
+        isaUserId: number | null;
+      }) => {
+        log.push({ tag: `insert:${args.tag}`, isa_user_id: args.isaUserId });
+      },
+      openTransferEvent: async (args: { isaUserId: number | null }) => {
+        transferIsa = args.isaUserId;
+        return 1;
+      },
+    } as unknown as Db;
+
+    const fubStub = {
+      getPerson: async () =>
+        ({
+          id: personId,
+          tags: ["ISA-WORKING", "ISA_TRANSFER_SUCCESSFUL"],
+          assignedUserId: receivingAgent,
+        }) as FubPerson,
+    } as FubClient;
+
+    await processPersonTagsChange(
+      env,
+      integrationDb,
+      fubStub,
+      personId,
+      "2026-04-25T10:00:00Z",
+      "evt-transfer",
+    );
+
+    const telSucc = log.find((r) => r.tag === "ISA_TRANSFER_SUCCESSFUL");
+    expect(telSucc?.isa_user_id).toBe(priorIsa);
+
+    const insertSucc = log.find((r) => r.tag === "insert:ISA_TRANSFER_SUCCESSFUL");
+    expect(insertSucc?.isa_user_id).toBe(priorIsa);
+
+    expect(transferIsa).toBe(priorIsa);
+
+    const telWorking = log.find((r) => r.tag === "ISA-WORKING");
+    expect(telWorking?.isa_user_id).toBe(receivingAgent);
   });
 });

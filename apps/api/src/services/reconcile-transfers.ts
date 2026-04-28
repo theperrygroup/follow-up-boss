@@ -1,5 +1,6 @@
 import type { Env } from "../env.js";
 import type { TransferReconciliation } from "@fub-isa/shared/types";
+import { countHandoffWithTransferEventConflicts } from "./isa-outcomes.js";
 
 /**
  * Compute the ISA-generated vs Agent-received reconciliation for the given
@@ -41,11 +42,13 @@ const FIRST_OCCURRENCE_CTE = `
 interface ReconcileTransferOptions {
   isaIds?: number[];
   /**
-   * When true (default): INNER JOIN `isas` without filtering `isas.active`,
-   * matching KPI/tag-event-log roster scope. When false: omit roster joins
-   * (include transfer/tag rows even when `isa_user_id` is missing from `isas`).
+   * When true (default): INNER JOIN `isas` AND require `isas.active = 1`,
+   * matching the KPI / chart / leaderboard validity contract — the curated
+   * "Manage ISAs" roster is the source of truth for "is this row a real
+   * ISA?" (decisions.md 2026-04-27, supersedes 2026-04-28). When false:
+   * omit roster joins so callers can audit raw tag/transfer log inclusion.
    */
-  restrictToIsaRoster?: boolean;
+  restrictToActiveIsaRoster?: boolean;
 }
 
 export async function reconcileTransfers(
@@ -55,7 +58,7 @@ export async function reconcileTransfers(
   options: ReconcileTransferOptions = {},
 ): Promise<TransferReconciliation> {
   const filterIsaIds = (options.isaIds ?? []).filter((id) => Number.isInteger(id));
-  const restrictToIsaRoster = options.restrictToIsaRoster ?? true;
+  const restrictToActiveIsaRoster = options.restrictToActiveIsaRoster ?? true;
   const tagInPlaceholders = filterIsaIds.map(() => "?").join(",");
   const tagIsaClause = tagInPlaceholders
     ? ` AND fo.isa_user_id IN (${tagInPlaceholders})`
@@ -64,8 +67,8 @@ export async function reconcileTransfers(
   const transferIsaClause = transferInPlaceholders
     ? ` AND te.isa_user_id IN (${transferInPlaceholders})`
     : "";
-  const transferRosterJoin = restrictToIsaRoster
-    ? "INNER JOIN isas src ON src.fub_user_id = te.isa_user_id"
+  const transferRosterJoin = restrictToActiveIsaRoster
+    ? "INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1"
     : "";
   const filteredFirstCte = `
     ${FIRST_OCCURRENCE_CTE},
@@ -75,7 +78,7 @@ export async function reconcileTransfers(
              fo.isa_user_id,
              fo.first_at
       FROM first_occurrence fo
-      ${restrictToIsaRoster ? "INNER JOIN isas i ON i.fub_user_id = fo.isa_user_id" : ""}
+      ${restrictToActiveIsaRoster ? "INNER JOIN isas i ON i.fub_user_id = fo.isa_user_id AND i.active = 1" : ""}
       WHERE fo.isa_user_id IS NOT NULL
       ${tagIsaClause}
     )
@@ -112,7 +115,7 @@ export async function reconcileTransfers(
      AND te.transferred_at >= ?
      AND te.transferred_at < ?
       ${transferIsaClause}
-      ${restrictToIsaRoster ? "AND EXISTS (SELECT 1 FROM isas src WHERE src.fub_user_id = te.isa_user_id)" : ""}
+      ${restrictToActiveIsaRoster ? "AND EXISTS (SELECT 1 FROM isas src WHERE src.fub_user_id = te.isa_user_id AND src.active = 1)" : ""}
     WHERE ff.first_at >= ?
       AND ff.first_at < ?
       AND te.id IS NULL
@@ -158,11 +161,14 @@ export async function reconcileTransfers(
     toIso,
     ...filterIsaIds,
   ];
-  const batched = await env.DB.batch([
-    env.DB.prepare(tagSql).bind(...tagBind),
-    env.DB.prepare(agentSql).bind(...agentBind),
-    env.DB.prepare(taggedWithoutTransferSql).bind(...twteBind),
-    env.DB.prepare(receivedWithoutTagSql).bind(...rwtBind),
+  const [batched, handoffWithTransferEventConflicts] = await Promise.all([
+    env.DB.batch([
+      env.DB.prepare(tagSql).bind(...tagBind),
+      env.DB.prepare(agentSql).bind(...agentBind),
+      env.DB.prepare(taggedWithoutTransferSql).bind(...twteBind),
+      env.DB.prepare(receivedWithoutTagSql).bind(...rwtBind),
+    ]),
+    countHandoffWithTransferEventConflicts(env, fromIso, toIso, filterIsaIds),
   ]);
   const tagRow = batched[0];
   const agentRow = batched[1];
@@ -191,6 +197,7 @@ export async function reconcileTransfers(
     taggedWithoutTransferEvent,
     receivedWithoutTag,
     netMismatch: isaGeneratedTotal - agentReceivedTotal,
+    handoffWithTransferEventConflicts,
   };
 }
 
