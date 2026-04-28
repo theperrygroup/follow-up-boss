@@ -4,11 +4,15 @@
 
 ## Current Focus
 
+**Roster KPI alignment (2026-04-28):** KPI / pace / leaderboard / funnel / QA summary / reconciliation SQL now INNER JOIN `isas` **without** `active = 1` (`joinIsaRoster`, `restrictToIsaRoster`). **`isas.active`** remains chip-picker / Manage ISAs visibility only. Worker deployed: version **`2a340124-4aa6-429b-bcb5-87b5d4c9a52e`** (`fub-isa-api.tpg-cloudflare.workers.dev`). No SPA change — Pages redeploy not required.
+
 **Git and deploy (2026-04-27):** `main` on `origin` includes the ISA dashboard stack (optional QA summary + history helper landed in `a4da74f`). **Cloudflare Pages Production** builds from **`main`**; the SPA is served at `https://isa-web.theperry.group` and `fub-isa-web.pages.dev`. **Latest manual deploy** (same session as memory-bank update): Worker version **`b5ff1603-96d1-4a57-91ff-b4415514865a`** (`fub-isa-api.tpg-cloudflare.workers.dev`, same-origin `isa-web.theperry.group/api/*`), Pages deployment **`https://c3e3b3a4.fub-isa-web.pages.dev`** (preview URL from `wrangler pages deploy`; production custom domain tracks `main`). FUB **webhook** subscriptions still point at `*.workers.dev` (ids 250 / 251 / 252).
 
 **Product snapshot:** Canonical workflow tags (`ISA-VIEWED` / `ISA-WORKING` / `ISA-RECYCLE` / `ISA-HANDOFF`) and first-occurrence `tag_event_log` KPIs; cookie auth; v2 self-service password reset **deferred** ([v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md)). Long-form timelines, version IDs, and audit details are in [memory-bank/progress.md](memory-bank/progress.md) and [memory-bank/decisions.md](memory-bank/decisions.md).
 
 ## Last Completed
+
+- **ISA roster KPI alignment (2026-04-28).** Replaced `joinActiveIsas` / `activeIsasOnly` with roster-scoped joins ([apps/api/src/services/tag-events-log.ts](apps/api/src/services/tag-events-log.ts), [apps/api/src/services/reconcile-transfers.ts](apps/api/src/services/reconcile-transfers.ts), plus pace, heatmap, isa-outcomes, agent-pace, quality-funnel, qa-summary, [apps/api/src/routes/stats.ts](apps/api/src/routes/stats.ts) leaderboard). Vitest 189/189; `npm run typecheck` green. Decision: [memory-bank/decisions.md](memory-bank/decisions.md) `2026-04-28: KPI / chart / reconciliation scope = ISA roster…`. Production Worker **`2a340124-4aa6-429b-bcb5-87b5d4c9a52e`**.
 
 - **QA summary API + panel + transfer QA filters + production deploy (2026-04-27).**
   Shipped `GET /api/stats/qa-summary` ([apps/api/src/services/qa-summary.ts](apps/api/src/services/qa-summary.ts)),

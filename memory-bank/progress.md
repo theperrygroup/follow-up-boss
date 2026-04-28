@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **ISA roster KPI alignment (2026-04-28).** KPI/chart/reconciliation joins use full `isas` roster (`joinIsaRoster`, `restrictToIsaRoster`); `isas.active` is chip visibility only. Files: [tag-events-log.ts](apps/api/src/services/tag-events-log.ts), [reconcile-transfers.ts](apps/api/src/services/reconcile-transfers.ts), [pace.ts](apps/api/src/services/pace.ts), [heatmap.ts](apps/api/src/services/heatmap.ts), [isa-outcomes.ts](apps/api/src/services/isa-outcomes.ts), [agent-pace.ts](apps/api/src/services/agent-pace.ts), [quality-funnel.ts](apps/api/src/services/quality-funnel.ts), [qa-summary.ts](apps/api/src/services/qa-summary.ts), [stats.ts](apps/api/src/routes/stats.ts). Tests: 189/189 Vitest; typecheck green. Decision logged in [memory-bank/decisions.md](memory-bank/decisions.md). Worker version **`2a340124-4aa6-429b-bcb5-87b5d4c9a52e`**.
+
 - [x] **QA summary + history bundle split + production deploy (2026-04-27).**
       `GET /api/stats/qa-summary` ([qa-summary.ts](apps/api/src/services/qa-summary.ts)),
       [QaSummaryPanel](apps/web/src/components/QaSummaryPanel.tsx), `qaStatus` on transfer list +

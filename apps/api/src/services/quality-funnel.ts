@@ -130,7 +130,7 @@ export async function computeQualityFunnel(
   };
 
   // Stage 1: transfer_made — first-occurrence of ISA_TRANSFER_SUCCESSFUL
-  // in the window, joined to currently-active ISAs. Reading from
+  // in the window, joined to roster ISAs (`isas`, any `active`). Reading from
   // `tag_event_log` (the append-only first-occurrence source of truth)
   // matches the summary/pace/leaderboard contract; the legacy
   // `tag_events` state table over-counts re-applies and silently drops
@@ -147,7 +147,7 @@ export async function computeQualityFunnel(
             fo.first_at      AS occurred_at
      FROM first_occurrence fo
      INNER JOIN isas i
-       ON i.fub_user_id = fo.isa_user_id AND i.active = 1
+       ON i.fub_user_id = fo.isa_user_id
      WHERE fo.first_at >= ? AND fo.first_at < ?
        AND fo.isa_user_id IS NOT NULL
        ${stageIsaClause}`,
@@ -185,7 +185,7 @@ export async function computeQualityFunnel(
             te.qa_status AS qa_status
      FROM transfer_events te
      INNER JOIN isas src
-       ON src.fub_user_id = te.isa_user_id AND src.active = 1
+       ON src.fub_user_id = te.isa_user_id
      WHERE te.transferred_at >= ? AND te.transferred_at < ?
        ${transferIsaClause}`,
   )

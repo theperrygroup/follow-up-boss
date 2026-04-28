@@ -5,7 +5,7 @@ const STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
 
 /**
  * Quality-review counts for `transfer_events` in a date range, restricted to
- * **active** ISAs (same join contract as the agent leaderboard).
+ * known roster ISAs (same join contract as the agent leaderboard / KPI scope).
  */
 export async function computeQaSummary(
   env: AppContext["Bindings"],
@@ -24,7 +24,7 @@ export async function computeQaSummary(
   const totalSql = `
     SELECT te.qa_status AS qa_status, COUNT(*) AS cnt
     FROM transfer_events te
-    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1
+    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id
     WHERE te.transferred_at >= ? AND te.transferred_at < ?
     ${isaClause}
     GROUP BY te.qa_status
@@ -49,7 +49,7 @@ export async function computeQaSummary(
            te.qa_status AS qa_status,
            COUNT(*) AS cnt
     FROM transfer_events te
-    INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
+    INNER JOIN isas i ON i.fub_user_id = te.isa_user_id
     WHERE te.transferred_at >= ? AND te.transferred_at < ?
     ${isaClause}
     GROUP BY te.isa_user_id, i.name, te.qa_status

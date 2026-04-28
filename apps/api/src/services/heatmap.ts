@@ -83,7 +83,7 @@ export async function computeHourlyHeatmap(
     },
     {
       isaIds: filterIsaIds,
-      joinActiveIsas: true,
+      joinIsaRoster: true,
     },
   );
 

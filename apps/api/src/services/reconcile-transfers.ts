@@ -41,10 +41,11 @@ const FIRST_OCCURRENCE_CTE = `
 interface ReconcileTransferOptions {
   isaIds?: number[];
   /**
-   * Mirror summary/pace/leaderboard scope by default: only ISAs marked
-   * active in D1 contribute to the totals.
+   * When true (default): INNER JOIN `isas` without filtering `isas.active`,
+   * matching KPI/tag-event-log roster scope. When false: omit roster joins
+   * (include transfer/tag rows even when `isa_user_id` is missing from `isas`).
    */
-  activeIsasOnly?: boolean;
+  restrictToIsaRoster?: boolean;
 }
 
 export async function reconcileTransfers(
@@ -54,7 +55,7 @@ export async function reconcileTransfers(
   options: ReconcileTransferOptions = {},
 ): Promise<TransferReconciliation> {
   const filterIsaIds = (options.isaIds ?? []).filter((id) => Number.isInteger(id));
-  const activeIsasOnly = options.activeIsasOnly ?? true;
+  const restrictToIsaRoster = options.restrictToIsaRoster ?? true;
   const tagInPlaceholders = filterIsaIds.map(() => "?").join(",");
   const tagIsaClause = tagInPlaceholders
     ? ` AND fo.isa_user_id IN (${tagInPlaceholders})`
@@ -63,8 +64,8 @@ export async function reconcileTransfers(
   const transferIsaClause = transferInPlaceholders
     ? ` AND te.isa_user_id IN (${transferInPlaceholders})`
     : "";
-  const transferActiveJoin = activeIsasOnly
-    ? "INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1"
+  const transferRosterJoin = restrictToIsaRoster
+    ? "INNER JOIN isas src ON src.fub_user_id = te.isa_user_id"
     : "";
   const filteredFirstCte = `
     ${FIRST_OCCURRENCE_CTE},
@@ -74,7 +75,7 @@ export async function reconcileTransfers(
              fo.isa_user_id,
              fo.first_at
       FROM first_occurrence fo
-      ${activeIsasOnly ? "INNER JOIN isas i ON i.fub_user_id = fo.isa_user_id AND i.active = 1" : ""}
+      ${restrictToIsaRoster ? "INNER JOIN isas i ON i.fub_user_id = fo.isa_user_id" : ""}
       WHERE fo.isa_user_id IS NOT NULL
       ${tagIsaClause}
     )
@@ -93,7 +94,7 @@ export async function reconcileTransfers(
       SUM(CASE WHEN te.status = 'monitoring' THEN 1 ELSE 0 END) AS in_flight,
       SUM(CASE WHEN te.status = 'stale' THEN 1 ELSE 0 END) AS stale_unreceived
     FROM transfer_events te
-    ${transferActiveJoin}
+    ${transferRosterJoin}
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       ${transferIsaClause}
@@ -111,7 +112,7 @@ export async function reconcileTransfers(
      AND te.transferred_at >= ?
      AND te.transferred_at < ?
       ${transferIsaClause}
-      ${activeIsasOnly ? "AND EXISTS (SELECT 1 FROM isas src WHERE src.fub_user_id = te.isa_user_id AND src.active = 1)" : ""}
+      ${restrictToIsaRoster ? "AND EXISTS (SELECT 1 FROM isas src WHERE src.fub_user_id = te.isa_user_id)" : ""}
     WHERE ff.first_at >= ?
       AND ff.first_at < ?
       AND te.id IS NULL
@@ -120,7 +121,7 @@ export async function reconcileTransfers(
     ${filteredFirstCte}
     SELECT COUNT(*) AS n
     FROM transfer_events te
-    ${transferActiveJoin}
+    ${transferRosterJoin}
     LEFT JOIN filtered_first ff
       ON ff.fub_person_id = te.fub_person_id
      AND ff.first_at >= ?

@@ -30,9 +30,7 @@ function makeEnv(opts: {
   const isas: IsaRow[] =
     opts.isas ??
     [...seenIds].map((id) => ({ fub_user_id: id, active: 1 as const }));
-  const activeIsaIds = new Set(
-    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
-  );
+  const rosterIsaIds = new Set(isas.map((i) => i.fub_user_id));
   return {
     APP_TZ: opts.appTz ?? "UTC",
     DB: {
@@ -50,17 +48,16 @@ function makeEnv(opts: {
 
             if (/COALESCE\(te\.agent_assigned_at, te\.transferred_at\)/i.test(sql)) {
               const [from, to, ...isaIds] = bound as [string, string, ...number[]];
-              const requiresActiveJoin = /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id AND src\.active = 1/i.test(
-                sql,
-              );
+              const requiresRosterJoinTe =
+                /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id/i.test(sql);
               const filtered = opts.transferEvents.filter((e) => {
                 if (e.transferred_to_agent_id == null) return false;
                 if (e.transferred_at < from || e.transferred_at >= to) {
                   return false;
                 }
                 if (
-                  requiresActiveJoin &&
-                  !activeIsaIds.has(e.isa_user_id)
+                  requiresRosterJoinTe &&
+                  !rosterIsaIds.has(e.isa_user_id)
                 ) {
                   return false;
                 }
@@ -79,17 +76,16 @@ function makeEnv(opts: {
 
             if (/SUM\(CASE WHEN te\.status = 'resolved'/i.test(sql)) {
               const [from, to, ...isaIds] = bound as [string, string, ...number[]];
-              const requiresActiveJoin = /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id AND src\.active = 1/i.test(
-                sql,
-              );
+              const requiresRosterJoinTe =
+                /INNER JOIN isas src ON src\.fub_user_id = te\.isa_user_id/i.test(sql);
               const filtered = opts.transferEvents.filter((e) => {
                 if (e.transferred_to_agent_id == null) return false;
                 if (e.transferred_at < from || e.transferred_at >= to) {
                   return false;
                 }
                 if (
-                  requiresActiveJoin &&
-                  !activeIsaIds.has(e.isa_user_id)
+                  requiresRosterJoinTe &&
+                  !rosterIsaIds.has(e.isa_user_id)
                 ) {
                   return false;
                 }
@@ -200,7 +196,7 @@ describe("agent pace filters", () => {
     expect(onlyIsa10.get(100)).toBeCloseTo(1 / 2, 5);
   });
 
-  it("excludes events whose ISA is inactive in D1", async () => {
+  it("includes events whose ISA is inactive in D1 when on roster", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 10, active: 1 },
@@ -229,6 +225,6 @@ describe("agent pace filters", () => {
       granularity: "day",
     });
     expect(pace.rows).toHaveLength(1);
-    expect(pace.rows[0]!.sparkline[0]).toBe(1);
+    expect(pace.rows[0]!.sparkline[0]).toBe(2);
   });
 });

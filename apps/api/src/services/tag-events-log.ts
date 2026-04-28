@@ -39,8 +39,12 @@ export interface FirstOccurrenceRow {
 export interface FirstOccurrenceQueryOptions {
   /** Optional: restrict to first-occurrence rows whose `isa_user_id` matches one of these ids. */
   isaIds?: number[];
-  /** Optional: INNER JOIN active ISAs (matches the existing leaderboard / pace shape). */
-  joinActiveIsas?: boolean;
+  /**
+   * When true: INNER JOIN `isas` so only known roster accounts count (any `isas.active`).
+   * Chip-picker visibility uses `isas.active = 1`; KPI/chart scope uses full roster so inactive
+   * assignees are not silently dropped.
+   */
+  joinIsaRoster?: boolean;
   /** Optional: require `isa_user_id IS NOT NULL` (matches leaderboard / pace which excludes orphan tags). */
   requireIsa?: boolean;
 }
@@ -95,11 +99,10 @@ export function buildFromClause(
   const binds: (string | number)[] = [filter.fromIso, filter.toIso];
   let fromSql = "FROM first_occurrence fo";
   let whereSql = "WHERE fo.first_at >= ? AND fo.first_at < ?";
-  if (options.joinActiveIsas) {
-    fromSql +=
-      " INNER JOIN isas i ON i.fub_user_id = fo.isa_user_id AND i.active = 1";
+  if (options.joinIsaRoster) {
+    fromSql += " INNER JOIN isas i ON i.fub_user_id = fo.isa_user_id";
   }
-  if (options.requireIsa || options.joinActiveIsas) {
+  if (options.requireIsa || options.joinIsaRoster) {
     whereSql += " AND fo.isa_user_id IS NOT NULL";
   }
   if (options.isaIds && options.isaIds.length > 0) {
@@ -115,9 +118,8 @@ export function buildFromClause(
  * lies in [fromIso, toIso). Each row is a "first event" -- consumers
  * may bucket / group / aggregate it however they like.
  *
- * When `joinActiveIsas` is true the result also carries `isa_name`
- * (otherwise `null`) and is filtered to ISAs flagged active, which
- * matches the existing pace / heatmap / leaderboard contract.
+ * When `joinIsaRoster` is true the result carries `isa_name` from `isas`
+ * and excludes rows whose `isa_user_id` is absent from the roster table.
  */
 export async function selectFirstOccurrenceRows(
   env: Env,
@@ -126,7 +128,7 @@ export async function selectFirstOccurrenceRows(
 ): Promise<FirstOccurrenceRow[]> {
   const cte = buildCteFragment(filter);
   const fromClause = buildFromClause(filter, options);
-  const isaNameSelect = options.joinActiveIsas
+  const isaNameSelect = options.joinIsaRoster
     ? "i.name AS isa_name"
     : "NULL AS isa_name";
   const sql = `
@@ -163,13 +165,15 @@ export interface SummaryCounts {
  * semantics. `unique_leads_touched` and `active_isas` are
  * `COUNT(DISTINCT ...)` over the same in-range first-occurrence row set
  * so the headline tile and the underlying breakdown can never disagree.
+ * (`active_isas` counts distinct `isa_user_id` values on that roster-backed set,
+ * not `isas.active`.)
  *
  * When `isaIds` is non-empty the summary restricts to first-occurrence
  * rows whose `isa_user_id` matches one of the supplied ids, mirroring
  * the leaderboard / pace / heatmap filter contract so the KPI strip
  * agrees with the per-ISA views below it. An empty array means
- * "all ISAs" (the legacy global behavior, including orphan-tagged
- * leads whose ISA was never resolved).
+ * "all roster ISAs". Rows whose assignee is not in `isas` are excluded
+ * until webhook/reconcile upserts them.
  */
 export async function computeSummaryCounts(
   env: Env,
@@ -178,14 +182,9 @@ export async function computeSummaryCounts(
   isaIds: number[] = [],
 ): Promise<SummaryCounts> {
   const cte = buildCteFragment({ fromIso, toIso });
-  // Restrict to currently-active ISAs so the KPI strip matches the
-  // contract used by pace/leaderboard/heatmap/funnel. Without this
-  // join, historical tags applied by ex-ISAs (or non-ISA staff who
-  // happened to apply an ISA tag) inflate the global totals while
-  // every per-ISA view downstream silently drops them.
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinActiveIsas: true },
+    { isaIds, joinIsaRoster: true },
   );
   const sql = `
     ${cte.sql}
@@ -243,7 +242,7 @@ export interface IsaLeaderboardCountsRow {
 }
 
 /**
- * Returns one row per active ISA who has at least one first-occurrence
+ * Returns one row per roster ISA who has at least one first-occurrence
  * landing in the range. Matches the legacy SUM(CASE WHEN tag = ...)
  * shape so the leaderboard endpoint can drop in without rewriting its
  * downstream pace / sparkline merge.
@@ -261,7 +260,7 @@ export async function computeIsaLeaderboardCounts(
   const cte = buildCteFragment({ fromIso, toIso });
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinActiveIsas: true },
+    { isaIds, joinIsaRoster: true },
   );
   const sql = `
     ${cte.sql}

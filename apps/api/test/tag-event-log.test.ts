@@ -565,7 +565,7 @@ describe("first-occurrence semantics over tag_event_log", () => {
         toIso: "2026-04-26T00:00:00Z",
         tag: "ISA_TRANSFER_SUCCESSFUL",
       },
-      { joinActiveIsas: true },
+      { joinIsaRoster: true },
     );
     expect(rows).toHaveLength(2);
     const sorted = [...rows].sort((a, b) => a.fub_person_id - b.fub_person_id);

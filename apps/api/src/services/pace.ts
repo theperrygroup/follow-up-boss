@@ -66,7 +66,7 @@ export async function computeIsaPace(
     { fromIso, toIso, tag: "ISA_TRANSFER_SUCCESSFUL" },
     {
       isaIds: filterIsaIds,
-      joinActiveIsas: true,
+      joinIsaRoster: true,
     },
   );
 

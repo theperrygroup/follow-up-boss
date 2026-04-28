@@ -58,7 +58,7 @@ export async function computeAgentPace(
     SELECT te.transferred_to_agent_id AS agent_user_id,
            COALESCE(te.agent_assigned_at, te.transferred_at) AS occurred_at
     FROM transfer_events te
-    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1
+    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       AND te.transferred_to_agent_id IS NOT NULL
@@ -130,7 +130,7 @@ export async function computeAgentAcceptanceRates(
            SUM(CASE WHEN te.status = 'resolved' THEN 1 ELSE 0 END) AS accepted,
            COUNT(*) AS total
     FROM transfer_events te
-    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1
+    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       AND te.transferred_to_agent_id IS NOT NULL

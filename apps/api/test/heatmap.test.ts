@@ -36,9 +36,7 @@ function makeEnv(opts: {
   const isas: IsaRow[] =
     opts.isas ??
     [...inferred].map((id) => ({ fub_user_id: id, active: 1 as const }));
-  const activeIsaIds = new Set(
-    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
-  );
+  const rosterIsaIds = new Set(isas.map((i) => i.fub_user_id));
   return {
     APP_TZ: opts.appTz ?? "UTC",
     DB: {
@@ -62,10 +60,8 @@ function makeEnv(opts: {
               const from = bound[tagCount] as string;
               const to = bound[tagCount + 1] as string;
               const filterIsaIds = bound.slice(tagCount + 2) as number[];
-              const requiresActiveIsa =
-                /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id AND i\.active = 1/is.test(
-                  sql,
-                );
+              const requiresRosterJoinFo =
+                /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id/is.test(sql);
 
               // Simulate first-occurrence semantics: group log rows by
               // (tag, fub_person_id) and keep the MIN(occurred_at).
@@ -82,8 +78,8 @@ function makeEnv(opts: {
                 if (e.occurred_at < from) return false;
                 if (e.occurred_at >= to) return false;
                 if (
-                  requiresActiveIsa &&
-                  !activeIsaIds.has(e.isa_user_id)
+                  requiresRosterJoinFo &&
+                  !rosterIsaIds.has(e.isa_user_id)
                 ) {
                   return false;
                 }
@@ -311,7 +307,7 @@ describe("computeHourlyHeatmap", () => {
     expect(cells[7]!.count).toBe(0);
   });
 
-  it("drops log rows for ISAs that are inactive in D1", async () => {
+  it("counts log rows for inactive ISAs when present on roster", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 1, active: 1 },
@@ -340,6 +336,6 @@ describe("computeHourlyHeatmap", () => {
     const row1 = out.rows.find((r) => r.isa_user_id === 1);
     const row2 = out.rows.find((r) => r.isa_user_id === 2);
     expect(row1?.cells[7]!.count).toBe(1);
-    expect(row2).toBeUndefined();
+    expect(row2?.cells[7]!.count).toBe(1);
   });
 });

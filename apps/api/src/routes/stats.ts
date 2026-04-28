@@ -452,7 +452,7 @@ statsRoute.get("/leaderboard", async (c) => {
            ag.name AS agent_name,
            COUNT(*) AS transfers_received
     FROM transfer_events te
-    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1
+    INNER JOIN isas src ON src.fub_user_id = te.isa_user_id
     LEFT JOIN isas ag ON ag.fub_user_id = te.transferred_to_agent_id
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?

@@ -115,9 +115,7 @@ function makeEnv(state: State, appTz = "UTC"): Env {
   const isas: IsaRow[] =
     state.isas ??
     [...inferredIsas].map((id) => ({ fub_user_id: id, active: 1 as const }));
-  const activeIsaIds = new Set(
-    isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
-  );
+  const rosterIsaIds = new Set(isas.map((i) => i.fub_user_id));
 
   return {
     APP_TZ: appTz,
@@ -159,17 +157,15 @@ function makeEnv(state: State, appTz = "UTC"): Env {
                   grouped.set(e.fub_person_id, e);
                 }
               }
-              const requiresActiveIsa =
-                /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id AND i\.active = 1/is.test(
-                  sql,
-                );
+              const requiresRosterJoinFo =
+                /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id/is.test(sql);
               const matched = [...grouped.values()].filter((e) => {
                 // Default ISA id matches legacy test rows that omitted `isa_user_id`.
                 const isaId = e.isa_user_id ?? 1;
                 if (e.occurred_at < fromIso || e.occurred_at >= toIso) {
                   return false;
                 }
-                if (requiresActiveIsa && !activeIsaIds.has(isaId)) {
+                if (requiresRosterJoinFo && !rosterIsaIds.has(isaId)) {
                   return false;
                 }
                 if (foIsaFilter && !foIsaFilter.has(isaId)) {
@@ -206,7 +202,7 @@ function makeEnv(state: State, appTz = "UTC"): Env {
                 return (
                   e.transferred_at >= fromIso &&
                   e.transferred_at < toIso &&
-                  activeIsaIds.has(teIsa) &&
+                  rosterIsaIds.has(teIsa) &&
                   (!teIsaFilter || teIsaFilter.has(teIsa))
                 );
               });
@@ -461,7 +457,7 @@ describe("computeQualityFunnel", () => {
     expect(byKey["qualifying_call"]!.count).toBe(1);
   });
 
-  it("excludes tag rows whose ISA is inactive in D1 (inner join isas)", async () => {
+  it("counts tag rows for inactive ISA when present on roster (inner join isas)", async () => {
     const env = makeEnv({
       catalog: DEFAULT_CATALOG,
       isas: [
@@ -485,6 +481,6 @@ describe("computeQualityFunnel", () => {
     });
     const out = await computeQualityFunnel(env, FROM, TO);
     const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
-    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["transfer_made"]!.count).toBe(2);
   });
 });
