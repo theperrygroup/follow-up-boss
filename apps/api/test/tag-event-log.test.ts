@@ -30,7 +30,7 @@ import {
   countFirstOccurrences,
   selectFirstOccurrenceRows,
 } from "../src/services/tag-events-log.js";
-import type { IsaTag } from "@fub-isa/shared/tags";
+import { ISA_TAGS, type IsaTag } from "@fub-isa/shared/tags";
 
 interface LogRow {
   id: number;
@@ -130,7 +130,7 @@ function makeEnv(state: FakeDb): Env {
         }
 
         function runReadAll<_T>(s: string, params: unknown[]): unknown[] {
-          if (!/WITH first_occurrence AS/i.test(s)) {
+          if (!/WITH first_occurrence(_raw)? AS/i.test(s)) {
             throw new Error(`unhandled sql: ${s.slice(0, 200)}`);
           }
 
@@ -139,47 +139,118 @@ function makeEnv(state: FakeDb): Env {
           const tags = new Set(
             (params.slice(0, tagCount) as string[]).map(String),
           );
-          const from = params[tagCount] as string;
-          const to = params[tagCount + 1] as string;
-          const remaining = params.slice(tagCount + 2);
+          let cursor = tagCount;
+          let from: string;
+          let to: string;
+          let remaining: unknown[];
+          const isChipLeaderboard = /dim\.isa_dim AS isa_user_id/i.test(s);
+          if (isChipLeaderboard) {
+            const dimCount = (s.match(/UNION ALL SELECT \?/g) ?? []).length + 1;
+            cursor += dimCount;
+            from = params[cursor++] as string;
+            to = params[cursor++] as string;
+            remaining = params.slice(cursor);
+          } else {
+            from = params[cursor++] as string;
+            to = params[cursor++] as string;
+            remaining = params.slice(cursor);
+          }
 
           // Group by (tag, fub_person_id) and pick MIN(occurred_at).
           // SQLite returns the bare columns (`isa_user_id`) from the
           // row that supplied the MIN value, which is what the
           // production code relies on -- we do the same here.
-          const grouped = new Map<string, LogRow>();
-          for (const r of state.log) {
-            if (!tags.has(r.tag)) continue;
-            const key = `${r.tag}|${r.fub_person_id}`;
-            const cur = grouped.get(key);
-            if (!cur || r.occurred_at < cur.occurred_at) grouped.set(key, r);
+          function groupedFirstOccurrence(tagSet: Set<string>): Map<string, LogRow> {
+            const grouped = new Map<string, LogRow>();
+            for (const r of state.log) {
+              if (!tagSet.has(r.tag)) continue;
+              const key = `${r.tag}|${r.fub_person_id}`;
+              const cur = grouped.get(key);
+              if (!cur || r.occurred_at < cur.occurred_at) grouped.set(key, r);
+            }
+            return grouped;
           }
+
+          const grouped = groupedFirstOccurrence(tags);
+          const groupedAllIsa = groupedFirstOccurrence(new Set(ISA_TAGS));
 
           let rows = [...grouped.values()].filter(
             (r) => r.occurred_at >= from && r.occurred_at < to,
           );
 
-          const wantsActiveJoin = /INNER JOIN isas i/i.test(s);
-          if (wantsActiveJoin) {
-            const activeIds = new Set(
-              state.isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
-            );
+          const wantsRosterJoin = /INNER JOIN isas i/i.test(s);
+          const rosterJoinCred =
+            /INNER JOIN isas i_cred ON i_cred\.fub_user_id = fo\.isa_user_id/i.test(s);
+          if (wantsRosterJoin || rosterJoinCred) {
+            const rosterIds = new Set(state.isas.map((i) => i.fub_user_id));
             rows = rows.filter(
-              (r) => r.isa_user_id != null && activeIds.has(r.isa_user_id),
+              (r) => r.isa_user_id != null && rosterIds.has(r.isa_user_id),
             );
           }
           if (/fo\.isa_user_id IS NOT NULL/i.test(s)) {
             rows = rows.filter((r) => r.isa_user_id != null);
           }
 
-          // optional isaIds filter -- the IN (?, ?, ...) tail is
-          // appended only when the helper passed isaIds, so the
-          // remaining params are exactly those ids in the same order.
+          // ISA chip filter: legacy credit-row (`fo.isa_user_id IN`) vs cohort (`fo_touch`).
           if (remaining.length > 0) {
-            const allowed = new Set(remaining as number[]);
-            rows = rows.filter(
-              (r) => r.isa_user_id != null && allowed.has(r.isa_user_id),
-            );
+            if (/fo_touch\.isa_user_id IN/i.test(s)) {
+              for (let k = 0; k < ISA_TAGS.length; k++) {
+                if (remaining[k] !== ISA_TAGS[k]) {
+                  throw new Error("stub: expected ISA_TAGS bind prefix for EXISTS");
+                }
+              }
+              const allowed = new Set(
+                remaining.slice(ISA_TAGS.length) as number[],
+              );
+              const cohortPersons = new Set<number>();
+              for (const r of groupedAllIsa.values()) {
+                if (
+                  r.isa_user_id != null &&
+                  allowed.has(r.isa_user_id)
+                ) {
+                  cohortPersons.add(r.fub_person_id);
+                }
+              }
+              rows = rows.filter((r) => cohortPersons.has(r.fub_person_id));
+            } else if (/fo_touch\.isa_user_id = dim\.isa_dim/i.test(s)) {
+              const dimCount = (s.match(/UNION ALL SELECT \?/g) ?? []).length + 1;
+              for (let k = 0; k < ISA_TAGS.length; k++) {
+                if (remaining[k] !== ISA_TAGS[k]) {
+                  throw new Error("stub: ISA_TAGS bind mismatch for leaderboard EXISTS");
+                }
+              }
+              const dimIds = params.slice(tagCount, tagCount + dimCount) as number[];
+              const cohortByDim = new Map<number, Set<number>>();
+              for (const dimId of dimIds) {
+                cohortByDim.set(dimId, new Set());
+              }
+              for (const r of groupedAllIsa.values()) {
+                if (
+                  r.isa_user_id != null &&
+                  cohortByDim.has(r.isa_user_id)
+                ) {
+                  cohortByDim.get(r.isa_user_id)!.add(r.fub_person_id);
+                }
+              }
+              const outRows: LogRow[] = [];
+              for (const r of rows) {
+                for (const dimId of dimIds) {
+                  const cohort = cohortByDim.get(dimId);
+                  if (cohort?.has(r.fub_person_id)) {
+                    outRows.push({
+                      ...r,
+                      isa_user_id: dimId,
+                    });
+                  }
+                }
+              }
+              rows = outRows;
+            } else {
+              const allowed = new Set(remaining as number[]);
+              rows = rows.filter(
+                (r) => r.isa_user_id != null && allowed.has(r.isa_user_id),
+              );
+            }
           }
 
           // Aggregate forms used by the production code:
@@ -284,7 +355,7 @@ function makeEnv(state: FakeDb): Env {
             tag: r.tag,
             fub_person_id: r.fub_person_id,
             isa_user_id: r.isa_user_id,
-            isa_name: wantsActiveJoin
+            isa_name: wantsRosterJoin
               ? (state.isas.find((i) => i.fub_user_id === r.isa_user_id)
                   ?.name ?? null)
               : null,
@@ -523,14 +594,50 @@ describe("first-occurrence semantics over tag_event_log", () => {
     expect(out.active_isas).toBe(1);
   });
 
-  it("computeIsaLeaderboardCounts groups per-ISA and respects the active filter", async () => {
+  /**
+   * ISA chips now use direct credit_row matching after the read-time call-based
+   * re-attribution in `buildCteFragment`. The mock D1 stub does not implement
+   * the re-attribution sub-query (no `calls` table), so an outcome row credited
+   * to a non-chip user (Team Pool) stays credited there and does NOT roll into
+   * the chip. This mirrors the production path: re-attribution is what swaps
+   * credit when there is a call from an active chip ISA, not the chip filter.
+   */
+  it("computeSummaryCounts isaIds chip = credit_row (no re-attrib in fake DB)", async () => {
+    const state = makeFakeDb({
+      isas: [
+        ...ISAS,
+        { fub_user_id: 1, name: "Team Pool", active: 0 },
+      ],
+      log: [
+        logRow(1, "ISA-WORKING", 200, 10, "2026-04-25T08:00:00Z", "w"),
+        logRow(
+          2,
+          "ISA_TRANSFER_SUCCESSFUL",
+          200,
+          1,
+          "2026-04-25T09:00:00Z",
+          "s",
+        ),
+      ],
+    });
+    const out = await computeSummaryCounts(
+      makeEnv(state),
+      "2026-04-25T00:00:00Z",
+      "2026-04-26T00:00:00Z",
+      [10],
+    );
+    expect(out.successful).toBe(0);
+    expect(out.working).toBe(1);
+  });
+
+  it("computeIsaLeaderboardCounts groups per-ISA including inactive roster members", async () => {
     const state = makeFakeDb({
       isas: ISAS,
       log: [
         logRow(1, "ISA_TRANSFER_SUCCESSFUL", 100, 10, "2026-04-25T08:00:00Z", "a"),
         logRow(2, "ISA_TRANSFER_SUCCESSFUL", 101, 10, "2026-04-25T09:00:00Z", "b"),
         logRow(3, "ISA-WORKING", 102, 11, "2026-04-25T10:00:00Z", "c"),
-        // ISA 12 is INACTIVE; rows for them must NOT appear.
+        // ISA 12 is inactive on the roster but still credited — must appear.
         logRow(4, "ISA_TRANSFER_SUCCESSFUL", 103, 12, "2026-04-25T11:00:00Z", "d"),
       ],
     });
@@ -539,23 +646,22 @@ describe("first-occurrence semantics over tag_event_log", () => {
       "2026-04-25T00:00:00Z",
       "2026-04-26T00:00:00Z",
     );
-    expect(rows).toHaveLength(2);
-    expect(rows.map((r) => r.isa_user_id).sort()).toEqual([10, 11]);
+    expect(rows).toHaveLength(3);
+    expect(rows.map((r) => r.isa_user_id).sort()).toEqual([10, 11, 12]);
     const alex = rows.find((r) => r.isa_user_id === 10)!;
     expect(alex.successful).toBe(2);
     expect(alex.working).toBe(0);
     const bea = rows.find((r) => r.isa_user_id === 11)!;
     expect(bea.successful).toBe(0);
     expect(bea.working).toBe(1);
+    const inactiveIsa = rows.find((r) => r.isa_user_id === 12)!;
+    expect(inactiveIsa.successful).toBe(1);
   });
 
   /**
-   * Pins the validity contract from decisions.md 2026-04-27: KPI / chart /
-   * leaderboard joins must include `i.active = 1` so receiving agents and
-   * sync placeholders auto-upserted via `peopleUpdated` cannot leak into
-   * the ISA dimension.
+   * Stats queries join `isas` for attribution but do not gate on `active`.
    */
-  it("computeIsaLeaderboardCounts emits SQL gated on i.active = 1", async () => {
+  it("computeIsaLeaderboardCounts emits roster join without i.active guard", async () => {
     let capturedSql = "";
     const env = {
       DB: {
@@ -578,10 +684,10 @@ describe("first-occurrence semantics over tag_event_log", () => {
       "2026-04-26T00:00:00Z",
     );
     expect(capturedSql).toMatch(/INNER JOIN isas i/);
-    expect(capturedSql).toMatch(/i\.active = 1/);
+    expect(capturedSql).not.toMatch(/\bi\.active = 1\b/);
   });
 
-  it("computeSummaryCounts emits SQL gated on i.active = 1", async () => {
+  it("computeSummaryCounts emits roster join without i.active guard", async () => {
     let capturedSql = "";
     const env = {
       DB: {
@@ -604,7 +710,7 @@ describe("first-occurrence semantics over tag_event_log", () => {
       "2026-04-26T00:00:00Z",
     );
     expect(capturedSql).toMatch(/INNER JOIN isas i/);
-    expect(capturedSql).toMatch(/i\.active = 1/);
+    expect(capturedSql).not.toMatch(/\bi\.active = 1\b/);
   });
 
   it("selectFirstOccurrenceRows returns one row per (tag, lead) pair", async () => {

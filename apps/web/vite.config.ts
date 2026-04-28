@@ -10,10 +10,14 @@ export default defineConfig({
     },
   },
   server: {
+    // Listen on all loopback interfaces. Default Vite can bind IPv6-only (::1),
+    // so http://127.0.0.1:5173 would fail while http://localhost:5173 worked —
+    // SPA + /api proxy break for anyone using numeric loopback.
+    host: true,
     port: 5173,
     proxy: {
       "/api": {
-        target: process.env.VITE_API_BASE_URL || "http://localhost:8787",
+        target: process.env.VITE_API_PROXY_TARGET || "http://127.0.0.1:8787",
         changeOrigin: true,
       },
     },

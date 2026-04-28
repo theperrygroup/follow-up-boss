@@ -33,7 +33,7 @@ function makeEnv(seedRows: FoRow[]) {
         },
         all<T>() {
           queries.push({ sql, params: [...params] });
-          if (/WITH first_occurrence AS/i.test(sql)) {
+          if (/WITH first_occurrence(_raw)? AS/i.test(sql)) {
             const tag = params[0] as IsaTag;
             const fromIso = params[1] as string;
             const toIso = params[2] as string;
@@ -157,10 +157,11 @@ describe("GET /transfers", () => {
       env,
     );
     expect(res.status).toBe(200);
-    const fo = queries.find((q) => /WITH first_occurrence AS/i.test(q.sql));
+    const fo = queries.find((q) => /WITH first_occurrence(_raw)? AS/i.test(q.sql));
     expect(fo).toBeDefined();
     expect(fo!.params[0]).toBe("ISA_TRANSFER_SUCCESSFUL");
-    expect(fo!.params.slice(3)).toEqual([101]);
+    // Chip filter uses cohort EXISTS (ISA_TAGS + duplicate window + isa id tail).
+    expect(fo!.params[fo!.params.length - 1]).toBe(101);
 
     const body = (await res.json()) as {
       rows: Array<{ isa_user_id: number | null; count: number }>;

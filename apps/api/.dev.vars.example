@@ -1,3 +1,10 @@
+# =============================================================================
+# LOCAL AUTH: Keep ENVIRONMENT=development so `wrangler dev` matches dev behavior:
+#   GET /api/auth/me → { "email": "dev@local" } (no cookie / no login form).
+# If this line is missing or set to "production", apps/web will show the login
+# form and require AUTH_COOKIE_SECRET + AUTH_USERS_JSON (same as Cloudflare).
+# Copy this file:  cp .dev.vars.example .dev.vars
+# =============================================================================
 ENVIRONMENT=development
 
 FOLLOW_UP_BOSS_API_KEY=fka_replace_me

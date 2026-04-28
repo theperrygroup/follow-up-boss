@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bucketKey } from "../src/lib/buckets.js";
+import { bucketKey, enumerateBuckets } from "../src/lib/buckets.js";
 
 const TZ = "America/Denver";
 
@@ -49,6 +49,20 @@ describe("bucketKey hour", () => {
     expect(bucketKey("2025-11-02T08:30:00Z", "hour", TZ)).toBe(
       "2025-11-02T01:00:00",
     );
+  });
+});
+
+describe("enumerateBuckets", () => {
+  it("includes every local day key touched by a short UTC window (crosses Denver midnight)", () => {
+    const TZ = "America/Denver";
+    const from = "2026-04-26T05:00:00.000Z";
+    const to = "2026-04-26T07:00:00.000Z";
+    const keys = enumerateBuckets(from, to, "day", TZ);
+    const earlyInRange = bucketKey("2026-04-26T05:30:00.000Z", "day", TZ);
+    const lateInRange = bucketKey("2026-04-26T06:30:00.000Z", "day", TZ);
+    expect(earlyInRange).not.toBe(lateInRange);
+    expect(keys).toContain(earlyInRange);
+    expect(keys).toContain(lateInRange);
   });
 });
 

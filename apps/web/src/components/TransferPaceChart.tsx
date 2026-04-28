@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { useMemo, type ReactElement } from "react";
 import {
   Area,
   CartesianGrid,
@@ -13,6 +13,7 @@ import {
   YAxis,
 } from "recharts";
 import type { PaceResponse, PaceSeries } from "@fub-isa/shared/types";
+import type { DashboardThresholds } from "@fub-isa/shared/dashboard-config";
 import { formatBucket } from "../lib/dates.js";
 import { colorForIsa } from "./paceChartColors.js";
 
@@ -23,11 +24,8 @@ interface Props {
   loading: boolean;
 }
 
-interface Row {
+interface ChartRow {
   bucket: string;
-  bandRedHigh: number;
-  bandYellowHigh: number;
-  bandGreenHigh: number;
   teamMedian: number | null;
   p25: number | null;
   p75: number | null;
@@ -37,91 +35,12 @@ interface Row {
 }
 
 /**
- * "ISA Live Transfer Pace" — main chart.
- *
- * Background is split into red (below minimum), yellow (minimum→target)
- * and green (≥target) bands so management can spot below-standard ISAs
- * at a glance. A grey area shows the team P25→P75 corridor at each
- * bucket; a heavy white line is the team median, and a dashed white
- * line is the team-median trendline.
- *
- * Per-ISA defaults: smoothed lines only; raw and trend are optional toggles.
- * With more than eight ISA series, only the top eight by total smoothed pace
- * render until the user chooses Show all.
- *
- * Raw is thin solid, smoothed thicker, trend dashed. No interpolation of nulls
- * (Recharts connectNulls=false) so gaps stay honest.
- *
- * The y-axis unit is always "transfers per day" — `countsToDailyPace`
- * (`packages/shared/src/normalization.ts`) on the server has already
- * normalized hour buckets to a 24x rate, so the only thing the
- * granularity selector changes is x-axis density.
+ * ISA Live Transfer Pace — single chart: daily pace on Y, time buckets on X.
+ * Raw (thin, low opacity) + smoothed (thicker) per ISA; bold team median;
+ * P25–P75 band; performance zones from thresholds. No interpolation of nulls.
  */
-const LS_RAW = "paceChart.showRaw";
-const LS_TREND = "paceChart.showTrend";
-
-function readStoredBool(key: string, defaultVal: boolean): boolean {
-  try {
-    const v = localStorage.getItem(key);
-    if (v === "1") return true;
-    if (v === "0") return false;
-  } catch {
-    /* ignore */
-  }
-  return defaultVal;
-}
-
-function totalSmoothedVolume(s: PaceSeries): number {
-  let t = 0;
-  for (const v of s.smoothed) {
-    if (typeof v === "number" && !Number.isNaN(v)) t += v;
-  }
-  return t;
-}
-
-const MAX_DEFAULT_ISA_LINES = 8;
-
 export function TransferPaceChart({ data, loading }: Props) {
   const transformed = useMemo(() => (data ? transform(data) : null), [data]);
-
-  const [showRaw, setShowRaw] = useState(() => readStoredBool(LS_RAW, false));
-  const [showTrend, setShowTrend] = useState(() => readStoredBool(LS_TREND, false));
-  const [showAllSeries, setShowAllSeries] = useState(false);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LS_RAW, showRaw ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-  }, [showRaw]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LS_TREND, showTrend ? "1" : "0");
-    } catch {
-      /* ignore */
-    }
-  }, [showTrend]);
-
-  useEffect(() => {
-    setShowAllSeries(false);
-  }, [data?.from, data?.to]);
-
-  const displaySeries = useMemo(() => {
-    if (!data?.series.length) return [];
-    if (data.series.length <= MAX_DEFAULT_ISA_LINES || showAllSeries) {
-      return data.series;
-    }
-    return [...data.series]
-      .sort((a, b) => totalSmoothedVolume(b) - totalSmoothedVolume(a))
-      .slice(0, MAX_DEFAULT_ISA_LINES);
-  }, [data?.series, showAllSeries]);
-
-  const seriesTruncated =
-    !!data &&
-    data.series.length > MAX_DEFAULT_ISA_LINES &&
-    !showAllSeries;
 
   if (loading || !data || !transformed) {
     return (
@@ -137,58 +56,48 @@ export function TransferPaceChart({ data, loading }: Props) {
   }
 
   const { rows, yMax } = transformed;
-  const { thresholds, granularity } = data;
+  const { thresholds, granularity, series, smoothingWindow } = data;
   const stretch = thresholds.stretchDailyTransfers;
   const exceptional = thresholds.exceptionalDailyTransfers;
 
+  const isaLines = series.flatMap((s) => {
+    const color = colorForIsa(s.isa_user_id);
+    const label = s.isa_name ?? `User #${s.isa_user_id}`;
+    const out: ReactElement[] = [
+      <Line
+        key={`${s.isa_user_id}-raw`}
+        type="monotone"
+        dataKey={`raw:${s.isa_user_id}`}
+        stroke={color}
+        strokeWidth={1}
+        strokeOpacity={0.4}
+        dot={false}
+        name={`${label} · raw`}
+        isAnimationActive={false}
+        connectNulls={false}
+      />,
+      <Line
+        key={`${s.isa_user_id}-smoothed`}
+        type="monotone"
+        dataKey={`smoothed:${s.isa_user_id}`}
+        stroke={color}
+        strokeWidth={2.5}
+        dot={false}
+        name={`${label} · smoothed`}
+        isAnimationActive={false}
+        connectNulls={false}
+      />,
+    ];
+    return out;
+  });
+
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-      <div className="mb-2 flex flex-wrap items-center gap-3 text-xs text-slate-400">
-        <span className="font-medium text-slate-500">Series:</span>
-        <label className="flex cursor-pointer items-center gap-1.5">
-          <input
-            type="checkbox"
-            className="rounded border-slate-600 bg-slate-800"
-            checked={showRaw}
-            onChange={(e) => setShowRaw(e.target.checked)}
-          />
-          Raw
-        </label>
-        <label className="flex cursor-pointer items-center gap-1.5">
-          <input
-            type="checkbox"
-            className="rounded border-slate-600 bg-slate-800"
-            checked={showTrend}
-            onChange={(e) => setShowTrend(e.target.checked)}
-          />
-          Trend
-        </label>
-        {seriesTruncated && (
-          <button
-            type="button"
-            className="rounded border border-slate-600 px-2 py-0.5 text-slate-300 hover:bg-slate-800"
-            onClick={() => setShowAllSeries(true)}
-          >
-            Show all {data.series.length} ISAs
-          </button>
-        )}
-        {showAllSeries && data.series.length > MAX_DEFAULT_ISA_LINES && (
-          <button
-            type="button"
-            className="rounded border border-slate-600 px-2 py-0.5 text-slate-300 hover:bg-slate-800"
-            onClick={() => setShowAllSeries(false)}
-          >
-            Top {MAX_DEFAULT_ISA_LINES} only
-          </button>
-        )}
-      </div>
-      {seriesTruncated && (
-        <p className="mb-2 text-xs text-slate-500">
-          Showing top {MAX_DEFAULT_ISA_LINES} ISAs by smoothed volume in range (toggle above to
-          expand).
-        </p>
-      )}
-      <ResponsiveContainer width="100%" height={360}>
+      <p className="mb-2 text-xs text-slate-500">
+        Rolling average: {smoothingWindow} bucket{smoothingWindow === 1 ? "" : "s"} · All series
+        are transfers/day (hourly buckets scaled on the server).
+      </p>
+      <ResponsiveContainer width="100%" height={380}>
         <ComposedChart data={rows} margin={{ top: 16, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
           <XAxis
@@ -202,18 +111,15 @@ export function TransferPaceChart({ data, loading }: Props) {
             tick={{ fontSize: 11 }}
             domain={[0, yMax]}
             label={{
-              value: "transfers / day",
+              value: "Daily transfer pace",
               angle: -90,
               position: "insideLeft",
               fill: "#94a3b8",
               fontSize: 11,
-              dy: 60,
+              dy: 72,
             }}
           />
 
-          {/* Performance bands. Drawn as ReferenceAreas so they sit
-              behind every series and tooltip without contributing to the
-              hover legend. */}
           <ReferenceArea
             y1={0}
             y2={thresholds.minDailyTransfers}
@@ -236,51 +142,42 @@ export function TransferPaceChart({ data, loading }: Props) {
             ifOverflow="visible"
           />
 
-          {/* Team P25-P75 corridor. */}
           <Area
             type="monotone"
             dataKey="pBand"
             stroke="none"
             fill="#94a3b8"
-            fillOpacity={0.18}
+            fillOpacity={0.22}
             name="Team P25–P75"
             isAnimationActive={false}
             connectNulls={false}
           />
-          {/* Team median + trendline. */}
+
+          {isaLines}
+
           <Line
             type="monotone"
             dataKey="teamMedian"
-            stroke="#e2e8f0"
-            strokeWidth={2}
+            stroke="#fafafa"
+            strokeWidth={3}
             dot={false}
             name="Team median"
             isAnimationActive={false}
             connectNulls={false}
           />
-          <Line
-            type="monotone"
-            dataKey="teamTrend"
-            stroke="#cbd5e1"
-            strokeWidth={1}
-            strokeDasharray="6 4"
-            dot={false}
-            name="Team trend"
-            isAnimationActive={false}
-            connectNulls={false}
-          />
 
-          {/* Stretch and exceptional reference lines, only when within domain. */}
           {stretch <= yMax && (
             <ReferenceLine
               y={stretch}
-              stroke="#22c55e"
+              stroke="#64748b"
+              strokeOpacity={0.45}
+              strokeWidth={1}
               strokeDasharray="4 4"
               label={{
-                value: `Stretch ${stretch}/d`,
+                value: `${stretch}`,
                 position: "right",
-                fill: "#22c55e",
-                fontSize: 10,
+                fill: "#64748b",
+                fontSize: 9,
               }}
               ifOverflow="visible"
             />
@@ -288,88 +185,33 @@ export function TransferPaceChart({ data, loading }: Props) {
           {exceptional <= yMax && (
             <ReferenceLine
               y={exceptional}
-              stroke="#facc15"
+              stroke="#64748b"
+              strokeOpacity={0.45}
+              strokeWidth={1}
               strokeDasharray="4 4"
               label={{
-                value: `Exceptional ${exceptional}/d`,
+                value: `${exceptional}`,
                 position: "right",
-                fill: "#facc15",
-                fontSize: 10,
+                fill: "#64748b",
+                fontSize: 9,
               }}
               ifOverflow="visible"
             />
           )}
 
-          {/* Per-ISA: raw + smoothed + trend. We flatten into an array
-              of <Line> elements (rather than wrapping each ISA's three
-              lines in a Fragment) because Recharts walks its direct
-              children to discover series — fragments confuse the
-              animation/legend bookkeeping in some versions. */}
-          {displaySeries.flatMap((s) => {
-            const color = colorForIsa(s.isa_user_id);
-            const label = s.isa_name ?? `User #${s.isa_user_id}`;
-            const lines: ReactElement[] = [];
-            if (showRaw) {
-              lines.push(
-                <Line
-                  key={`${s.isa_user_id}-raw`}
-                  type="monotone"
-                  dataKey={`raw:${s.isa_user_id}`}
-                  stroke={color}
-                  strokeWidth={1}
-                  strokeOpacity={0.4}
-                  dot={false}
-                  name={`${label} · raw`}
-                  isAnimationActive={false}
-                  connectNulls={false}
-                />,
-              );
-            }
-            lines.push(
-              <Line
-                key={`${s.isa_user_id}-smoothed`}
-                type="monotone"
-                dataKey={`smoothed:${s.isa_user_id}`}
-                stroke={color}
-                strokeWidth={2.5}
-                dot={false}
-                name={`${label} · smoothed`}
-                isAnimationActive={false}
-                connectNulls={false}
-              />,
-            );
-            if (showTrend) {
-              lines.push(
-                <Line
-                  key={`${s.isa_user_id}-trend`}
-                  type="monotone"
-                  dataKey={`trend:${s.isa_user_id}`}
-                  stroke={color}
-                  strokeWidth={1.5}
-                  strokeDasharray="4 4"
-                  dot={false}
-                  name={`${label} · trend`}
-                  isAnimationActive={false}
-                  connectNulls={false}
-                />,
-              );
-            }
-            return lines;
-          })}
-
           <Tooltip
-            contentStyle={{
-              backgroundColor: "#0f172a",
-              border: "1px solid #1e293b",
-              borderRadius: 8,
-              fontSize: 12,
-            }}
-            labelFormatter={(v: string) => formatBucket(v, granularity)}
-            formatter={(value: unknown, name: string) => {
-              if (value === null || value === undefined) return ["—", name];
-              if (typeof value === "number") return [value.toFixed(2), name];
-              return [String(value), name];
-            }}
+            shared={false}
+            content={({ active, payload, label }) => (
+              <PaceTooltipContent
+                active={active}
+                payload={payload}
+                label={label}
+                rows={rows}
+                granularity={granularity}
+                thresholds={thresholds}
+                paceSeries={series}
+              />
+            )}
           />
           <Legend wrapperStyle={{ fontSize: 11 }} />
         </ComposedChart>
@@ -378,19 +220,136 @@ export function TransferPaceChart({ data, loading }: Props) {
   );
 }
 
+function pacePerformanceLabel(
+  val: number | null | undefined,
+  t: DashboardThresholds,
+): string {
+  if (val == null || Number.isNaN(val)) return "No data";
+  if (val < t.minDailyTransfers) return "Below minimum standard";
+  if (val < t.targetDailyTransfers) return "Below target (within yellow zone)";
+  return "At or above target (green zone)";
+}
+
+function paceTeamBandLabel(
+  val: number | null | undefined,
+  row: ChartRow,
+): string {
+  if (val == null || Number.isNaN(val)) return "—";
+  const p25 = row.p25;
+  const p75 = row.p75;
+  if (p25 != null && val < p25) return "Below team P25";
+  if (p75 != null && val > p75) return "Above team P75";
+  if (p25 != null && p75 != null && val >= p25 && val <= p75) {
+    return "Between team P25 and P75";
+  }
+  return "—";
+}
+
+function PaceTooltipContent({
+  active,
+  payload,
+  label,
+  rows,
+  granularity,
+  thresholds,
+  paceSeries,
+}: {
+  active?: boolean;
+  payload?: unknown;
+  label?: string | number;
+  rows: ChartRow[];
+  granularity: PaceResponse["granularity"];
+  thresholds: DashboardThresholds;
+  paceSeries: PaceSeries[];
+}) {
+  if (!active || label == null) return null;
+
+  const items = Array.isArray(payload) ? payload : [];
+  const entry = items[0] as
+    | {
+        dataKey?: string | number;
+        name?: number | string;
+        value?: number | string;
+        payload?: ChartRow;
+      }
+    | undefined;
+  if (!entry) return null;
+
+  const dataKey = String(entry.dataKey ?? "");
+  const name = String(entry.name ?? "");
+
+  const fmt = (v: unknown) =>
+    typeof v === "number" && !Number.isNaN(v) ? v.toFixed(2) : "—";
+
+  if (dataKey === "teamMedian") {
+    const v = entry.value as number | undefined;
+    return (
+      <div className="rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200 shadow-lg">
+        <p className="font-medium text-slate-300">{formatBucket(String(label), granularity)}</p>
+        <p className="mt-1 text-slate-400">Team median</p>
+        <p className="font-mono text-sm text-slate-100">{fmt(v)} / day</p>
+      </div>
+    );
+  }
+
+  const m = /^(raw|smoothed):(\d+)$/.exec(dataKey);
+  if (!m) return null;
+
+  const isaId = Number.parseInt(m[2]!, 10);
+  const meta = paceSeries.find((s) => s.isa_user_id === isaId);
+  const isaName = meta?.isa_name ?? `User #${isaId}`;
+
+  const row =
+    (entry.payload as ChartRow | undefined) ??
+    rows.find((r) => r.bucket === String(label));
+  const rawVal = row?.[`raw:${isaId}`] as number | null | undefined;
+  const smoothedVal = row?.[`smoothed:${isaId}`] as number | null | undefined;
+  const gradeVal =
+    typeof smoothedVal === "number" && !Number.isNaN(smoothedVal)
+      ? smoothedVal
+      : typeof rawVal === "number" && !Number.isNaN(rawVal)
+        ? rawVal
+        : null;
+
+  return (
+    <div className="max-w-xs rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200 shadow-lg">
+      <p className="font-medium text-slate-300">{formatBucket(String(label), granularity)}</p>
+      <p className="mt-1 font-medium text-fuchsia-200/90">{isaName}</p>
+      <p className="mt-1 text-slate-400">{name}</p>
+      <dl className="mt-2 space-y-1">
+        <div className="flex justify-between gap-4">
+          <dt className="text-slate-500">Raw pace</dt>
+          <dd className="font-mono text-slate-100">{fmt(rawVal)} / day</dd>
+        </div>
+        <div className="flex justify-between gap-4">
+          <dt className="text-slate-500">Smoothed pace</dt>
+          <dd className="font-mono text-slate-100">{fmt(smoothedVal)} / day</dd>
+        </div>
+        <div className="border-t border-slate-700 pt-2">
+          <dt className="text-slate-500">Performance vs thresholds</dt>
+          <dd className="mt-0.5 text-slate-300">{pacePerformanceLabel(gradeVal, thresholds)}</dd>
+        </div>
+        <div>
+          <dt className="text-slate-500">Vs team spread (this bucket)</dt>
+          <dd className="mt-0.5 text-slate-300">
+            {row ? paceTeamBandLabel(gradeVal, row) : "—"}
+          </dd>
+        </div>
+      </dl>
+    </div>
+  );
+}
+
 function transform(data: PaceResponse): {
-  rows: Row[];
+  rows: ChartRow[];
   series: PaceSeries[];
   yMax: number;
 } {
-  const rows: Row[] = data.buckets.map((bucket, i) => {
+  const rows: ChartRow[] = data.buckets.map((bucket, i) => {
     const p25 = data.team.p25[i] ?? null;
     const p75 = data.team.p75[i] ?? null;
-    const row: Row = {
+    const row: ChartRow = {
       bucket,
-      bandRedHigh: data.thresholds.minDailyTransfers,
-      bandYellowHigh: data.thresholds.targetDailyTransfers,
-      bandGreenHigh: data.thresholds.exceptionalDailyTransfers,
       teamMedian: data.team.median[i] ?? null,
       p25,
       p75,

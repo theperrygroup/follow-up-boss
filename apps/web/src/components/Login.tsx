@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
 
 interface Props {
   onLoggedIn: () => void;
@@ -19,8 +20,15 @@ export function Login({ onLoggedIn }: Props) {
     try {
       await api.auth.login(email.trim(), password);
       onLoggedIn();
-    } catch {
-      setError("Invalid email or password.");
+    } catch (err) {
+      const msg = getErrorMessage(err);
+      setError(
+        msg.includes("auth_unavailable")
+          ? "Auth is not configured on the API (missing AUTH_COOKIE_SECRET / AUTH_USERS_JSON). For local dev, set ENVIRONMENT=development in apps/api/.dev.vars so the dashboard skips login."
+          : msg.includes("invalid_credentials") || msg.includes("401")
+            ? "Invalid email or password."
+            : msg,
+      );
       setSubmitting(false);
     }
   }

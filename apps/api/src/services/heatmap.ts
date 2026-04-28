@@ -84,7 +84,7 @@ export async function computeHourlyHeatmap(
     {
       isaIds: filterIsaIds,
       joinIsaRoster: true,
-      requireActiveIsa: true,
+      requireActiveIsa: false,
     },
   );
 

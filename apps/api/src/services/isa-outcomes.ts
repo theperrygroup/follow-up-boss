@@ -45,17 +45,18 @@ export async function countHandoffWithTransferEventConflicts(
   } satisfies FirstOccurrenceFilter);
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
+    { isaIds, joinIsaRoster: true, requireActiveIsa: false },
   );
+  // `fromClause.fromSql` already begins with `FROM first_occurrence fo` (+ roster joins).
+  // Append the transfer_events join after that fragment — never emit a second `FROM fo`.
   const sql = `
     ${cte.sql}
     SELECT COUNT(DISTINCT fo.fub_person_id) AS n
-    FROM first_occurrence fo
+    ${fromClause.fromSql}
     INNER JOIN transfer_events te
       ON te.fub_person_id = fo.fub_person_id
      AND te.transferred_at >= ?
      AND te.transferred_at < ?
-    ${fromClause.fromSql}
     ${fromClause.whereSql}
   `;
   const params: (string | number)[] = [
@@ -80,7 +81,7 @@ export async function computeIsaOutcomes(
   const cte = buildCteFragment(filter);
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
+    { isaIds, joinIsaRoster: true, requireActiveIsa: false },
   );
   const baseBinds: (string | number)[] = [...cte.binds, ...fromClause.binds];
   const { fromSql, whereSql } = fromClause;

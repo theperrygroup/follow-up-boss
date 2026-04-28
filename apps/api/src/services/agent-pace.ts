@@ -54,15 +54,12 @@ export async function computeAgentPace(
 
   // Use COALESCE(agent_assigned_at, transferred_at) so we always have
   // a bucketable timestamp even when the transfer landed instantly.
-  // `src.active = 1` keeps the source-side ISA scope aligned with the
-  // ISA leaderboard / chart contract (decisions.md 2026-04-27).
   const sql = `
     SELECT te.transferred_to_agent_id AS agent_user_id,
            COALESCE(te.agent_assigned_at, te.transferred_at) AS occurred_at
     FROM transfer_events te
     INNER JOIN isas src
       ON src.fub_user_id = te.isa_user_id
-     AND src.active = 1
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       AND te.transferred_to_agent_id IS NOT NULL
@@ -136,7 +133,6 @@ export async function computeAgentAcceptanceRates(
     FROM transfer_events te
     INNER JOIN isas src
       ON src.fub_user_id = te.isa_user_id
-     AND src.active = 1
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       AND te.transferred_to_agent_id IS NOT NULL

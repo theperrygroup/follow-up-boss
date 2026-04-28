@@ -470,13 +470,10 @@ describe("reconcileTransfers", () => {
   });
 
   /**
-   * Validity contract from decisions.md 2026-04-27: reconciliation defaults
-   * to `restrictToActiveIsaRoster: true`, so inactive ISAs (auto-upserted
-   * receiving agents and sync placeholders) are excluded from both the
-   * tag-side and transfer-side cohort. Compare with the prior 2026-04-28
-   * contract which used the full roster regardless of `isas.active`.
+   * Opt-in strict mode: `restrictToActiveIsaRoster: true` excludes inactive
+   * roster rows from tag and transfer cohorts (legacy audit comparison).
    */
-  it("excludes inactive ISAs by default (restrictToActiveIsaRoster)", async () => {
+  it("excludes inactive ISAs when restrictToActiveIsaRoster is true", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 10, active: 1 },
@@ -513,7 +510,9 @@ describe("reconcileTransfers", () => {
         },
       ],
     });
-    const result = await reconcileTransfers(env, FROM, TO);
+    const result = await reconcileTransfers(env, FROM, TO, {
+      restrictToActiveIsaRoster: true,
+    });
     expect(result.isaGeneratedTotal).toBe(1);
     expect(result.agentReceivedTotal).toBe(1);
     expect(result.netMismatch).toBe(0);

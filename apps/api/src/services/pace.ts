@@ -52,18 +52,16 @@ export async function computeIsaPace(
 
   const tz = env.APP_TZ || "UTC";
   const settings = await loadSettings(env);
-  const smoothingWindow =
+  const rawWindow =
     granularity === "hour"
       ? settings.rollingAverageWindows.hour
       : settings.rollingAverageWindows.day;
+  /** Pace chart uses 3–5 bucket windows (manager readability); echoed in API JSON. */
+  const smoothingWindow = Math.min(Math.max(rawWindow, 3), 5);
 
   // Source rows from `tag_event_log` under first-occurrence semantics so
-  // a remove/re-add cycle (FUB action plan, smart list) can't shift a
-  // historical transfer into today's bucket. Both the chart and the
-  // leaderboard sparkline read this same path. `requireActiveIsa: true`
-  // gates the join on `isas.active = 1` so receiving agents and sync
-  // placeholders auto-upserted via `peopleUpdated` don't surface here
-  // (see decisions.md 2026-04-27).
+  // a remove/re-add cycle cannot shift history into today's bucket. Require
+  // `isas.active = 1` so series match Manage ISAs / chip UX (decisions.md).
   const rawRows = await selectFirstOccurrenceRows(
     env,
     { fromIso, toIso, tag: "ISA_TRANSFER_SUCCESSFUL" },

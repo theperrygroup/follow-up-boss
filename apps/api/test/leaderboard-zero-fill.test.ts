@@ -80,9 +80,17 @@ function makeEnv(state: { isas: IsaRow[]; tagEvents: TagEvent[] }): Env {
                 .map((i) => ({ fub_user_id: i.fub_user_id, name: i.name }));
               return Promise.resolve({ results: rows as T[] });
             }
+            // computeIsaLeaderboardCounts — chip filter uses `GROUP BY dim.isa_dim`.
+            if (
+              /WITH first_occurrence(_raw)? AS/i.test(sql) &&
+              /SUM\(CASE WHEN fo\.tag/i.test(sql) &&
+              /GROUP BY dim\.isa_dim/i.test(sql)
+            ) {
+              return Promise.resolve({ results: [] as T[] });
+            }
             // computeIsaLeaderboardCounts — `GROUP BY fo.isa_user_id, i.name`.
             if (
-              /WITH first_occurrence AS/i.test(sql) &&
+              /WITH first_occurrence(_raw)? AS/i.test(sql) &&
               /SUM\(CASE WHEN fo\.tag/i.test(sql) &&
               /GROUP BY fo\.isa_user_id/i.test(sql)
             ) {
@@ -101,7 +109,7 @@ function makeEnv(state: { isas: IsaRow[]; tagEvents: TagEvent[] }): Env {
             }
             // selectFirstOccurrenceRows — bag form for computeIsaPace.
             if (
-              /WITH first_occurrence AS/i.test(sql) &&
+              /WITH first_occurrence(_raw)? AS/i.test(sql) &&
               /SELECT fo\.tag/i.test(sql)
             ) {
               const params = bound as unknown[];
@@ -287,7 +295,7 @@ describe("GET /api/stats/leaderboard zero-fill (decisions.md 2026-04-27)", () =>
     expect(bea.sparkline).toEqual([]);
   });
 
-  it("excludes inactive ISAs even if they have first-occurrence activity", async () => {
+  it("includes inactive roster ISAs when they have first-occurrence activity", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 10, name: "Alex", active: 1 },
@@ -314,8 +322,8 @@ describe("GET /api/stats/leaderboard zero-fill (decisions.md 2026-04-27)", () =>
       env,
     );
     const body = (await res.json()) as { rows: LeaderboardRow[] };
-    expect(body.rows.map((r) => r.isa_user_id)).toEqual([10]);
-    expect(body.rows.find((r) => r.isa_user_id === 12)).toBeUndefined();
+    expect(body.rows.map((r) => r.isa_user_id).sort()).toEqual([10, 12]);
+    expect(body.rows.find((r) => r.isa_user_id === 12)?.successful).toBe(1);
   });
 
   it("intersects active roster with isaIds when chips are selected", async () => {

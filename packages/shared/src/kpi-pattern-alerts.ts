@@ -59,7 +59,9 @@ export function computeKpiPatternAlerts(
       summary.successful +
       summary.attempted_unavailable +
       summary.unsuccessful;
-    if (attemptsDenom > 0) {
+    // Without successful outcomes in the denominator, share-unavailable is not a
+    // meaningful "agent pickup" signal (filters / attribution can zero successful).
+    if (attemptsDenom > 0 && summary.successful > 0) {
       const shareUnavailable = summary.attempted_unavailable / attemptsDenom;
       if (shareUnavailable > 0.2) {
         out.push({

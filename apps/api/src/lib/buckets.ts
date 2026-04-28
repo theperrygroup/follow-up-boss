@@ -67,21 +67,9 @@ export function bucketKey(
 }
 
 /**
- * Returns the dense list of bucket keys between `fromIso` (inclusive) and
- * `toIso` (exclusive). Day granularity steps by one calendar day and hour
- * granularity steps by one calendar hour, both in the supplied tz; the
- * result is a strictly-increasing array of bucket keys produced by the
- * same {@link bucketKey} function so a zero-observation bucket renders as
- * a gap in the chart instead of being silently dropped.
- *
- * Implementation notes:
- *  - We use `bucketKey` itself to detect when we have crossed into a new
- *    bucket, so we never reproduce the DST math here. Each iteration steps
- *    by `granularity === "hour" ? 30min : 6h` (always strictly less than
- *    one bucket), then re-keys; the dedupe-on-change loop emits one entry
- *    per bucket boundary even across DST transitions.
- *  - The result is bounded by `(toIso - fromIso) / step` iterations, so
- *    a 90-day day-bucket range produces ≤ 360 iterations + 90 keys.
+ * Unique sorted {@link bucketKey} values for `[fromIso, toIso)` in `appTz`.
+ * Minute sampling ensures every local calendar bucket intersecting the UTC
+ * window is present so charts do not drop counts that `/stats/summary` keeps.
  */
 export function enumerateBuckets(
   fromIso: string,
@@ -94,17 +82,13 @@ export function enumerateBuckets(
   if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) {
     return [];
   }
-  const stepMs = granularity === "hour" ? 30 * 60_000 : 6 * 60 * 60_000;
-  const out: string[] = [];
-  let cursor = fromMs;
-  let lastKey: string | null = null;
-  while (cursor < toMs) {
-    const key = bucketKey(new Date(cursor).toISOString(), granularity, appTz);
-    if (key !== lastKey) {
-      out.push(key);
-      lastKey = key;
-    }
-    cursor += stepMs;
+  const STEP_MS = 60 * 1000;
+  const seen = new Set<string>();
+  for (let t = fromMs; t < toMs; t += STEP_MS) {
+    seen.add(bucketKey(new Date(t).toISOString(), granularity, appTz));
   }
-  return out;
+  seen.add(
+    bucketKey(new Date(Math.max(fromMs, toMs - 1)).toISOString(), granularity, appTz),
+  );
+  return [...seen].sort();
 }

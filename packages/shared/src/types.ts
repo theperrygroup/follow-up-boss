@@ -75,7 +75,8 @@ export interface TransferStatBucket {
  * Layout:
  *   - `buckets`: stable, sorted bucket keys (DST-safe in `APP_TZ`).
  *   - `series[i].raw[j]`: ISA i's raw daily-pace at bucket j.
- *   - `series[i].smoothed[j]`: trailing rolling-mean (window from settings).
+ *   - `series[i].smoothed[j]`: trailing rolling-mean (`smoothingWindow` buckets,
+ *      clamped to 3–5 server-side from settings).
  *   - `series[i].trend[j]`: OLS-fit trendline value at bucket j.
  *   - `team.median[j]` / `p25[j]` / `p75[j]`: cross-sectional stats across
  *      ISAs at bucket j (active ISAs only; no historical phantoms).

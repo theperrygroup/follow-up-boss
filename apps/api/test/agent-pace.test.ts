@@ -206,11 +206,10 @@ describe("agent pace filters", () => {
   });
 
   /**
-   * Validity contract from decisions.md 2026-04-27: agent-side aggregations
-   * source the ISA cohort from `isas.active = 1`, so events whose source ISA
-   * is inactive are excluded.
+   * Source ISA rows join `isas` without an active flag gate so TE-backed pace
+   * matches transfer attribution.
    */
-  it("excludes events whose source ISA is inactive in D1", async () => {
+  it("includes events whose source ISA is inactive on the roster", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 10, active: 1 },
@@ -239,6 +238,6 @@ describe("agent pace filters", () => {
       granularity: "day",
     });
     expect(pace.rows).toHaveLength(1);
-    expect(pace.rows[0]!.sparkline[0]).toBe(1);
+    expect(pace.rows[0]!.sparkline[0]).toBe(2);
   });
 });

@@ -314,12 +314,10 @@ describe("computeHourlyHeatmap", () => {
   });
 
   /**
-   * Validity contract from decisions.md 2026-04-27: KPI / chart / leaderboard
-   * / heatmap views must exclude rows whose `isa_user_id` is not on the
-   * curated active roster. Auto-upserts from `peopleUpdated` (receiving
-   * agents, sync placeholders) land as `active = 0` and must stay hidden.
+   * Roster join includes inactive assignees so successful-transfer credit
+   * matches FUB attribution (Manage ISAs active flag is not the gate).
    */
-  it("excludes log rows for inactive ISAs even when present on roster", async () => {
+  it("includes log rows for inactive roster ISAs", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 1, active: 1 },
@@ -348,6 +346,6 @@ describe("computeHourlyHeatmap", () => {
     const row1 = out.rows.find((r) => r.isa_user_id === 1);
     const row2 = out.rows.find((r) => r.isa_user_id === 2);
     expect(row1?.cells[7]!.count).toBe(1);
-    expect(row2).toBeUndefined();
+    expect(row2?.cells[7]!.count).toBe(1);
   });
 });

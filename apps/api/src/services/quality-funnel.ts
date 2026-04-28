@@ -155,7 +155,6 @@ async function loadTransferEventsByPerson(
        FROM transfer_events te
        INNER JOIN isas src
          ON src.fub_user_id = te.isa_user_id
-        AND src.active = 1
        WHERE te.fub_person_id IN (${ph})
          ${transferIsaClause}`,
     )
@@ -247,7 +246,6 @@ async function computeVerifiedStages(
        ON i.fub_user_id = fo.isa_user_id
      WHERE fo.first_at >= ? AND fo.first_at < ?
        AND fo.isa_user_id IS NOT NULL
-       AND i.active = 1
        ${stageIsaClause}`,
   )
     .bind(fromIso, toIso, ...filterIsaIds)

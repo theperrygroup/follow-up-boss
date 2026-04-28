@@ -26,7 +26,6 @@ export async function computeQaSummary(
     FROM transfer_events te
     INNER JOIN isas src
       ON src.fub_user_id = te.isa_user_id
-     AND src.active = 1
     WHERE te.transferred_at >= ? AND te.transferred_at < ?
     ${isaClause}
     GROUP BY te.qa_status
@@ -53,7 +52,6 @@ export async function computeQaSummary(
     FROM transfer_events te
     INNER JOIN isas i
       ON i.fub_user_id = te.isa_user_id
-     AND i.active = 1
     WHERE te.transferred_at >= ? AND te.transferred_at < ?
     ${isaClause}
     GROUP BY te.isa_user_id, i.name, te.qa_status

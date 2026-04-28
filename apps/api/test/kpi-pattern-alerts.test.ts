@@ -99,6 +99,18 @@ describe("computeKpiPatternAlerts", () => {
     expect(alerts.some((a) => a.id === "agent_availability")).toBe(false);
   });
 
+  it("does not fire agent availability when successful is zero (misleading share)", () => {
+    const alerts = computeKpiPatternAlerts(
+      summary({
+        successful: 0,
+        attempted_unavailable: 10,
+        unsuccessful: 0,
+      }),
+      recon({}),
+    );
+    expect(alerts.some((a) => a.id === "agent_availability")).toBe(false);
+  });
+
   it("fires agent availability when unavailable share exceeds 20%", () => {
     const alerts = computeKpiPatternAlerts(
       summary({

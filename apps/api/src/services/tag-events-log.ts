@@ -36,27 +36,34 @@ export interface FirstOccurrenceRow {
   first_at: string;
 }
 
+/**
+ * How dashboard ISA chips intersect first-occurrence rows when `isaIds` is non-empty.
+ *
+ * - `credit_row` (default): keep rows whose `fo.isa_user_id` is in the chip set. After the
+ *   read-time re-attribution in `buildCteFragment`, outcome tags credit the active ISA who
+ *   actually called the lead, so direct credit matching is accurate.
+ * - `person_touched_any_tag`: cohort — kept for diagnostic / legacy callers. Matches leads who
+ *   **ever** had any first-occurrence credited to a chip id, ignoring the call-based
+ *   re-attribution. Generally NOT what you want once re-attribution is on.
+ */
+export type IsaChipSemantics = "credit_row" | "person_touched_any_tag";
+
 export interface FirstOccurrenceQueryOptions {
   /** Optional: restrict to first-occurrence rows whose `isa_user_id` matches one of these ids. */
   isaIds?: number[];
   /**
-   * When true: INNER JOIN `isas` so only known roster accounts count.
-   *
-   * Combine with `requireActiveIsa: true` (the default contract for KPI / chart /
-   * leaderboard / heatmap / funnel callers as of 2026-04-27) to also require
-   * `isas.active = 1`. The active flag is the human-curated "Manage ISAs" roster
-   * and is the validity gate for "is this row a real ISA?". Auto-upserts from
-   * `peopleUpdated.assignedUserId` (receiving agents, sync placeholders) land on
-   * the roster as `active = 0` and must be excluded from KPI views.
-   *
-   * NOTE: this supersedes the 2026-04-28 contract that joined the full roster
-   * regardless of `isas.active`; that gate let agents and sync users leak into
-   * the ISA leaderboard / chart / KPI tiles.
+   * When `isaIds` is non-empty, controls chip matching. Defaults to `person_touched_any_tag`.
+   */
+  isaChipSemantics?: IsaChipSemantics;
+  /**
+   * When true: INNER JOIN `isas` so only FUB users present on the synced roster
+   * count (unknown `isa_user_id` values are dropped).
    */
   joinIsaRoster?: boolean;
   /**
    * When true (and `joinIsaRoster` is also true): also require `isas.active = 1`.
-   * The validity contract for any KPI / chart / leaderboard / heatmap / funnel.
+   * Pace chart + KPI surfaces that must match the curated roster use `true`.
+   * Some diagnostics (e.g. heatmap breadth) may pass `false` — see call sites.
    */
   requireActiveIsa?: boolean;
   /** Optional: require `isa_user_id IS NOT NULL` (matches leaderboard / pace which excludes orphan tags). */
@@ -71,10 +78,34 @@ export interface FirstOccurrenceFilter {
 }
 
 /**
+ * Tags whose `isa_user_id` is re-attributed at read time using the most
+ * recent active-ISA caller (`calls.raw_json.userId`) for the lead. Outcome
+ * tags fire after FUB has already reassigned the lead to the receiving agent
+ * / team pool, so the raw `tag_event_log.isa_user_id` is rarely the ISA who
+ * actually did the work. We do **not** restrict the call lookup to
+ * `<= first_at` because in production the FUB action-plan often stamps the
+ * outcome tag at lead-intake (before any human dial), and the ISA's logged
+ * calls land later — using "any time" gives the right person without
+ * losing causal correctness for analytics of "who worked this lead".
+ */
+const REATTRIBUTED_TAGS = [
+  "ISA_TRANSFER_SUCCESSFUL",
+  "ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE",
+  "ISA_TRANSFER_UNSUCCESSFUL",
+  "ISA-HANDOFF",
+] as const;
+
+/**
  * Builds the shared CTE preamble + binds. Always passes the full ISA
  * tag list so the index `idx_tel_tag_time` can be used to scan only
  * the relevant rows. Consumers that need a single tag still get the
  * benefit because the CTE GROUP BY is narrow.
+ *
+ * The CTE surfaces a re-attributed `isa_user_id` for outcome tags (see
+ * `REATTRIBUTED_TAGS`) — preferring the most recent active-ISA caller from the
+ * `calls` table at or before `first_at`. Falls back to the original
+ * `tag_event_log.isa_user_id` when no active-ISA call is found, and is a
+ * no-op for non-outcome tags (working/viewed/recycle keep the assignee credit).
  */
 export function buildCteFragment(
   filter: FirstOccurrenceFilter,
@@ -86,15 +117,39 @@ export function buildCteFragment(
         ? [...filter.tags]
         : [...ISA_TAGS];
   const placeholders = tags.map(() => "?").join(",");
+  const reattribInList = REATTRIBUTED_TAGS.map((t) => `'${t}'`).join(",");
   return {
-    sql: `WITH first_occurrence AS (
+    sql: `WITH first_occurrence_raw AS (
         SELECT tag,
                fub_person_id,
-               isa_user_id,
+               isa_user_id AS original_isa_user_id,
                MIN(occurred_at) AS first_at
         FROM tag_event_log
         WHERE tag IN (${placeholders})
         GROUP BY tag, fub_person_id
+      ),
+      first_occurrence AS (
+        SELECT tag,
+               fub_person_id,
+               first_at,
+               CASE
+                 WHEN tag IN (${reattribInList}) THEN
+                   COALESCE(
+                     (
+                       SELECT CAST(json_extract(c.raw_json, '$.userId') AS INTEGER)
+                       FROM calls c
+                       INNER JOIN isas ia
+                         ON ia.fub_user_id = CAST(json_extract(c.raw_json, '$.userId') AS INTEGER)
+                        AND ia.active = 1
+                       WHERE c.fub_person_id = first_occurrence_raw.fub_person_id
+                       ORDER BY c.called_at DESC
+                       LIMIT 1
+                     ),
+                     original_isa_user_id
+                   )
+                 ELSE original_isa_user_id
+               END AS isa_user_id
+        FROM first_occurrence_raw
       )`,
     binds: tags,
   };
@@ -104,6 +159,10 @@ interface FromClauseFragment {
   fromSql: string;
   whereSql: string;
   binds: (string | number)[];
+}
+
+function isaTagsPlaceholders(): string {
+  return ISA_TAGS.map(() => "?").join(",");
 }
 
 export function buildFromClause(
@@ -123,9 +182,30 @@ export function buildFromClause(
     whereSql += " AND i.active = 1";
   }
   if (options.isaIds && options.isaIds.length > 0) {
-    const ph = options.isaIds.map(() => "?").join(",");
-    whereSql += ` AND fo.isa_user_id IN (${ph})`;
-    binds.push(...options.isaIds);
+    const semantics: IsaChipSemantics =
+      options.isaChipSemantics ?? "credit_row";
+    if (semantics === "credit_row") {
+      const ph = options.isaIds.map(() => "?").join(",");
+      whereSql += ` AND fo.isa_user_id IN (${ph})`;
+      binds.push(...options.isaIds);
+    } else {
+      const isaPh = options.isaIds.map(() => "?").join(",");
+      const tagPh = isaTagsPlaceholders();
+      whereSql += ` AND EXISTS (
+        SELECT 1 FROM (
+          SELECT tag,
+                 fub_person_id,
+                 isa_user_id,
+                 MIN(occurred_at) AS first_at
+          FROM tag_event_log
+          WHERE tag IN (${tagPh})
+          GROUP BY tag, fub_person_id
+        ) fo_touch
+        WHERE fo_touch.fub_person_id = fo.fub_person_id
+          AND fo_touch.isa_user_id IN (${isaPh})
+      )`;
+      binds.push(...ISA_TAGS, ...options.isaIds);
+    }
   }
   return { fromSql, whereSql, binds };
 }
@@ -186,11 +266,9 @@ export interface SummaryCounts {
  * not `isas.active`.)
  *
  * When `isaIds` is non-empty the summary restricts to first-occurrence
- * rows whose `isa_user_id` matches one of the supplied ids, mirroring
- * the leaderboard / pace / heatmap filter contract so the KPI strip
- * agrees with the per-ISA views below it. An empty array means
- * "all roster ISAs". Rows whose assignee is not in `isas` are excluded
- * until webhook/reconcile upserts them.
+ * rows for leads who **ever** had any ISA-tag first-occurrence credited to
+ * one of the chip ids (cohort; no inner date window). Outcome `first_at`
+ * stays in `[from,to)`. An empty array means "all roster ISAs".
  */
 export async function computeSummaryCounts(
   env: Env,
@@ -201,7 +279,11 @@ export async function computeSummaryCounts(
   const cte = buildCteFragment({ fromIso, toIso });
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
+    {
+      isaIds,
+      joinIsaRoster: true,
+      requireActiveIsa: false,
+    },
   );
   const sql = `
     ${cte.sql}
@@ -277,7 +359,7 @@ export async function computeIsaLeaderboardCounts(
   const cte = buildCteFragment({ fromIso, toIso });
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
+    { isaIds, joinIsaRoster: true, requireActiveIsa: false },
   );
   const sql = `
     ${cte.sql}

@@ -25,11 +25,16 @@ interface Props {
   isas: Array<{ fub_user_id: number; name: string | null }>;
 }
 
+/** Default matches the "7 days" preset: rolling week ending today (first-occurrence KPIs are often zero on a quiet "today" while Live Feed still shows tag state). */
 export function defaultRange(): RangeState {
+  const end = endOfTodayLocal();
+  const start = new Date(end);
+  start.setDate(start.getDate() - 6);
+  start.setHours(0, 0, 0, 0);
   return {
-    fromIso: startOfTodayLocal().toISOString(),
-    toIso: endOfTodayLocal().toISOString(),
-    granularity: "hour",
+    fromIso: start.toISOString(),
+    toIso: end.toISOString(),
+    granularity: "day",
     isaIds: [],
   };
 }

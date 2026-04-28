@@ -597,11 +597,9 @@ describe("computeQualityFunnel", () => {
   });
 
   /**
-   * Validity contract from decisions.md 2026-04-27: inactive ISAs must be
-   * excluded from the funnel (the funnel reads the same first-occurrence
-   * pipeline as the leaderboard / chart / KPI tiles).
+   * Stage 1 counts every roster ISA assignee (including inactive flags).
    */
-  it("excludes tag rows for inactive ISAs even when present on roster", async () => {
+  it("counts tag rows for inactive roster ISAs", async () => {
     const env = makeEnv({
       catalog: DEFAULT_CATALOG,
       isas: [
@@ -625,7 +623,7 @@ describe("computeQualityFunnel", () => {
     });
     const out = await computeQualityFunnel(env, FROM, TO);
     const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
-    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["transfer_made"]!.count).toBe(2);
   });
 
   it("anchors transfer_events across calendar days when within 7d of first_at", async () => {

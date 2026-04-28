@@ -401,9 +401,8 @@ statsRoute.get("/leaderboard", async (c) => {
   // a lead is counted once per (tag, ISA) pair, on the day the worker
   // first observed the tag, regardless of subsequent remove/re-add
   // automation churn. See `services/tag-events-log.ts` for the CTE.
-  // The query is now gated on `isas.active = 1` (decisions.md
-  // 2026-04-27) so receiving agents and sync placeholders auto-upserted
-  // via `peopleUpdated` cannot leak in as ISA rows.
+  // Restricts to assignees present on the ISA roster (`isas`); roster membership
+  // still excludes unknown FUB user ids that never synced into `isas`.
   const rawIsaRows = await computeIsaLeaderboardCounts(
     c.env,
     range.from,
@@ -716,18 +715,19 @@ statsRoute.get("/tags", (c) =>
  *  - `isaIds`: comma-separated list of FUB user ids (optional; multi-select)
  *
  * Pipeline:
- *  1. Load settings to read the rolling-average window for the granularity.
+ *  1. Load settings; effective rolling-mean window is **clamped to 3–5 buckets**
+ *     (hour or day granularity) for manager readability.
  *  2. Query first-occurrence rows from `tag_event_log` for
- *     `ISA_TRANSFER_SUCCESSFUL` via `computeIsaPace`, optionally restricted to
- *     the requested ISAs, and bucket each row in `APP_TZ` via `bucketKey()`.
+ *     `ISA_TRANSFER_SUCCESSFUL` via `computeIsaPace` (**active ISAs only**),
+ *     optionally restricted to `isaIds`, bucket each row in `APP_TZ` via `bucketKey()`.
  *  3. Enumerate the dense bucket list so a zero-observation bucket
  *     becomes a `null` slot in the chart instead of being silently
  *     dropped (charts must not interpolate missing data).
  *  4. For each ISA series, convert raw bucket counts → daily pace,
  *     compute a trailing rolling mean (`smoothed`), and fit an OLS
- *     trendline (`trend`).
+ *     trendline (`trend`) for leaderboard sparkline / slope (chart may hide trend).
  *  5. Compute cross-sectional team median / P25 / P75 across the ISAs
- *     visible in the response, plus a trendline of the team median.
+ *     visible in the response, plus a trendline of the team median (API field).
  *  6. Echo the threshold values from settings so the chart can render
  *     red/yellow/green bands without an extra round-trip.
  */

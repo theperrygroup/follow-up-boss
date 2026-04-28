@@ -41,6 +41,26 @@ const ChartFallback = (
   <div className="h-80 rounded-xl border border-slate-800 bg-slate-900/60 animate-pulse" />
 );
 
+/** ~30h window → treat as “single calendar day” for empty-state hints (DST-safe slack). */
+const SHORT_RANGE_MS = 30 * 60 * 60 * 1000;
+
+function rangeSpanMs(fromIso: string, toIso: string): number {
+  return Math.abs(new Date(toIso).getTime() - new Date(fromIso).getTime());
+}
+
+/** Sum of per-tag first-application counts shown on the KPI strip (excludes meta fields). */
+function kpiTagHitsTotal(summary: KpiSummary): number {
+  return (
+    summary.successful +
+    summary.attempted_unavailable +
+    summary.unsuccessful +
+    summary.working +
+    summary.recycled +
+    summary.viewed +
+    summary.handoff
+  );
+}
+
 export function Dashboard() {
   const [range, setRange] = useState<RangeState>(() => defaultRange());
   const [isas, setIsas] = useState<IsaRow[]>([]);
@@ -90,7 +110,17 @@ export function Dashboard() {
     setLoading(true);
     setError(null);
     setReconciliation(null);
-    Promise.all([
+
+    const endpointKeys = [
+      "summary",
+      "pace",
+      "leaderboard",
+      "transferEvents",
+      "qaSummary",
+      "reconciliation",
+    ] as const;
+
+    const promises = [
       api.summary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
       api.pace({
         from: range.fromIso,
@@ -109,20 +139,47 @@ export function Dashboard() {
       }),
       api.qaSummary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
       api.reconciliation(range.fromIso, range.toIso, { isaIds: range.isaIds }),
-    ])
-      .then(([s, p, lb, det, qa, recon]) => {
-        if (cancelled) return;
-        setSummary(s);
-        setPace(p);
-        setLeaderboard(lb.rows);
-        setAgentLeaderboard(lb.agent_rows);
-        setAgentLeaderboardDiag(lb.agent_leaderboard_diagnostics ?? null);
-        setDetails(det.rows);
-        setQaSummary(qa);
-        setReconciliation(recon);
-      })
-      .catch((err) => !cancelled && setError(getErrorMessage(err)))
-      .finally(() => !cancelled && setLoading(false));
+    ];
+
+    void Promise.allSettled(promises).then((settled) => {
+      if (cancelled) return;
+
+      const failures = settled
+        .map((r, i) =>
+          r.status === "rejected"
+            ? `${endpointKeys[i]!}: ${getErrorMessage(r.reason)}`
+            : null,
+        )
+        .filter((x): x is string => x != null);
+
+      if (failures.length > 0) {
+        setError(failures.join("; "));
+        setLoading(false);
+        return;
+      }
+
+      const [s, p, lb, det, qa, recon] = settled.map(
+        (r) => (r as PromiseFulfilledResult<unknown>).value,
+      ) as [
+        KpiSummary,
+        PaceResponse,
+        Awaited<ReturnType<typeof api.leaderboard>>,
+        Awaited<ReturnType<typeof api.transferEvents>>,
+        QaSummaryResponse,
+        TransferReconciliation,
+      ];
+
+      setSummary(s);
+      setPace(p);
+      setLeaderboard(lb.rows);
+      setAgentLeaderboard(lb.agent_rows);
+      setAgentLeaderboardDiag(lb.agent_leaderboard_diagnostics ?? null);
+      setDetails(det.rows);
+      setQaSummary(qa);
+      setReconciliation(recon);
+      setLoading(false);
+    });
+
     return () => {
       cancelled = true;
     };
@@ -256,6 +313,44 @@ export function Dashboard() {
       </header>
 
       <RangeControls value={range} onChange={setRange} isas={isas} />
+
+      {!loading && summary && !error && kpiTagHitsTotal(summary) === 0 && (
+        <div
+          role="status"
+          className="rounded-lg border border-amber-800/50 bg-amber-950/35 px-3 py-2 text-xs leading-snug text-amber-100/90"
+        >
+          <p className="font-medium text-amber-200">No KPI counts in this date range</p>
+          <ul className="mt-1.5 list-inside list-disc space-y-1 text-amber-100/85">
+            <li>
+              Tiles and charts use <strong>first-time</strong> ISA tag applications from{" "}
+              <code className="rounded bg-amber-950/80 px-1">tag_event_log</code>.{" "}
+              <strong>Recent tag state changes</strong> reads{" "}
+              <code className="rounded bg-amber-950/80 px-1">tag_events</code> (current FUB state),
+              so it can move on quiet days when nothing new qualifies as a first occurrence here.
+            </li>
+            {rangeSpanMs(range.fromIso, range.toIso) <= SHORT_RANGE_MS && (
+              <li>
+                This range is about one day or less — try preset <strong>7 days</strong> or{" "}
+                <strong>30 days</strong>.
+              </li>
+            )}
+            {range.isaIds.length > 0 && (
+              <li>
+                ISA chips restrict totals to the selection — use <strong>All ISAs</strong> to match
+                team-wide numbers.
+              </li>
+            )}
+            <li>
+              KPI rows join the ISA roster synced from FUB — anyone not listed under{" "}
+              <strong>Manage ISAs</strong> is excluded until synced.
+            </li>
+            <li>
+              <strong>Local dev:</strong> if this DB has few <code className="rounded bg-amber-950/80 px-1">tag_event_log</code> rows,
+              run migrations and ingest webhooks or backfills; KPIs won&apos;t match production until the log is populated.
+            </li>
+          </ul>
+        </div>
+      )}
 
       <section className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">

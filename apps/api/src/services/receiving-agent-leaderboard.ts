@@ -42,7 +42,6 @@ function buildFilteredFirstCte(filterIsaIds: number[]): { sql: string; bindPrefi
       FROM first_occurrence fo
       INNER JOIN isas i
         ON i.fub_user_id = fo.isa_user_id
-       AND i.active = 1
       WHERE fo.isa_user_id IS NOT NULL
       ${tagIsaClause}
     )
@@ -209,7 +208,6 @@ export async function computeReceivingAgentLeaderboard(
     FROM transfer_events te
     INNER JOIN isas src
       ON src.fub_user_id = te.isa_user_id
-     AND src.active = 1
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       ${transferIsaClause}
