@@ -46,3 +46,8 @@
 **Incomplete / follow-ups:** No HTTP integration test on `/api/stats/leaderboard` JSON (plan suggested stats-transfers-style route test). No explicit `isaIds`-filter mock case in unit tests. Optional plan items **not** done: calls-table tier; secondary pace series for inferred-only agents (sparklines stay null when TE-backed pace absent). **`/reconciliation` vs leaderboard** can diverge when inferred counts attribute agents before TE resolve — UI explains in footer.
 **Left off at:** Implementation merged in workspace; **deploy Worker + Pages** not recorded this session; memory-bank **activeContext/progress/decisions** not refreshed for this feature (optional).
 **Next session starts with:** Commit/push if pending; deploy and smoke-test receiving board + diagnostics on prod; optionally add route test + `isaIds` unit case; consider ADR in `decisions.md` if product wants persistent attribution rules.
+
+### REFLECT — `pickAnchoredTransferEvent` tie-break bugfix
+**Built:** Tie-break in [`pickAnchoredTransferEvent`](apps/api/src/services/quality-funnel.ts) now compares `rid` to `best.transfer_event_id` (current champion) instead of a never-updated `bestId` from `inWindow[0]`. Two tests in [`apps/api/test/quality-funnel.test.ts`](apps/api/test/quality-funnel.test.ts). Full `apps/api` Vitest **225/225**.
+**Incomplete / follow-ups:** Deploy Worker to production when this change ships with other API work; no ADR (implementation bug aligned with existing [decisions.md](memory-bank/decisions.md) anchor semantics).
+**Next session starts with:** Commit/push if uncommitted; optional prod funnel spot-check after deploy.

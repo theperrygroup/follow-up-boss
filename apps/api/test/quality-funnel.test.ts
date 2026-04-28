@@ -341,6 +341,52 @@ describe("pickAnchoredTransferEvent", () => {
       ]),
     ).toBeNull();
   });
+
+  it("tie-breaks equidistant rows against current best after a closer row replaced first candidate", () => {
+    const first = "2026-04-20T10:00:00.000Z";
+    const firstMs = Date.parse(first);
+    const picked = pickAnchoredTransferEvent(first, [
+      {
+        transfer_event_id: 5,
+        transferred_at: new Date(firstMs + 20).toISOString(),
+        ...base,
+      },
+      {
+        transfer_event_id: 100,
+        transferred_at: new Date(firstMs + 10).toISOString(),
+        ...base,
+      },
+      {
+        transfer_event_id: 50,
+        transferred_at: new Date(firstMs + 10).toISOString(),
+        ...base,
+      },
+    ]);
+    expect(picked?.transfer_event_id).toBe(50);
+  });
+
+  it("tie-breaks multiple equidistant rows to smallest transfer_event_id", () => {
+    const first = "2026-04-20T10:00:00.000Z";
+    const t = new Date(Date.parse(first) + 5).toISOString();
+    const picked = pickAnchoredTransferEvent(first, [
+      {
+        transfer_event_id: 300,
+        transferred_at: t,
+        ...base,
+      },
+      {
+        transfer_event_id: 100,
+        transferred_at: t,
+        ...base,
+      },
+      {
+        transfer_event_id: 200,
+        transferred_at: t,
+        ...base,
+      },
+    ]);
+    expect(picked?.transfer_event_id).toBe(100);
+  });
 });
 
 describe("computeQualityFunnel", () => {

@@ -109,12 +109,11 @@ export function pickAnchoredTransferEvent(
   if (exact) return exact;
   let best = inWindow[0]!;
   let bestAbs = Math.abs(Date.parse(best.transferred_at) - firstMs);
-  const bestId = best.transfer_event_id;
   for (let i = 1; i < inWindow.length; i++) {
     const r = inWindow[i]!;
     const d = Math.abs(Date.parse(r.transferred_at) - firstMs);
     const rid = r.transfer_event_id;
-    if (d < bestAbs || (d === bestAbs && rid < bestId)) {
+    if (d < bestAbs || (d === bestAbs && rid < best.transfer_event_id)) {
       best = r;
       bestAbs = d;
     }
