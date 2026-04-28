@@ -4,6 +4,14 @@
 
 ## Done
 
+- [x] **QA summary + history bundle split + production deploy (2026-04-27).**
+      `GET /api/stats/qa-summary` ([qa-summary.ts](apps/api/src/services/qa-summary.ts)),
+      [QaSummaryPanel](apps/web/src/components/QaSummaryPanel.tsx), `qaStatus` on transfer list +
+      CSV export ([stats.ts](apps/api/src/routes/stats.ts)),
+      [historyBootstrapped.ts](apps/web/src/lib/historyBootstrapped.ts) import split from `KpiStrip`.
+      Commit `a4da74f`. Deploy: Worker version `b5ff1603-96d1-4a57-91ff-b4415514865a`;
+      Pages `https://c3e3b3a4.fub-isa-web.pages.dev`. Tests: 189/189 Vitest; typecheck + web build clean.
+
 - [x] **ISA-HANDOFF + canonical workflow tag renames + reporting (2026-04-27).** Shared `ISA_TAGS` / `normalizeIsaTag` / `TAG_QUERY_ALIASES` / `TAG_API_SLUGS`; webhooks, tag diff, D1, reconcile, and backfill scripts; D1 migration `0009` + `migrate-isa-tag-json.mjs`; KPI/leaderboard handoff column; `GET /api/stats/isa-outcomes` + validation `tag_integrity` / `isa_outcomes`; FUB checklist in [DEPLOY.md](DEPLOY.md) §11; [memory-bank/decisions.md](memory-bank/decisions.md) entry. Tests: 186/186 `apps/api` Vitest; `npm run typecheck` green.
 - [x] **Full codebase audit fix (2026-04-27, branch; see `full_codebase_audit_fix_52b0d05d` plan).**
       API/UX/perf: QA PATCH JSON guard; funnel monotonicity + parameterized SQL;

@@ -4,11 +4,20 @@
 
 ## Current Focus
 
-**Git and deploy (2026-04-27):** `main` on `origin` was fast-forwarded to include the full ISA dashboard; it matches the former `feat/isa-dashboard-monorepo-deploy` tip. **Cloudflare Pages Production** is configured to build from the **`main`** git branch; the SPA is served at `https://isa-web.theperry.group` and `fub-isa-web.pages.dev`. The Worker is `https://fub-isa-api.tpg-cloudflare.workers.dev`, with a same-origin route on `isa-web.theperry.group/api/*` for browser `/api/*` calls. FUB **webhook** subscriptions still point at `*.workers.dev` (ids 250 / 251 / 252).
+**Git and deploy (2026-04-27):** `main` on `origin` includes the ISA dashboard stack (optional QA summary + history helper landed in `a4da74f`). **Cloudflare Pages Production** builds from **`main`**; the SPA is served at `https://isa-web.theperry.group` and `fub-isa-web.pages.dev`. **Latest manual deploy** (same session as memory-bank update): Worker version **`b5ff1603-96d1-4a57-91ff-b4415514865a`** (`fub-isa-api.tpg-cloudflare.workers.dev`, same-origin `isa-web.theperry.group/api/*`), Pages deployment **`https://c3e3b3a4.fub-isa-web.pages.dev`** (preview URL from `wrangler pages deploy`; production custom domain tracks `main`). FUB **webhook** subscriptions still point at `*.workers.dev` (ids 250 / 251 / 252).
 
 **Product snapshot:** Canonical workflow tags (`ISA-VIEWED` / `ISA-WORKING` / `ISA-RECYCLE` / `ISA-HANDOFF`) and first-occurrence `tag_event_log` KPIs; cookie auth; v2 self-service password reset **deferred** ([v2-password-reset-plan.md](memory-bank/v2-password-reset-plan.md)). Long-form timelines, version IDs, and audit details are in [memory-bank/progress.md](memory-bank/progress.md) and [memory-bank/decisions.md](memory-bank/decisions.md).
 
 ## Last Completed
+
+- **QA summary API + panel + transfer QA filters + production deploy (2026-04-27).**
+  Shipped `GET /api/stats/qa-summary` ([apps/api/src/services/qa-summary.ts](apps/api/src/services/qa-summary.ts)),
+  [apps/web/src/components/QaSummaryPanel.tsx](apps/web/src/components/QaSummaryPanel.tsx) on the dashboard,
+  `qaStatus` on transfer list + CSV ([apps/api/src/routes/stats.ts](apps/api/src/routes/stats.ts)),
+  and `isHistoryBootstrapped` / `HISTORY_RETENTION_DAYS` in
+  [apps/web/src/lib/historyBootstrapped.ts](apps/web/src/lib/historyBootstrapped.ts) (Leaderboard no longer imports `KpiStrip` for that helper).
+  Git: `a4da74f`. Verification before deploy: `npm run typecheck`, `npm run test` (189/189), `npm run build:web`.
+  Production: Worker **`b5ff1603-96d1-4a57-91ff-b4415514865a`**, Pages **`https://c3e3b3a4.fub-isa-web.pages.dev`**.
 
 - **Web `getErrorMessage` consistency sweep (2026-04-27, same branch as the full
   audit).** Replaced all remaining `(err as Error).message` usages with
