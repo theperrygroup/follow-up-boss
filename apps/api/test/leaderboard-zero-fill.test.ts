@@ -295,7 +295,7 @@ describe("GET /api/stats/leaderboard zero-fill (decisions.md 2026-04-27)", () =>
     expect(bea.sparkline).toEqual([]);
   });
 
-  it("includes inactive roster ISAs when they have first-occurrence activity", async () => {
+  it("does not surface inactive roster users even when they have first-occurrence activity", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 10, name: "Alex", active: 1 },
@@ -322,8 +322,8 @@ describe("GET /api/stats/leaderboard zero-fill (decisions.md 2026-04-27)", () =>
       env,
     );
     const body = (await res.json()) as { rows: LeaderboardRow[] };
-    expect(body.rows.map((r) => r.isa_user_id).sort()).toEqual([10, 12]);
-    expect(body.rows.find((r) => r.isa_user_id === 12)?.successful).toBe(1);
+    expect(body.rows.map((r) => r.isa_user_id).sort()).toEqual([10]);
+    expect(body.rows.find((r) => r.isa_user_id === 12)).toBeUndefined();
   });
 
   it("intersects active roster with isaIds when chips are selected", async () => {

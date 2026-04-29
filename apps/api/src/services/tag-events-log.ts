@@ -341,10 +341,10 @@ export interface IsaLeaderboardCountsRow {
 }
 
 /**
- * Returns one row per roster ISA who has at least one first-occurrence
- * landing in the range. Matches the legacy SUM(CASE WHEN tag = ...)
- * shape so the leaderboard endpoint can drop in without rewriting its
- * downstream pace / sparkline merge.
+ * Returns one row per **active** roster ISA (`isas.active = 1`) who has at
+ * least one first-occurrence landing in the range. Matches the legacy
+ * SUM(CASE WHEN tag = ...) shape so the leaderboard endpoint can drop in
+ * without rewriting its downstream pace / sparkline merge.
  *
  * Ordering follows the pre-existing contract (most successful first,
  * total touches as tiebreak) so the leaderboard's default sort and
@@ -359,7 +359,7 @@ export async function computeIsaLeaderboardCounts(
   const cte = buildCteFragment({ fromIso, toIso });
   const fromClause = buildFromClause(
     { fromIso, toIso },
-    { isaIds, joinIsaRoster: true, requireActiveIsa: false },
+    { isaIds, joinIsaRoster: true, requireActiveIsa: true },
   );
   const sql = `
     ${cte.sql}

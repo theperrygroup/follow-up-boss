@@ -190,6 +190,15 @@ function makeEnv(state: FakeDb): Env {
           if (/fo\.isa_user_id IS NOT NULL/i.test(s)) {
             rows = rows.filter((r) => r.isa_user_id != null);
           }
+          if (/\bi\.active = 1\b/i.test(s)) {
+            const activeIsaIds = new Set(
+              state.isas.filter((i) => i.active === 1).map((i) => i.fub_user_id),
+            );
+            rows = rows.filter(
+              (r) =>
+                r.isa_user_id != null && activeIsaIds.has(r.isa_user_id),
+            );
+          }
 
           // ISA chip filter: legacy credit-row (`fo.isa_user_id IN`) vs cohort (`fo_touch`).
           if (remaining.length > 0) {
@@ -630,14 +639,14 @@ describe("first-occurrence semantics over tag_event_log", () => {
     expect(out.working).toBe(1);
   });
 
-  it("computeIsaLeaderboardCounts groups per-ISA including inactive roster members", async () => {
+  it("computeIsaLeaderboardCounts groups per-ISA and excludes inactive roster members", async () => {
     const state = makeFakeDb({
       isas: ISAS,
       log: [
         logRow(1, "ISA_TRANSFER_SUCCESSFUL", 100, 10, "2026-04-25T08:00:00Z", "a"),
         logRow(2, "ISA_TRANSFER_SUCCESSFUL", 101, 10, "2026-04-25T09:00:00Z", "b"),
         logRow(3, "ISA-WORKING", 102, 11, "2026-04-25T10:00:00Z", "c"),
-        // ISA 12 is inactive on the roster but still credited — must appear.
+        // ISA 12 is inactive — must not appear (matches curated ISA leaderboard).
         logRow(4, "ISA_TRANSFER_SUCCESSFUL", 103, 12, "2026-04-25T11:00:00Z", "d"),
       ],
     });
@@ -646,22 +655,21 @@ describe("first-occurrence semantics over tag_event_log", () => {
       "2026-04-25T00:00:00Z",
       "2026-04-26T00:00:00Z",
     );
-    expect(rows).toHaveLength(3);
-    expect(rows.map((r) => r.isa_user_id).sort()).toEqual([10, 11, 12]);
+    expect(rows).toHaveLength(2);
+    expect(rows.map((r) => r.isa_user_id).sort()).toEqual([10, 11]);
     const alex = rows.find((r) => r.isa_user_id === 10)!;
     expect(alex.successful).toBe(2);
     expect(alex.working).toBe(0);
     const bea = rows.find((r) => r.isa_user_id === 11)!;
     expect(bea.successful).toBe(0);
     expect(bea.working).toBe(1);
-    const inactiveIsa = rows.find((r) => r.isa_user_id === 12)!;
-    expect(inactiveIsa.successful).toBe(1);
+    expect(rows.find((r) => r.isa_user_id === 12)).toBeUndefined();
   });
 
   /**
-   * Stats queries join `isas` for attribution but do not gate on `active`.
+   * Leaderboard counts align with Manage ISAs: only `isas.active = 1` rows.
    */
-  it("computeIsaLeaderboardCounts emits roster join without i.active guard", async () => {
+  it("computeIsaLeaderboardCounts emits roster join with i.active guard", async () => {
     let capturedSql = "";
     const env = {
       DB: {
@@ -684,7 +692,7 @@ describe("first-occurrence semantics over tag_event_log", () => {
       "2026-04-26T00:00:00Z",
     );
     expect(capturedSql).toMatch(/INNER JOIN isas i/);
-    expect(capturedSql).not.toMatch(/\bi\.active = 1\b/);
+    expect(capturedSql).toMatch(/\bi\.active = 1\b/);
   });
 
   it("computeSummaryCounts emits roster join without i.active guard", async () => {

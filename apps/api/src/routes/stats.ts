@@ -433,7 +433,6 @@ statsRoute.get("/leaderboard", async (c) => {
   const countsByIsa = new Map(
     rawIsaRows.map((r) => [r.isa_user_id ?? 0, r] as const),
   );
-  const rosterIds = new Set(rosterRows.map((r) => r.fub_user_id));
   const buildRow = (
     isaId: number,
     isaName: string | null,
@@ -473,16 +472,6 @@ statsRoute.get("/leaderboard", async (c) => {
   const rows: LeaderboardRow[] = rosterRows.map((r) =>
     buildRow(r.fub_user_id, r.name, countsByIsa.get(r.fub_user_id)),
   );
-  // Defensive: if a count row appears for an isa_user_id outside the active
-  // roster (shouldn't happen post-fix, but guard against drift), surface it
-  // so any drift is immediately visible in the leaderboard rather than
-  // silently dropped.
-  for (const r of rawIsaRows) {
-    const isaId = r.isa_user_id ?? 0;
-    if (isaId && !rosterIds.has(isaId)) {
-      rows.push(buildRow(isaId, r.isa_name, r));
-    }
-  }
   rows.sort((a, b) => {
     if (b.successful !== a.successful) return b.successful - a.successful;
     if (b.total_touches !== a.total_touches) return b.total_touches - a.total_touches;
