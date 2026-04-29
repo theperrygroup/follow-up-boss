@@ -20,9 +20,9 @@ const VISIBLE_HOURS = Array.from(
 
 /**
  * Hourly productivity heatmap. Rows = ISAs, columns = hour-of-day in
- * `APP_TZ`. Cell color encodes the count (relative to the hottest
- * cell visible). A small triangle in the corner of each cell shows
- * the OLS trend for that (ISA, hour) pair across the visible range.
+ * `APP_TZ`. Cell color intensity scales to the max count across all
+ * 24 hours (display still shows 8–20 only). A small triangle in each
+ * cell shows the OLS trend for that (ISA, hour) pair across the range.
  *
  * Metric toggle: successful transfers vs workflow tag touches (server-side);
  * ISA filter follows dashboard chips.
@@ -54,9 +54,8 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
     if (!data) return 0;
     let m = 0;
     for (const row of data.rows) {
-      for (const h of VISIBLE_HOURS) {
-        const c = row.cells[h];
-        if (c && c.count > m) m = c.count;
+      for (const cell of row.cells) {
+        if (cell.count > m) m = cell.count;
       }
     }
     return m;
