@@ -1,7 +1,9 @@
 /**
  * Receiving-agent leaderboard: ISA-scoped successful-transfer cohort from
- * `tag_event_log` (same semantics as `reconcileTransfers`), tiered
- * receiving-agent resolution, top-% row cut, diagnostics.
+ * `tag_event_log` (aligned with `reconcileTransfers` when
+ * `restrictToActiveIsaRoster` is true: active ISAs only), tiered
+ * receiving-agent resolution, volume-ranked row cap (`min(N, 15, max(5, ceil(N×10%)))`),
+ * diagnostics.
  */
 
 import type { Env } from "../env.js";
@@ -41,7 +43,7 @@ function buildFilteredFirstCte(filterIsaIds: number[]): { sql: string; bindPrefi
              fo.first_at
       FROM first_occurrence fo
       INNER JOIN isas i
-        ON i.fub_user_id = fo.isa_user_id
+        ON i.fub_user_id = fo.isa_user_id AND i.active = 1
       WHERE fo.isa_user_id IS NOT NULL
       ${tagIsaClause}
     )
@@ -77,15 +79,25 @@ type PerAgentAgg = {
   leadInferred: number;
 };
 
-/** Top fraction of distinct receiving agents to show (minimum one row when N ≥ 1). */
+/** Weight in `min(N, max, max(MIN, ceil(N * pct)))` for the display row cap. */
 export const RECEIVING_AGENT_TOP_PCT = 0.1;
+/** Floor: show at least this many agents when N allows (after min with N and max cap). */
+export const RECEIVING_AGENT_MIN_DISPLAY_ROWS = 5;
+/** Ceiling on rows returned (volume-ranked). */
+export const RECEIVING_AGENT_MAX_DISPLAY_ROWS = 15;
 const TOP_CUTOFF_RULE =
-  "max(1, ceil(N * 0.10)) where N = distinct receiving agents with ≥1 attributed transfer";
+  "min(N, 15, max(5, ceil(N * 0.10))) where N = distinct receiving agents with ≥1 attributed transfer";
 
 /** Exported for tests and dashboards; `0` when there are no agents to rank. */
 export function receivingAgentDisplaySlots(distinctAgentCount: number): number {
   if (distinctAgentCount <= 0) return 0;
-  return Math.max(1, Math.ceil(distinctAgentCount * RECEIVING_AGENT_TOP_PCT));
+  const pctPart = Math.ceil(distinctAgentCount * RECEIVING_AGENT_TOP_PCT);
+  const target = Math.max(RECEIVING_AGENT_MIN_DISPLAY_ROWS, pctPart);
+  return Math.min(
+    distinctAgentCount,
+    RECEIVING_AGENT_MAX_DISPLAY_ROWS,
+    target,
+  );
 }
 
 function parseSnapshotAssignee(jsonStr: string | null | undefined): number | null {
@@ -207,7 +219,7 @@ export async function computeReceivingAgentLeaderboard(
            te.transferred_to_agent_id, te.lead_snapshot_json
     FROM transfer_events te
     INNER JOIN isas src
-      ON src.fub_user_id = te.isa_user_id
+      ON src.fub_user_id = te.isa_user_id AND src.active = 1
     WHERE te.transferred_at >= ?
       AND te.transferred_at < ?
       ${transferIsaClause}

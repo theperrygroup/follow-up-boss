@@ -142,8 +142,72 @@ function makeEnv(state: State, appTz = "UTC"): Env {
             if (/FROM quality_stages/i.test(sql)) {
               return Promise.resolve({ results: state.catalog });
             }
+            // `selectFirstOccurrenceRows` (buildCteFragment + FROM first_occurrence fo)
+            if (
+              /WITH first_occurrence_raw AS/i.test(sql) &&
+              /FROM first_occurrence fo\b/i.test(sql)
+            ) {
+              const p = bound as unknown[];
+              const fromIso = String(p[1] ?? "");
+              const toIso = String(p[2] ?? "");
+              const foParamIds = p
+                .slice(3)
+                .filter(
+                  (x) => typeof x === "number" && Number.isInteger(x),
+                ) as number[];
+              const paramFilter =
+                foParamIds.length > 0 ? new Set(foParamIds) : null;
+              const inlineFilter = parseInlineIsaFilter(sql, "fo");
+              const foIsaFilter = paramFilter ?? inlineFilter;
+              const grouped = new Map<number, TagEvent>();
+              for (const e of state.tagEvents) {
+                const tag = e.tag ?? "ISA_TRANSFER_SUCCESSFUL";
+                if (tag !== "ISA_TRANSFER_SUCCESSFUL") continue;
+                const current = grouped.get(e.fub_person_id);
+                if (!current || e.occurred_at < current.occurred_at) {
+                  grouped.set(e.fub_person_id, e);
+                }
+              }
+              const requiresRosterJoinFo =
+                /INNER JOIN isas i\s+ON i\.fub_user_id = fo\.isa_user_id/is.test(
+                  sql,
+                );
+              const requiresActiveJoinFo =
+                requiresRosterJoinFo && /i\.active = 1/i.test(sql);
+              const allowedRosterIds = requiresActiveJoinFo
+                ? activeIsaIds
+                : rosterIsaIds;
+              const nameByIsa = new Map(
+                isas.map((i) => [i.fub_user_id, i.name ?? null] as const),
+              );
+              const matched = [...grouped.values()].filter((e) => {
+                const isaId = e.isa_user_id ?? 1;
+                if (e.occurred_at < fromIso || e.occurred_at >= toIso) {
+                  return false;
+                }
+                if (requiresRosterJoinFo && !allowedRosterIds.has(isaId)) {
+                  return false;
+                }
+                if (foIsaFilter && !foIsaFilter.has(isaId)) {
+                  return false;
+                }
+                return true;
+              });
+              return Promise.resolve({
+                results: matched.map((e) => {
+                  const isaId = e.isa_user_id ?? 1;
+                  return {
+                    tag: "ISA_TRANSFER_SUCCESSFUL" as const,
+                    fub_person_id: e.fub_person_id,
+                    isa_user_id: isaId,
+                    isa_name: nameByIsa.get(isaId) ?? null,
+                    first_at: e.occurred_at,
+                  };
+                }),
+              });
+            }
             if (/FROM tag_event_log/i.test(sql)) {
-              // Binds: [fromIso, toIso, ...fo.isa IN (?,...)]
+              // Legacy inline funnel SQL / other readers — binds [fromIso, toIso, ...]
               const p = bound as unknown[];
               const fromIso = String(p[0] ?? "");
               const toIso = String(p[1] ?? "");
@@ -597,9 +661,9 @@ describe("computeQualityFunnel", () => {
   });
 
   /**
-   * Stage 1 counts every roster ISA assignee (including inactive flags).
+   * Stage 1 aligns with Pace / leaderboard: `requireActiveIsa` drops inactive roster credits.
    */
-  it("counts tag rows for inactive roster ISAs", async () => {
+  it("excludes inactive roster ISAs from transfer_made like Pace", async () => {
     const env = makeEnv({
       catalog: DEFAULT_CATALOG,
       isas: [
@@ -623,7 +687,7 @@ describe("computeQualityFunnel", () => {
     });
     const out = await computeQualityFunnel(env, FROM, TO);
     const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
-    expect(byKey["transfer_made"]!.count).toBe(2);
+    expect(byKey["transfer_made"]!.count).toBe(1);
   });
 
   it("anchors transfer_events across calendar days when within 7d of first_at", async () => {

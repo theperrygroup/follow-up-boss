@@ -2,9 +2,9 @@
  * Transfer-quality funnel computation.
  *
  * Cohort rule (stages 1–4):
- *   - Stage 1 (`transfer_made`): first-occurrence `ISA_TRANSFER_SUCCESSFUL` in
- *     `tag_event_log` with `MIN(occurred_at)` in [from, to) — same contract as
- *     summary/pace/leaderboard.
+ *   - Stage 1 (`transfer_made`): `selectFirstOccurrenceRows` for
+ *     `ISA_TRANSFER_SUCCESSFUL` — same `buildCteFragment` / roster / active-ISA
+ *     semantics as Pace (`isaIds`, `joinIsaRoster`, `requireActiveIsa`).
  *   - Stages 2–4: For each stage-1 person, we anchor to the `transfer_events`
  *     row whose `transferred_at` is closest to that cohort `first_at`, require
  *     |transferred_at − first_at| ≤ FUNNEL_TE_ANCHOR_MAX_MS (7 days), and
@@ -20,12 +20,13 @@ import type { Env } from "../env.js";
 import type { TrendDirection } from "@fub-isa/shared/types";
 import { classifyTrend, olsTrend, type Numlike } from "../lib/series.js";
 import { loadSettings } from "./settings.js";
+import { selectFirstOccurrenceRows } from "./tag-events-log.js";
 
 /** Max |transfer_events.transferred_at − stage1 first_at| for anchor matching. */
 export const FUNNEL_TE_ANCHOR_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 
 export const QUALITY_FUNNEL_COHORT_RULE =
-  "Cohort = persons whose first-occurrence ISA_TRANSFER_SUCCESSFUL (tag_event_log) falls in the selected range; downstream stages use the transfer_events row anchored to that first_at (≤7d, closest match).";
+  "Cohort = first-occurrence ISA_TRANSFER_SUCCESSFUL with Pace-aligned tag_event_log semantics (re-attribution, active roster); downstream stages use the transfer_events row anchored to that first_at (≤7d, closest match).";
 
 export type QualityStageStatus = "verified" | "pending";
 
@@ -154,7 +155,7 @@ async function loadTransferEventsByPerson(
               te.qa_status AS qa_status
        FROM transfer_events te
        INNER JOIN isas src
-         ON src.fub_user_id = te.isa_user_id
+         ON src.fub_user_id = te.isa_user_id AND src.active = 1
        WHERE te.fub_person_id IN (${ph})
          ${transferIsaClause}`,
     )
@@ -206,10 +207,6 @@ async function computeVerifiedStages(
   qaApprovedRequired: boolean,
 ): Promise<VerifiedMetrics> {
   const filterIsaIds = (options.isaIds ?? []).filter((id) => Number.isInteger(id));
-  const stagePlaceholders = filterIsaIds.map(() => "?").join(",");
-  const stageIsaClause = stagePlaceholders
-    ? ` AND fo.isa_user_id IN (${stagePlaceholders})`
-    : "";
 
   const verifiedKeys = [
     "transfer_made",
@@ -232,29 +229,20 @@ async function computeVerifiedStages(
     qualifying_call: new Array(days.length).fill(0),
   };
 
-  const stage1 = await env.DB.prepare(
-    `WITH first_occurrence AS (
-       SELECT tag, fub_person_id, isa_user_id, MIN(occurred_at) AS first_at
-       FROM tag_event_log
-       WHERE tag = 'ISA_TRANSFER_SUCCESSFUL'
-       GROUP BY tag, fub_person_id
-     )
-     SELECT fo.fub_person_id AS person_id,
-            fo.first_at      AS occurred_at
-     FROM first_occurrence fo
-     INNER JOIN isas i
-       ON i.fub_user_id = fo.isa_user_id
-     WHERE fo.first_at >= ? AND fo.first_at < ?
-       AND fo.isa_user_id IS NOT NULL
-       ${stageIsaClause}`,
-  )
-    .bind(fromIso, toIso, ...filterIsaIds)
-    .all<{
-      person_id: number;
-      occurred_at: string;
-    }>();
+  const stage1FoRows = await selectFirstOccurrenceRows(
+    env,
+    { fromIso, toIso, tag: "ISA_TRANSFER_SUCCESSFUL" },
+    {
+      isaIds: filterIsaIds,
+      joinIsaRoster: true,
+      requireActiveIsa: true,
+    },
+  );
 
-  const stage1Rows = stage1.results ?? [];
+  const stage1Rows = stage1FoRows.map((r) => ({
+    person_id: r.fub_person_id,
+    occurred_at: r.first_at,
+  }));
   const personIds = [...new Set(stage1Rows.map((r) => r.person_id))];
   const teByPerson = await loadTransferEventsByPerson(env, personIds, filterIsaIds);
 

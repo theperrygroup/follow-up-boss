@@ -294,6 +294,13 @@ function ReconciliationFooter({ recon }: { recon: TransferReconciliation }) {
         Leaderboard counts may include inferred receiving agents; Agent-received above counts resolved{" "}
         <code className="text-slate-400">transfer_events</code> only.
       </p>
+      {recon.agentReceivedTotal === 0 && recon.isaGeneratedTotal > 0 && (
+        <p className="mt-2 text-[11px] text-slate-500">
+          Net mismatch matches ISA-generated because Agent-received is zero until FUB resolves transfers (
+          <span className="text-slate-400">transferred_to_agent_id</span> on resolved rows). Check in
+          flight, stale unreceived, and tagged-without-transfer-event above.
+        </p>
+      )}
     </div>
   );
 }

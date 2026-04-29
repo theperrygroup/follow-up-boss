@@ -72,11 +72,11 @@ export async function buildValidationReport(
       title: "Receiving Agents Leaderboard",
       status: "watch",
       intent:
-        "Show which agents receive the most ISA-attributed successful transfers (same cohort as reconciliation ISA-generated), tiered receiving-agent resolution, top ~10% of agents by volume (minimum one row when attributable agents exist).",
+        "Show which agents receive the most ISA-attributed successful transfers (same cohort as reconciliation ISA-generated), tiered receiving-agent resolution, top agents by volume capped at min(N, 15, max(5, ceil(N×10%))).",
       shows:
         "Cohort = first-in-range `ISA_TRANSFER_SUCCESSFUL` rows from `tag_event_log` (matches reconciliation). Attribution tiers: (1) resolved `transfer_events.transferred_to_agent_id`, (2) snapshot `assignedUserId` from `lead_snapshot_json` when TE exists but unresolved, (3) `leads.last_seen_assigned_user_id` when ≠ ISA. Per-day pace, acceptance (TE-only), OLS sparkline when TE-backed pace exists. Subcounts: confirmed vs inferred. API returns `agent_leaderboard_diagnostics`.",
       formula:
-        "Display rows = top max(1, ceil(N×0.10)) agents by attributed count (N = distinct agents before cut). agent_acceptance unchanged: SUM(resolved)/COUNT(*) on `transfer_events` for that agent.",
+        "Display rows = top min(N, 15, max(5, ceil(N×0.10))) agents by attributed count (N = distinct agents before cut). agent_acceptance unchanged: SUM(resolved)/COUNT(*) on `transfer_events` for that agent.",
       caveats: [
         "Sparkline/acceptance come from canonical `transfer_events` only; inferred-only agents may show — until webhook resolution lands.",
         "Reconciliation footer remains ISA tag-log vs resolved TE; inferred leaderboard counts can exceed Agent-received until transfers resolve.",
@@ -106,7 +106,7 @@ export async function buildValidationReport(
       shows:
         "Stages 1-4 (transfer_made, connected_to_agent, accepted_by_agent, qualifying_call) compute live counts and a per-day OLS trend. Stages 5-12 are catalog placeholders (not implemented in Worker yet). Debug: GET /api/admin/quality-funnel-diagnostics (same range/ISA filters).",
       formula:
-        "Cohort = first-occurrence ISA_TRANSFER_SUCCESSFUL in range (tag_event_log). Stages 2-3 use the transfer_events row anchored to that first_at: closest transferred_at within 7 days (exact match preferred). qualifying_call = accepted rows with linked calls MAX(duration_seconds) >= settings.minCallDurationSeconds.",
+        "Cohort = first-occurrence ISA_TRANSFER_SUCCESSFUL with same tag_event_log semantics as Pace (re-attribution, active ISAs). Stages 2-3 use the transfer_events row anchored to that first_at: closest transferred_at within 7 days (exact match preferred). qualifying_call = accepted rows with linked calls MAX(duration_seconds) >= settings.minCallDurationSeconds.",
       caveats: [
         "Stages 5-12 are not FUB-sync failures — the Worker does not ingest appointments/deals into D1 yet; copy in migration 0010 describes 'not tracked' vs future ingestion.",
         "If stage 1 is high and 2-4 are zero, check GET /api/admin/quality-funnel-diagnostics: persons_without_anchor_transfer (no TE in 7d of first_at), or anchor still monitoring (no receiving agent).",

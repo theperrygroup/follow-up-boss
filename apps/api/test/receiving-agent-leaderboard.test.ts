@@ -10,12 +10,11 @@ describe("receivingAgentDisplaySlots", () => {
   it("returns 0 when no agents", () => {
     expect(receivingAgentDisplaySlots(0)).toBe(0);
   });
-  it("returns at least 1 when any agents exist", () => {
+  it("returns min(N, 15, max(5, ceil(N * 0.10)))", () => {
     expect(receivingAgentDisplaySlots(1)).toBe(1);
-    expect(receivingAgentDisplaySlots(9)).toBe(1);
-  });
-  it("uses ceil(N * pct) with minimum 1", () => {
-    expect(receivingAgentDisplaySlots(15)).toBe(2);
+    expect(receivingAgentDisplaySlots(4)).toBe(4);
+    expect(receivingAgentDisplaySlots(9)).toBe(5);
+    expect(receivingAgentDisplaySlots(15)).toBe(5);
     expect(receivingAgentDisplaySlots(100)).toBe(10);
   });
   it("pct constant is 10%", () => {
@@ -199,8 +198,8 @@ describe("computeReceivingAgentLeaderboard", () => {
       isaIds: [],
     });
     expect(diagnostics.distinctAgentsBeforeCut).toBe(15);
-    expect(receivingAgentDisplaySlots(15)).toBe(2);
-    expect(diagnostics.displayedAgentRows).toBe(2);
-    expect(rows).toHaveLength(2);
+    expect(receivingAgentDisplaySlots(15)).toBe(5);
+    expect(diagnostics.displayedAgentRows).toBe(5);
+    expect(rows).toHaveLength(5);
   });
 });

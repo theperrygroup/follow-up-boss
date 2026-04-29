@@ -470,10 +470,52 @@ describe("reconcileTransfers", () => {
   });
 
   /**
-   * Opt-in strict mode: `restrictToActiveIsaRoster: true` excludes inactive
-   * roster rows from tag and transfer cohorts (legacy audit comparison).
+   * Default: inactive roster rows (`isas.active = 0`) excluded from tag and transfer cohorts.
    */
-  it("excludes inactive ISAs when restrictToActiveIsaRoster is true", async () => {
+  it("excludes inactive ISAs by default (restrictToActiveIsaRoster true)", async () => {
+    const env = makeEnv({
+      isas: [
+        { fub_user_id: 10, active: 1 },
+        { fub_user_id: 11, active: 0 },
+      ],
+      tagEvents: [
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          occurred_at: "2026-04-10T00:00:00Z",
+        },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 2,
+          isa_user_id: 11,
+          occurred_at: "2026-04-11T00:00:00Z",
+        },
+      ],
+      transferEvents: [
+        {
+          fub_person_id: 1,
+          isa_user_id: 10,
+          transferred_at: "2026-04-10T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 100,
+        },
+        {
+          fub_person_id: 2,
+          isa_user_id: 11,
+          transferred_at: "2026-04-11T00:00:00Z",
+          status: "resolved",
+          transferred_to_agent_id: 101,
+        },
+      ],
+    });
+    const result = await reconcileTransfers(env, FROM, TO);
+    expect(result.isaGeneratedTotal).toBe(1);
+    expect(result.agentReceivedTotal).toBe(1);
+    expect(result.netMismatch).toBe(0);
+  });
+
+  it("includes inactive ISAs when restrictToActiveIsaRoster is false", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 10, active: 1 },
@@ -511,10 +553,10 @@ describe("reconcileTransfers", () => {
       ],
     });
     const result = await reconcileTransfers(env, FROM, TO, {
-      restrictToActiveIsaRoster: true,
+      restrictToActiveIsaRoster: false,
     });
-    expect(result.isaGeneratedTotal).toBe(1);
-    expect(result.agentReceivedTotal).toBe(1);
+    expect(result.isaGeneratedTotal).toBe(2);
+    expect(result.agentReceivedTotal).toBe(2);
     expect(result.netMismatch).toBe(0);
   });
 });

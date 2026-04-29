@@ -888,6 +888,7 @@ statsRoute.get("/reconciliation", async (c) => {
 
   const result = await reconcileTransfers(c.env, range.from, range.to, {
     isaIds: filterIsaIds,
+    restrictToActiveIsaRoster: true,
   });
   return c.json(result);
 });

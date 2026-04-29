@@ -42,8 +42,8 @@ const FIRST_OCCURRENCE_CTE = `
 interface ReconcileTransferOptions {
   isaIds?: number[];
   /**
-   * When true: tag/transfer joins also require `isas.active = 1` (stricter audit).
-   * Default false matches dashboard KPIs (roster membership only).
+   * When true: tag/transfer joins also require `isas.active = 1` (matches ISA KPIs).
+   * Default true; pass false only for legacy audit comparisons.
    */
   restrictToActiveIsaRoster?: boolean;
 }
@@ -55,7 +55,7 @@ export async function reconcileTransfers(
   options: ReconcileTransferOptions = {},
 ): Promise<TransferReconciliation> {
   const filterIsaIds = (options.isaIds ?? []).filter((id) => Number.isInteger(id));
-  const restrictToActiveIsaRoster = options.restrictToActiveIsaRoster ?? false;
+  const restrictToActiveIsaRoster = options.restrictToActiveIsaRoster ?? true;
   const tagInPlaceholders = filterIsaIds.map(() => "?").join(",");
   const tagIsaClause = tagInPlaceholders
     ? ` AND fo.isa_user_id IN (${tagInPlaceholders})`

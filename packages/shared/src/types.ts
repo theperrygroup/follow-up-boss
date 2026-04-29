@@ -216,9 +216,9 @@ export interface ReceivingAgentLeaderboardDiagnostics {
   unresolvedTransferCount: number;
   /** Distinct agents with ≥1 attributed transfer before top-% cut. */
   distinctAgentsBeforeCut: number;
-  /** Rows returned after `max(1, ceil(N * 0.10))`. */
+  /** Rows returned after `min(N, 15, max(5, ceil(N * 0.10)))`. */
   displayedAgentRows: number;
-  /** Human-readable rule, e.g. `max(1, ceil(N * 0.10))`. */
+  /** Human-readable rule, e.g. `min(N, 15, max(5, ceil(N * 0.10)))`. */
   topPercentCutoffRule: string;
   /** Sum of attributed transfers (excludes unresolved). */
   totalAttributedTransfers: number;

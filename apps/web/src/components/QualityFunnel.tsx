@@ -97,6 +97,10 @@ export function QualityFunnel({ fromIso, toIso, isaIds }: Props) {
           </span>
         )}
       </div>
+      <p className="mb-2 text-[11px] leading-snug text-slate-500">
+        Verified bar widths are scaled to stage 1 (Transfer made). When later stages match that count,
+        bars look equally wide—compare the numeric counts and the conversion % from the previous stage.
+      </p>
       <ul className="space-y-1">
         {data.stages.map((stage) => (
           <FunnelRow key={stage.key} stage={stage} top={top} />

@@ -11,6 +11,13 @@
 
 ---
 
+### 2026-04-28 — REFLECT (quality funnel cohort + Cloudflare)
+**Built:** [`quality-funnel.ts`](apps/api/src/services/quality-funnel.ts) stage 1 uses [`selectFirstOccurrenceRows`](apps/api/src/services/tag-events-log.ts) (`ISA_TRANSFER_SUCCESSFUL`, Pace-aligned: `joinIsaRoster`, `requireActiveIsa`, `isaIds`); TE query joins `isas` with **`active = 1`**. [`QualityFunnel.tsx`](apps/web/src/components/QualityFunnel.tsx) bar-width explainer; [`validation.ts`](apps/api/src/services/validation.ts) funnel formula. [`quality-funnel.test.ts`](apps/api/test/quality-funnel.test.ts) fake `DB` handles `WITH first_occurrence_raw` / `FROM first_occurrence fo`; inactive-ISA expectation aligned with Pace. Branch also tightens reconciliation default active roster, leaderboard row assembly, receiving-agent row cap, ISA leaderboard `requireActiveIsa`. Memory-bank: [activeContext.md](activeContext.md), [progress.md](progress.md), this entry.
+**Decisions made:** Funnel cohort must not diverge from shared `buildCteFragment` / Pace (prior inline `tag_event_log` CTE removed).
+**Verification:** `npm run migrate:remote` — no pending migrations; **`npm run deploy:api`** → Worker **`86405fa6-1b9d-46fe-bfd2-3fefb7f0c062`**; **`npm run build:web`** + **`deploy:web`** → Pages **`https://d073f5b6.fub-isa-web.pages.dev`**. Vitest **228/228**; **`npm run typecheck`** green. Repo **`d13a313`** at reflect.
+**Left off at:** Production Worker + Pages updated; stale preview URLs elsewhere in memory-bank remain historical unless superseded above.
+**Next session starts with:** User-prioritized work; optional **`CLOUDFLARE_API_TOKEN`** on fork for CI deploys; optional Wrangler v4 upgrade (CLI warned v3 outdated).
+
 ### 2026-04-27 — Commit, push, Cloudflare deploy + memory-bank
 **Built:** Confirmed `main` matches `origin` at `a4da74f`. Ran `npm run typecheck`, `npm run test` (189/189), `npm run build:web`, `npm run deploy:api`, `npm run deploy:web`. Recorded deploy IDs in [activeContext.md](memory-bank/activeContext.md) and [progress.md](memory-bank/progress.md): Worker `b5ff1603-96d1-4a57-91ff-b4415514865a`, Pages `https://c3e3b3a4.fub-isa-web.pages.dev`.
 **Left off at:** Memory-bank updated; production traffic on `isa-web.theperry.group` + Worker same-origin `/api/*`.
