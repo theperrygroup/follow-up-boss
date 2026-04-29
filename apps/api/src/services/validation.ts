@@ -94,7 +94,7 @@ export async function buildValidationReport(
         "Hour bucketing uses `Intl.DateTimeFormat` against `APP_TZ` so DST is correct. Per-cell trend = olsTrend(per_day_xs, per_day_count_for_(isa, hour)).",
       caveats: [
         "Triangles only render when the range includes ≥ 2 calendar days.",
-        "Metric toggle (successful vs touches) is sent as a backend query param; both modes read first-occurrence rows from tag_event_log (successful only vs all ISA tags).",
+        "Metric toggle (successful vs touches) is sent as a backend query param; both modes read first-occurrence rows from tag_event_log (ISA_TRANSFER_SUCCESSFUL only vs workflow tags: ISA-VIEWED, ISA-WORKING, ISA-RECYCLE, ISA-HANDOFF).",
       ],
     },
     {

@@ -22,7 +22,7 @@ import {
   selectFirstOccurrenceRows,
   type FirstOccurrenceRow,
 } from "./tag-events-log.js";
-import { ISA_TAGS } from "@fub-isa/shared/tags";
+import { ISA_HEATMAP_TOUCH_TAGS } from "@fub-isa/shared/tags";
 
 export interface HeatmapCell {
   hour: number;
@@ -69,8 +69,8 @@ export async function computeHourlyHeatmap(
   // Sourced from `tag_event_log` under first-occurrence semantics so a
   // remove/re-add cycle on a historical tag can't shift the cell into
   // today's hour. For `metric = "touches"` we count first occurrences
-  // across ALL ISA tags (a touch is a tag application, not a unique
-  // lead); for `metric = "successful"` we restrict to
+  // across workflow tags only (`ISA_HEATMAP_TOUCH_TAGS` — excludes
+  // `ISA_TRANSFER_*` outcomes); for `metric = "successful"` we restrict to
   // `ISA_TRANSFER_SUCCESSFUL`.
   const rawRows: FirstOccurrenceRow[] = await selectFirstOccurrenceRows(
     env,
@@ -79,12 +79,12 @@ export async function computeHourlyHeatmap(
       toIso: input.toIso,
       ...(input.metric === "successful"
         ? { tag: "ISA_TRANSFER_SUCCESSFUL" }
-        : { tags: ISA_TAGS }),
+        : { tags: ISA_HEATMAP_TOUCH_TAGS }),
     },
     {
       isaIds: filterIsaIds,
       joinIsaRoster: true,
-      requireActiveIsa: false,
+      requireActiveIsa: true,
     },
   );
 

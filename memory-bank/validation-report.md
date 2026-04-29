@@ -140,9 +140,11 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
 
 - **Intent.** Reveal which hours-of-day each ISA is most productive in,
   plus directional trend across the range.
-- **Shows.** Rows = ISAs, columns = hour-of-day (`0..23`). Cell value =
-  transfer (or all-tag-touch) count in that hour. Cell triangle = OLS
-  slope sign over the range's calendar days.
+- **Shows.** Rows = ISAs; **SPA displays hours 8–20** (America/Denver
+  working-day window); API still returns full `0..23` buckets. Cell value =
+  transfer (`metric=successful`) or workflow-tag-touch (`metric=touches`)
+  count in that hour. Cell triangle = OLS slope sign over the range's
+  calendar days.
 - **Formula.**
   - Hour bucketing uses `Intl.DateTimeFormat` against `APP_TZ` so DST
     is correct.
@@ -152,8 +154,9 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
     (a single day cannot have a trend).
   - Metric toggle (successful vs touches) is sent as a backend query
     param; both modes read first-occurrence rows from `tag_event_log`
-    (successful-only vs all ISA tags), so the toggle never causes the
-    leaderboard and heatmap to disagree.
+    (`ISA_TRANSFER_SUCCESSFUL` only vs workflow tags `ISA-VIEWED`,
+    `ISA-WORKING`, `ISA-RECYCLE`, `ISA-HANDOFF`), with active ISA roster
+    scope (`isas.active = 1`).
 
 ### `quality_funnel` — Transfer Quality Funnel _(status: watch)_
 

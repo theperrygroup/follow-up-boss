@@ -405,7 +405,7 @@ export function Dashboard() {
       </section>
 
       <section className="space-y-3">
-        <SectionTitle subtitle="Hour-of-day in America/Denver. Triangles in each cell show OLS trend across calendar days in the range.">
+        <SectionTitle subtitle="Hours 8–20 America/Denver (working-day window). Triangles in each cell show OLS trend across calendar days in the range.">
           Hourly heatmap
         </SectionTitle>
         <HourlyHeatmap

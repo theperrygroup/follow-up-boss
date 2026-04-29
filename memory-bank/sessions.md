@@ -11,6 +11,13 @@
 
 ---
 
+### 2026-04-29 — REFLECT (hourly heatmap + Cloudflare)
+**Built:** Hourly heatmap plan: [`ISA_HEATMAP_TOUCH_TAGS`](packages/shared/src/tags.ts); [`computeHourlyHeatmap`](apps/api/src/services/heatmap.ts) workflow-only touches + `requireActiveIsa: true`; [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx) 8–20 columns, label layout, visible totals; [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) subtitle; [`stats.ts`](apps/api/src/routes/stats.ts) + [`validation.ts`](apps/api/src/services/validation.ts); [`heatmap.test.ts`](apps/api/test/heatmap.test.ts); [validation-report.md](memory-bank/validation-report.md) §`hourly_heatmap`.
+**Decisions made:** Touches metric = four workflow tags only (outcomes excluded); heatmap aligned with active-ISA gate per existing KPI ADR.
+**Verification:** Vitest 228/228; typecheck + web build; **`deploy:api`** → Worker **`0875086a-f646-40a5-a153-1b4ff372bf58`**; **`deploy:web`** → **`https://6cb4cd80.fub-isa-web.pages.dev`**. Remote D1 unchanged.
+**Left off at:** Production ISA dashboard reflects heatmap changes on **`isa-web.theperry.group`**.
+**Next session starts with:** User-prioritized work; optional fork **`CLOUDFLARE_API_TOKEN`** for CI deploys.
+
 ### 2026-04-28 — REFLECT (quality funnel cohort + Cloudflare)
 **Built:** [`quality-funnel.ts`](apps/api/src/services/quality-funnel.ts) stage 1 uses [`selectFirstOccurrenceRows`](apps/api/src/services/tag-events-log.ts) (`ISA_TRANSFER_SUCCESSFUL`, Pace-aligned: `joinIsaRoster`, `requireActiveIsa`, `isaIds`); TE query joins `isas` with **`active = 1`**. [`QualityFunnel.tsx`](apps/web/src/components/QualityFunnel.tsx) bar-width explainer; [`validation.ts`](apps/api/src/services/validation.ts) funnel formula. [`quality-funnel.test.ts`](apps/api/test/quality-funnel.test.ts) fake `DB` handles `WITH first_occurrence_raw` / `FROM first_occurrence fo`; inactive-ISA expectation aligned with Pace. Branch also tightens reconciliation default active roster, leaderboard row assembly, receiving-agent row cap, ISA leaderboard `requireActiveIsa`. Memory-bank: [activeContext.md](activeContext.md), [progress.md](progress.md), this entry.
 **Decisions made:** Funnel cohort must not diverge from shared `buildCteFragment` / Pace (prior inline `tag_event_log` CTE removed).

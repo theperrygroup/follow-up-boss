@@ -265,7 +265,7 @@ describe("computeHourlyHeatmap", () => {
     expect(out.rows[0]!.isa_user_id).toBe(1);
   });
 
-  it("touches metric returns counts irrespective of the tag", async () => {
+  it("touches metric counts first-in-window rows per workflow tag", async () => {
     const env = makeEnv({
       tagEvents: [
         {
@@ -278,7 +278,7 @@ describe("computeHourlyHeatmap", () => {
           occurred_at: "2026-04-20T07:10:00Z",
           isa_user_id: 1,
           isa_name: "Alex",
-          tag: "ISA_TRANSFER_SUCCESSFUL",
+          tag: "ISA-WORKING",
         },
       ],
     });
@@ -314,10 +314,9 @@ describe("computeHourlyHeatmap", () => {
   });
 
   /**
-   * Roster join includes inactive assignees so successful-transfer credit
-   * matches FUB attribution (Manage ISAs active flag is not the gate).
+   * Dashboard KPI heatmap scopes to active ISAs (`isas.active = 1`) like pace/leaderboard.
    */
-  it("includes log rows for inactive roster ISAs", async () => {
+  it("excludes log rows attributed to inactive roster ISAs", async () => {
     const env = makeEnv({
       isas: [
         { fub_user_id: 1, active: 1 },
@@ -346,6 +345,6 @@ describe("computeHourlyHeatmap", () => {
     const row1 = out.rows.find((r) => r.isa_user_id === 1);
     const row2 = out.rows.find((r) => r.isa_user_id === 2);
     expect(row1?.cells[7]!.count).toBe(1);
-    expect(row2?.cells[7]!.count).toBe(1);
+    expect(row2).toBeUndefined();
   });
 });

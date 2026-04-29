@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **Hourly heatmap UX + touches semantics + deploy (2026-04-29 REFLECT):** [`ISA_HEATMAP_TOUCH_TAGS`](packages/shared/src/tags.ts); [`heatmap.ts`](apps/api/src/services/heatmap.ts) `touches` + `requireActiveIsa: true`; [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx) hours **8–20**, sticky/readable ISA column, visible-window totals + heat scale; [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) subtitle; [`stats.ts`](apps/api/src/routes/stats.ts) + [`validation.ts`](apps/api/src/services/validation.ts); [`heatmap.test.ts`](apps/api/test/heatmap.test.ts). **`deploy:api`** Worker **`0875086a-f646-40a5-a153-1b4ff372bf58`**; **`deploy:web`** Pages **`https://6cb4cd80.fub-isa-web.pages.dev`**. Vitest **228/228**. [validation-report.md](memory-bank/validation-report.md) §`hourly_heatmap` synced.
+
 - [x] **Quality funnel cohort + Cloudflare (2026-04-28 REFLECT):** Stage 1 [`selectFirstOccurrenceRows`](apps/api/src/services/tag-events-log.ts), active ISA on TE join, UI/validation copy, test mock for `first_occurrence_raw` SQL. **`migrate:remote`** clean; **`deploy:api`** Worker **`86405fa6-1b9d-46fe-bfd2-3fefb7f0c062`**; **`deploy:web`** Pages **`https://d073f5b6.fub-isa-web.pages.dev`**. Vitest **228/228**; typecheck green. [activeContext.md](activeContext.md) + [sessions.md](sessions.md) updated.
 
 - [x] **Memory-bank (2026-04-28 commit):** [activeContext.md](activeContext.md) — single **Reflection (2026-04-28)** (VAN, ISA leaderboard `isaIds` verification, pace non-ISA leak closed, deploy/CI, stale deploy IDs, cross-links); [sessions.md](sessions.md) — 2026-04-28 REFLECT entry; this file — pace-chart verified line below. Keeps [.cursorrules](../.cursorrules) “Update After Every Task” in sync.

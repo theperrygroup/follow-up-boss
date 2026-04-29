@@ -13,6 +13,18 @@ export const ISA_TAGS = [
   "ISA-VIEWED",
 ] as const;
 
+/**
+ * Workflow / completion tags only for the hourly heatmap "All tag touches"
+ * metric — excludes `ISA_TRANSFER_*` outcomes (those map to "Successful transfers"
+ * mode or other KPI tiles).
+ */
+export const ISA_HEATMAP_TOUCH_TAGS = [
+  "ISA-VIEWED",
+  "ISA-WORKING",
+  "ISA-RECYCLE",
+  "ISA-HANDOFF",
+] as const;
+
 export type IsaTag = (typeof ISA_TAGS)[number];
 
 /** Canonical set for O(1) exact-match checks. */

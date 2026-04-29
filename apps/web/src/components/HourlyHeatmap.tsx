@@ -9,7 +9,14 @@ interface Props {
   isaIds: number[];
 }
 
-const HOURS = Array.from({ length: 24 }, (_, i) => i);
+/** Display-only slice (Mountain working-day window); API still buckets 0–23. */
+const HEATMAP_DISPLAY_HOUR_START = 8;
+const HEATMAP_DISPLAY_HOUR_END = 20;
+
+const VISIBLE_HOURS = Array.from(
+  { length: HEATMAP_DISPLAY_HOUR_END - HEATMAP_DISPLAY_HOUR_START + 1 },
+  (_, i) => HEATMAP_DISPLAY_HOUR_START + i,
+);
 
 /**
  * Hourly productivity heatmap. Rows = ISAs, columns = hour-of-day in
@@ -17,9 +24,8 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i);
  * cell visible). A small triangle in the corner of each cell shows
  * the OLS trend for that (ISA, hour) pair across the visible range.
  *
- * Both the metric (successful tags vs. all tag-touches) and the ISA
- * filter live in component state so a manager can pivot the view
- * without losing the page-level date range.
+ * Metric toggle: successful transfers vs workflow tag touches (server-side);
+ * ISA filter follows dashboard chips.
  */
 export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
   const [metric, setMetric] = useState<"successful" | "touches">("successful");
@@ -48,12 +54,23 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
     if (!data) return 0;
     let m = 0;
     for (const row of data.rows) {
-      for (const cell of row.cells) {
-        if (cell.count > m) m = cell.count;
+      for (const h of VISIBLE_HOURS) {
+        const c = row.cells[h];
+        if (c && c.count > m) m = c.count;
       }
     }
     return m;
   }, [data]);
+
+  const visibleHourTotals = useMemo(() => {
+    if (!data) return [];
+    return VISIBLE_HOURS.map((h) => data.hour_totals[h] ?? 0);
+  }, [data]);
+
+  const visibleGrandTotal = useMemo(
+    () => visibleHourTotals.reduce((a, b) => a + b, 0),
+    [visibleHourTotals],
+  );
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60">
@@ -100,77 +117,91 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
           </div>
         )}
         {data && data.rows.length > 0 && (
-          <table className="w-full table-fixed text-xs">
-            <thead>
-              <tr>
-                <th className="sticky left-0 bg-slate-900/60 px-2 py-1 text-left font-medium text-slate-400">
-                  ISA
-                </th>
-                {HOURS.map((h) => (
-                  <th
-                    key={h}
-                    className="px-1 py-1 text-center font-medium text-slate-500"
-                  >
-                    {h}
+          <div className="inline-block min-w-max max-w-full">
+            <table className="text-xs">
+              <thead>
+                <tr>
+                  <th className="sticky left-0 z-20 min-w-[10rem] max-w-[16rem] bg-slate-900 px-2 py-1 text-left align-bottom text-[10px] font-medium text-slate-400 shadow-[4px_0_12px_rgba(15,23,42,0.85)]">
+                    ISA
                   </th>
-                ))}
-                <th className="px-2 py-1 text-right font-medium text-slate-400">
-                  Total
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.rows.map((row) => (
-                <tr key={row.isa_user_id}>
-                  <td className="sticky left-0 max-w-[180px] truncate bg-slate-900/60 px-2 py-1 text-slate-200">
-                    {row.isa_name ?? `User #${row.isa_user_id}`}
-                  </td>
-                  {row.cells.map((cell) => {
-                    const intensity = hottest > 0 ? cell.count / hottest : 0;
-                    return (
+                  {VISIBLE_HOURS.map((h) => (
+                    <th
+                      key={h}
+                      className="w-9 min-w-[2.25rem] px-0.5 py-1 text-center text-[10px] font-medium text-slate-500"
+                    >
+                      {h}
+                    </th>
+                  ))}
+                  <th className="px-2 py-1 text-right text-[10px] font-medium text-slate-400">
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((row) => {
+                  const label = row.isa_name ?? `User #${row.isa_user_id}`;
+                  const rowVisibleTotal = VISIBLE_HOURS.reduce(
+                    (s, h) => s + (row.cells[h]?.count ?? 0),
+                    0,
+                  );
+                  return (
+                    <tr key={row.isa_user_id}>
                       <td
-                        key={cell.hour}
-                        title={tooltip(cell, metric)}
-                        className="relative h-7 px-0 text-center align-middle text-[10px]"
-                        style={{
-                          background: cellBg(intensity),
-                          color: textColor(intensity),
-                        }}
+                        title={label}
+                        className="sticky left-0 z-20 min-w-[10rem] max-w-[16rem] whitespace-normal break-words bg-slate-900 px-2 py-1 align-top text-xs leading-snug text-slate-200 shadow-[4px_0_12px_rgba(15,23,42,0.85)]"
                       >
-                        <span className="tabular-nums">
-                          {cell.count > 0 ? cell.count : ""}
-                        </span>
-                        <TrendTriangle
-                          direction={cell.trend_direction}
-                          slope={cell.trend_slope}
-                        />
+                        {label}
                       </td>
-                    );
-                  })}
-                  <td className="px-2 py-1 text-right font-semibold tabular-nums text-slate-200">
-                    {row.total}
+                      {VISIBLE_HOURS.map((h) => {
+                        const cell = row.cells[h]!;
+                        const intensity =
+                          hottest > 0 ? cell.count / hottest : 0;
+                        return (
+                          <td
+                            key={h}
+                            title={tooltip(cell, metric)}
+                            className="relative h-7 min-w-[2.25rem] px-0 text-center align-middle text-[10px]"
+                            style={{
+                              background: cellBg(intensity),
+                              color: textColor(intensity),
+                            }}
+                          >
+                            <span className="tabular-nums">
+                              {cell.count > 0 ? cell.count : ""}
+                            </span>
+                            <TrendTriangle
+                              direction={cell.trend_direction}
+                              slope={cell.trend_slope}
+                            />
+                          </td>
+                        );
+                      })}
+                      <td className="px-2 py-1 text-right text-xs font-semibold tabular-nums text-slate-200">
+                        {rowVisibleTotal}
+                      </td>
+                    </tr>
+                  );
+                })}
+
+                <tr>
+                  <td className="sticky left-0 z-20 bg-slate-900 px-2 py-1 text-xs text-slate-400 shadow-[4px_0_12px_rgba(15,23,42,0.85)]">
+                    Hour total
+                  </td>
+                  {visibleHourTotals.map((t, i) => (
+                    <td
+                      key={VISIBLE_HOURS[i]}
+                      className="px-0.5 py-1 text-center text-xs text-slate-300 tabular-nums"
+                    >
+                      {t}
+                    </td>
+                  ))}
+                  <td className="px-2 py-1 text-right text-xs font-semibold tabular-nums text-slate-300">
+                    {visibleGrandTotal}
                   </td>
                 </tr>
-              ))}
-
-              <tr>
-                <td className="sticky left-0 bg-slate-900/60 px-2 py-1 text-slate-400">
-                  Hour total
-                </td>
-                {data.hour_totals.map((t, i) => (
-                  <td
-                    key={i}
-                    className="px-1 py-1 text-center text-slate-300 tabular-nums"
-                  >
-                    {t}
-                  </td>
-                ))}
-                <td className="px-2 py-1 text-right font-semibold text-slate-300 tabular-nums">
-                  {data.hour_totals.reduce((a, b) => a + b, 0)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>
@@ -201,7 +232,6 @@ function TrendTriangle({
 
 function cellBg(intensity: number): string {
   if (intensity <= 0) return "#0f172a";
-  // emerald gradient from dark slate to emerald-500.
   const alpha = Math.min(0.85, 0.1 + intensity * 0.75);
   return `rgba(16, 185, 129, ${alpha.toFixed(2)})`;
 }
@@ -212,11 +242,15 @@ function textColor(intensity: number): string {
 
 function tooltip(
   cell: { hour: number; count: number; trend_slope: number | null },
-  metric: string,
+  metric: "successful" | "touches",
 ): string {
   const slope =
     cell.trend_slope === null ? "n/a" : `${cell.trend_slope.toFixed(3)}/day`;
-  return `${pad(cell.hour)}:00 — ${cell.count} ${metric}\nTrend slope: ${slope}`;
+  const kind =
+    metric === "successful"
+      ? "successful transfers"
+      : "workflow tag touches";
+  return `${pad(cell.hour)}:00 — ${cell.count} ${kind}\nTrend slope: ${slope}`;
 }
 
 function pad(n: number): string {

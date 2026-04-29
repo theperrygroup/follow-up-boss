@@ -2,6 +2,14 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-04-29 — REFLECT)
+
+- **Hourly heatmap:** Shared [`ISA_HEATMAP_TOUCH_TAGS`](packages/shared/src/tags.ts) (`ISA-VIEWED`, `ISA-WORKING`, `ISA-RECYCLE`, `ISA-HANDOFF`) drives **`metric=touches`** (excludes `ISA_TRANSFER_*` outcomes); [`computeHourlyHeatmap`](apps/api/src/services/heatmap.ts) sets **`requireActiveIsa: true`** with pace/leaderboard. SPA [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx): **hours 8–20** display window; row/footer totals and **hottest** intensity use that slice; ISA label column readable (no `table-fixed`/truncate squeeze). [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) section subtitle; [`stats.ts`](apps/api/src/routes/stats.ts) `/hourly-heatmap` docstring; [`validation.ts`](apps/api/src/services/validation.ts) hourly finding caveat; [`heatmap.test.ts`](apps/api/test/heatmap.test.ts) touches + inactive-ISA cases updated.
+- **Deploy (manual Wrangler):** `build:web` + **`deploy:api`** + **`deploy:web`** → Worker **`fub-isa-api`** version **`0875086a-f646-40a5-a153-1b4ff372bf58`** (`fub-isa-api.tpg-cloudflare.workers.dev`, `isa-web.theperry.group/api/*`); Pages preview **`https://6cb4cd80.fub-isa-web.pages.dev`** (production **`isa-web.theperry.group`**).
+- **Verification:** Vitest **228/228**; `npm run typecheck` + web build before deploy. **Remote D1:** no migration for this change.
+- **Repo tip at reflect:** `63379c8`.
+- **Cross-links:** [sessions.md](sessions.md) (2026-04-29 REFLECT); [progress.md](progress.md) checkbox; [validation-report.md](validation-report.md) §`hourly_heatmap` refreshed to match SPA 8–20 + workflow touches wording.
+
 ## Reflection (2026-04-28 — REFLECT)
 
 - **VAN:** Read all mandatory memory-bank files per [.cursorrules](../.cursorrules): [projectBrief.md](projectBrief.md), [techContext.md](techContext.md), this file, [progress.md](progress.md), [decisions.md](decisions.md), [sessions.md](sessions.md); plus [validation-report.md](validation-report.md) and [v2-password-reset-plan.md](v2-password-reset-plan.md). Summarized repo state and optional next steps.

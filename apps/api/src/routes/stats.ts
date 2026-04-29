@@ -781,6 +781,8 @@ statsRoute.get("/pace", async (c) => {
  *  - `from`, `to`           ISO range, clamped via `clampRange`
  *  - `isaIds`               comma-separated FUB user ids (optional)
  *  - `metric=successful|touches`   defaults to "successful"
+ *        (`successful` → ISA_TRANSFER_SUCCESSFUL only; `touches` → workflow
+ *         tags only: ISA-VIEWED, ISA-WORKING, ISA-RECYCLE, ISA-HANDOFF)
  */
 statsRoute.get("/hourly-heatmap", async (c) => {
   const url = new URL(c.req.url);
