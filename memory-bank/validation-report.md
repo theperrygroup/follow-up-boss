@@ -141,10 +141,12 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
 - **Intent.** Reveal which hours-of-day each ISA is most productive in,
   plus directional trend across the range.
 - **Shows.** Rows = ISAs; **SPA displays hours 8–20** (America/Denver
-  working-day window); API still returns full `0..23` buckets. Cell value =
-  transfer (`metric=successful`) or workflow-tag-touch (`metric=touches`)
-  count in that hour. Cell triangle = OLS slope sign over the range's
-  calendar days.
+  working-day window); API still returns full `0..23` buckets. **Cell color
+  intensity** scales to the **maximum count across all 24 hours** (so brightness
+  is comparable to the full dataset); only hours 8–20 are shown in the grid.
+  Cell value = transfer (`metric=successful`) or workflow-tag-touch
+  (`metric=touches`) count in that hour. Cell triangle = OLS slope sign over the
+  range's calendar days.
 - **Formula.**
   - Hour bucketing uses `Intl.DateTimeFormat` against `APP_TZ` so DST
     is correct.

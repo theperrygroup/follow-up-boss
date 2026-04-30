@@ -11,6 +11,13 @@
 
 ---
 
+### 2026-04-29 — REFLECT (heatmap color scale + Pages)
+**Built:** [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx): **`hottest`** max count across **all 24** `row.cells` for color intensity; columns still **8–20**. Memory-bank: [activeContext.md](activeContext.md), [progress.md](progress.md), [validation-report.md](memory-bank/validation-report.md) §`hourly_heatmap`.
+**Decisions made:** Intensity denominator must match API’s full bucket set so visible cells don’t brighten when off-window peaks exist.
+**Verification:** `npm run build:web`; **`deploy:web`** → **`https://8cd19f30.fub-isa-web.pages.dev`**; production **`isa-web.theperry.group`**. Repo **`6f64902`**.
+**Left off at:** Live; Worker unchanged (**`0875086a-…`**).
+**Next session starts with:** User-prioritized work; optional fork **`CLOUDFLARE_API_TOKEN`** for CI.
+
 ### 2026-04-29 — REFLECT (hourly heatmap + Cloudflare)
 **Built:** Hourly heatmap plan: [`ISA_HEATMAP_TOUCH_TAGS`](packages/shared/src/tags.ts); [`computeHourlyHeatmap`](apps/api/src/services/heatmap.ts) workflow-only touches + `requireActiveIsa: true`; [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx) 8–20 columns, label layout, visible totals; [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) subtitle; [`stats.ts`](apps/api/src/routes/stats.ts) + [`validation.ts`](apps/api/src/services/validation.ts); [`heatmap.test.ts`](apps/api/test/heatmap.test.ts); [validation-report.md](memory-bank/validation-report.md) §`hourly_heatmap`.
 **Decisions made:** Touches metric = four workflow tags only (outcomes excluded); heatmap aligned with active-ISA gate per existing KPI ADR.
