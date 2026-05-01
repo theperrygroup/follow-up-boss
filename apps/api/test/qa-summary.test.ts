@@ -90,6 +90,15 @@ describe("computeQaSummary", () => {
     expect(out.by_isa).toHaveLength(0);
   });
 
+  it("joins only active ISAs (active = 1 on roster)", async () => {
+    const { env, queries } = makeQaEnv();
+    await computeQaSummary(env, "2026-04-01T00:00:00.000Z", "2026-04-30T00:00:00.000Z", []);
+    expect(queries.length).toBeGreaterThanOrEqual(2);
+    for (const q of queries) {
+      expect(q.sql).toMatch(/active\s*=\s*1/);
+    }
+  });
+
   it("returns totals and per-isa breakdown", async () => {
     const { env } = makeQaEnv();
     const out = await computeQaSummary(env, "2026-04-01T00:00:00.000Z", "2026-04-30T00:00:00.000Z", []);
