@@ -32,6 +32,7 @@ import {
   logoutHandler,
   meHandler,
 } from "./lib/cookieAuth.js";
+import { messageFromUnknown } from "./lib/errors.js";
 
 const app = new Hono<AppContext>();
 
@@ -51,7 +52,7 @@ app.get("/healthz", async (c) => {
     const r = await c.env.DB.prepare("SELECT 1 AS ok").first<{ ok: number }>();
     return c.json({ ok: r?.ok === 1 });
   } catch (err) {
-    return c.json({ ok: false, error: (err as Error).message }, 500);
+    return c.json({ ok: false, error: messageFromUnknown(err) }, 500);
   }
 });
 

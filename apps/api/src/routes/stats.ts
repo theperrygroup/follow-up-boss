@@ -14,6 +14,7 @@ import type {
 } from "@fub-isa/shared/types";
 import { daysInRangeIso, totalToDailyPace } from "@fub-isa/shared/normalization";
 import { clampRange } from "../lib/time.js";
+import { messageFromUnknown } from "../lib/errors.js";
 import { bucketKey } from "../lib/buckets.js";
 import { reconcileTransfers } from "../services/reconcile-transfers.js";
 import { parseHeatmapMetric, parsePaceChartMetric } from "@fub-isa/shared";
@@ -295,7 +296,7 @@ statsRoute.get("/transfers", async (c) => {
   try {
     range = clampRange(fromParam, toParam);
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const tag: IsaTag =
@@ -388,7 +389,7 @@ statsRoute.get("/leaderboard", async (c) => {
   try {
     range = clampRange(fromParam, toParam);
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const filterIsaIds: number[] = [];
@@ -537,7 +538,7 @@ statsRoute.get("/summary", async (c) => {
   try {
     range = clampRange(fromParam, toParam);
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const filterIsaIds: number[] = [];
@@ -589,7 +590,7 @@ statsRoute.get("/isa-outcomes", async (c) => {
   try {
     range = clampRange(fromParam, toParam);
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
   const filterIsaIds: number[] = [];
   if (isaIdsParam) {
@@ -620,7 +621,7 @@ statsRoute.get("/qa-summary", async (c) => {
   try {
     range = clampRange(fromParam, toParam);
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const filterIsaIds: number[] = [];
@@ -644,7 +645,7 @@ statsRoute.get("/transfer-events", async (c) => {
   try {
     filters = parseTransferEventFilters(new URL(c.req.url), 7);
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
   const rows = await loadTransferEventDetails(c.env, filters, 200);
   return c.json({ from: filters.range.from, to: filters.range.to, rows });
@@ -655,7 +656,7 @@ statsRoute.get("/transfer-events/export.csv", async (c) => {
   try {
     filters = parseTransferEventFilters(new URL(c.req.url), 7);
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
   const rows = await loadTransferEventDetails(c.env, filters);
   const csv = buildTransferExportCsv(rows);
@@ -743,7 +744,7 @@ statsRoute.get("/pace", async (c) => {
   try {
     range = clampRange(fromParam, toParam);
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const filterIsaIds: number[] = [];
@@ -813,7 +814,7 @@ statsRoute.get("/hourly-heatmap", async (c) => {
       url.searchParams.get("to") ?? undefined,
     );
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const metricParam = url.searchParams.get("metric");
@@ -841,8 +842,8 @@ statsRoute.get("/hourly-heatmap", async (c) => {
 /**
  * `GET /api/stats/transfer-handoff-funnel`
  *
- * The combined live + handoff funnel that replaces the legacy
- * `quality-funnel` endpoint. Returns 12 stages with per-ISA color
+ * The combined live + handoff funnel (replaces the removed legacy funnel
+ * HTTP endpoint from an earlier dashboard iteration). Returns 12 stages with per-ISA color
  * breakdown, cohort totals, and the resolved settings the cohort was
  * computed under (so the UI tooltip can show the dedup rule + handoff
  * windows that were in effect).
@@ -867,7 +868,7 @@ statsRoute.get("/transfer-handoff-funnel", async (c) => {
       url.searchParams.get("to") ?? undefined,
     );
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const filterIsaIds: number[] = [];
@@ -915,7 +916,7 @@ statsRoute.get("/transfer-handoff-funnel/cohort", async (c) => {
       url.searchParams.get("to") ?? undefined,
     );
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const isaIdsParam = url.searchParams.get("isaIds");
@@ -957,7 +958,7 @@ statsRoute.get("/reconciliation", async (c) => {
       url.searchParams.get("to") ?? undefined,
     );
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 400);
+    return c.json({ error: messageFromUnknown(err) }, 400);
   }
 
   const filterIsaIds: number[] = [];

@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { AppContext } from "../env.js";
+import { messageFromUnknown } from "../lib/errors.js";
 import { AiClient } from "../services/ai.js";
 
 export const aiRoute = new Hono<AppContext>();
@@ -25,7 +26,7 @@ aiRoute.post("/edge/chat", async (c) => {
     const r = await ai.runEdge({ prompt: body.prompt, model: body.model });
     return c.json({ text: r.text });
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 500);
+    return c.json({ error: messageFromUnknown(err) }, 500);
   }
 });
 
@@ -45,6 +46,6 @@ aiRoute.post("/gateway/chat", async (c) => {
     const r = await ai.runGateway(body);
     return c.json({ text: r.text });
   } catch (err) {
-    return c.json({ error: (err as Error).message }, 500);
+    return c.json({ error: messageFromUnknown(err) }, 500);
   }
 });
