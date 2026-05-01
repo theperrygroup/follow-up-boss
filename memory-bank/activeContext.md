@@ -6,6 +6,12 @@
 
 - **CI workflow:** [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) — top-level **`FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`** (addresses GitHub’s Node 20 action-runtime deprecation notice), **`node-version: "22"`** for `actions/setup-node`, and a **Require Cloudflare API token** step that fails fast with a clear `::error` when **`secrets.CLOUDFLARE_API_TOKEN`** is unset (forks do not inherit upstream secrets). **Local check this session:** `npm ci` → exit **0**; typical fork **`exit 1`** on deploy is still **empty/missing token** until the secret is added on the fork or CI is disabled in favor of manual Wrangler.
 
+## Reflection (2026-05-01 — Pages deploy, Open in FUB SPA)
+
+- **SPA only:** **`npm ci`**, **`npm run typecheck`**, **`npm run build:web`**, **`npm run deploy:web`**. No **`deploy:api`**, no D1 migration.
+- **Git `main`:** **`7fe861f`** — visible **Open in FUB** link in [`FubLeadLink.tsx`](apps/web/src/components/FubLeadLink.tsx) (Transfer detail + Live Feed).
+- **Pages production tail:** **`https://65352898.fub-isa-web.pages.dev`**; custom domain **`https://isa-web.theperry.group`**. Smoke: **`/`** **200**; production JS bundle contains **`Open in FUB`**. Prior same-day Pages snapshot **`https://6ebea946.fub-isa-web.pages.dev`** (full-stack sync at git **`935e297`**) is **superseded** for the SPA asset only; Worker **`b9f98cf0-…`** unchanged.
+
 ## Reflection (2026-05-01 — Cloudflare production sync, current repo)
 
 - **Pre-flight:** **`npm ci`**, **`npm run typecheck`**, **`npm run test`** (apps/api Vitest **293**). Git **`935e297`** on **`main`**.
