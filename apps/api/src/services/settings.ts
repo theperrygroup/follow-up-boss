@@ -3,6 +3,7 @@ import {
   DEFAULT_DASHBOARD_SETTINGS,
   type DashboardSettings,
   type DashboardThresholds,
+  type FunnelEntryDedupRule,
   type RollingAverageWindows,
 } from "@fub-isa/shared/dashboard-config";
 
@@ -39,6 +40,11 @@ export async function loadSettings(env: Env): Promise<DashboardSettings> {
     minCallDurationSeconds: DEFAULT_DASHBOARD_SETTINGS.minCallDurationSeconds,
     qaApprovedRequiredForFunnel:
       DEFAULT_DASHBOARD_SETTINGS.qaApprovedRequiredForFunnel,
+    funnelEntryDedupRule: DEFAULT_DASHBOARD_SETTINGS.funnelEntryDedupRule,
+    funnelHandoffAssignmentWindowMinutes:
+      DEFAULT_DASHBOARD_SETTINGS.funnelHandoffAssignmentWindowMinutes,
+    funnelHandoffRetentionMinutesForAccepted:
+      DEFAULT_DASHBOARD_SETTINGS.funnelHandoffRetentionMinutesForAccepted,
   };
 
   for (const row of result.results ?? []) {
@@ -97,9 +103,47 @@ function applySettingRow(
         }
       }
       return;
+    case "funnelEntryDedupRule":
+      {
+        const value = coerceFunnelEntryDedupRule(parsed);
+        if (value !== null) {
+          settings.funnelEntryDedupRule = value;
+        }
+      }
+      return;
+    case "funnelHandoffAssignmentWindowMinutes":
+      {
+        const value = coerceFiniteNumber(parsed);
+        if (value !== null && value >= 0 && value <= 24 * 60 * 30) {
+          settings.funnelHandoffAssignmentWindowMinutes = Math.floor(value);
+        }
+      }
+      return;
+    case "funnelHandoffRetentionMinutesForAccepted":
+      {
+        const value = coerceFiniteNumber(parsed);
+        if (value !== null && value >= 0 && value <= 24 * 60 * 30) {
+          settings.funnelHandoffRetentionMinutesForAccepted = Math.floor(value);
+        }
+      }
+      return;
     default:
       return;
   }
+}
+
+const VALID_DEDUP_RULES: FunnelEntryDedupRule[] = [
+  "live_wins",
+  "handoff_wins",
+  "count_both",
+];
+
+function coerceFunnelEntryDedupRule(raw: unknown): FunnelEntryDedupRule | null {
+  if (typeof raw !== "string") return null;
+  const v = raw.trim();
+  return (VALID_DEDUP_RULES as string[]).includes(v)
+    ? (v as FunnelEntryDedupRule)
+    : null;
 }
 
 function coerceFiniteNumber(raw: unknown): number | null {

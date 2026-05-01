@@ -87,4 +87,85 @@ describe("backfillTransferEventsFromTagLog", () => {
     expect(second.candidates).toBe(0);
     expect(second.inserted).toBe(0);
   });
+
+  it("respects maxInserts then completes on a second run", async () => {
+    const env = makeEnv({
+      tagEvents: [
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 201,
+          isa_user_id: 10,
+          occurred_at: "2026-04-10T12:00:00Z",
+        },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 202,
+          isa_user_id: 10,
+          occurred_at: "2026-04-11T12:00:00Z",
+        },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 203,
+          isa_user_id: 10,
+          occurred_at: "2026-04-12T12:00:00Z",
+        },
+      ],
+      transferEvents: [],
+    });
+    const first = await backfillTransferEventsFromTagLog(env, {
+      fromIso: FROM,
+      toIso: TO,
+      dryRun: false,
+      restrictToActiveIsaRoster: true,
+      maxInserts: 2,
+    });
+    expect(first.candidates).toBe(3);
+    expect(first.inserted).toBe(2);
+    expect(first.truncated).toBe(true);
+
+    const second = await backfillTransferEventsFromTagLog(env, {
+      fromIso: FROM,
+      toIso: TO,
+      dryRun: false,
+      restrictToActiveIsaRoster: true,
+      maxInserts: 2,
+    });
+    expect(second.candidates).toBe(1);
+    expect(second.inserted).toBe(1);
+    expect(second.truncated).toBeUndefined();
+
+    const recon = await reconcileTransfers(env, FROM, TO, {
+      restrictToActiveIsaRoster: true,
+    });
+    expect(recon.taggedWithoutTransferEvent).toBe(0);
+  });
+
+  it("dryRun ignores maxInserts for candidate count", async () => {
+    const env = makeEnv({
+      tagEvents: [
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 301,
+          isa_user_id: 10,
+          occurred_at: "2026-04-10T12:00:00Z",
+        },
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 302,
+          isa_user_id: 10,
+          occurred_at: "2026-04-11T12:00:00Z",
+        },
+      ],
+      transferEvents: [],
+    });
+    const bf = await backfillTransferEventsFromTagLog(env, {
+      fromIso: FROM,
+      toIso: TO,
+      dryRun: true,
+      restrictToActiveIsaRoster: true,
+      maxInserts: 1,
+    });
+    expect(bf.candidates).toBe(2);
+    expect(bf.inserted).toBe(0);
+  });
 });

@@ -16,6 +16,7 @@ import { daysInRangeIso, totalToDailyPace } from "@fub-isa/shared/normalization"
 import { clampRange } from "../lib/time.js";
 import { bucketKey } from "../lib/buckets.js";
 import { reconcileTransfers } from "../services/reconcile-transfers.js";
+import { parseHeatmapMetric, parsePaceChartMetric } from "@fub-isa/shared";
 import { computeIsaPace, trendDirectionOrNull } from "../services/pace.js";
 import {
   computeAgentPace,
@@ -26,9 +27,13 @@ import {
   enrichAgentRowsWithPace,
 } from "../services/receiving-agent-leaderboard.js";
 import { computeHourlyHeatmap } from "../services/heatmap.js";
-import { parseHeatmapMetric } from "@fub-isa/shared";
 import type { HeatmapMetric } from "@fub-isa/shared/types";
-import { computeQualityFunnel } from "../services/quality-funnel.js";
+import {
+  computeTransferHandoffFunnel,
+  computeFunnelStageCohort,
+  STAGE_KEYS,
+} from "../services/transfer-handoff-funnel.js";
+import type { FunnelEntryKind } from "@fub-isa/shared/types";
 import {
   computeIsaLeaderboardCounts,
   computeSummaryCounts,
@@ -704,12 +709,14 @@ statsRoute.get("/tags", (c) =>
  *  - `granularity`: "hour" | "day" (default "day")
  *  - `isaId` (optional; legacy single-select, kept for back-compat)
  *  - `isaIds`: comma-separated list of FUB user ids (optional; multi-select)
+ *  - `metric`: `successful` | `handoff` (default `successful`)
  *
  * Pipeline:
  *  1. Load settings; effective rolling-mean window is **clamped to 3–5 buckets**
  *     (hour or day granularity) for manager readability.
- *  2. Query first-occurrence rows from `tag_event_log` for
- *     `ISA_TRANSFER_SUCCESSFUL` via `computeIsaPace` (**active ISAs only**),
+ *  2. Query first-occurrence rows from `tag_event_log` for the requested
+ *     `metric` (`successful` → ISA_TRANSFER_SUCCESSFUL, `handoff` → ISA-HANDOFF)
+ *     via `computeIsaPace` (**active ISAs only**),
  *     optionally restricted to `isaIds`, bucket each row in `APP_TZ` via `bucketKey()`.
  *  3. Enumerate the dense bucket list so a zero-observation bucket
  *     becomes a `null` slot in the chart instead of being silently
@@ -730,6 +737,7 @@ statsRoute.get("/pace", async (c) => {
     url.searchParams.get("granularity") === "hour" ? "hour" : "day";
   const isaIdParam = url.searchParams.get("isaId");
   const isaIdsParam = url.searchParams.get("isaIds");
+  const paceMetric = parsePaceChartMetric(url.searchParams.get("metric"));
 
   let range: { from: string; to: string };
   try {
@@ -755,7 +763,10 @@ statsRoute.get("/pace", async (c) => {
     toIso: range.to,
     granularity,
     isaIds: filterIsaIds,
+    paceMetric,
   });
+
+  const thresholdBandsApplicable = paceMetric === "successful";
 
   const payload: PaceResponse = {
     from: range.from,
@@ -765,6 +776,8 @@ statsRoute.get("/pace", async (c) => {
     buckets: result.buckets,
     series: result.series,
     team: result.team,
+    paceMetric: result.paceMetric,
+    thresholdBandsApplicable,
     thresholds: result.settings.thresholds,
   };
 
@@ -825,21 +838,27 @@ statsRoute.get("/hourly-heatmap", async (c) => {
 });
 
 /**
- * `GET /api/stats/quality-funnel`
+ * `GET /api/stats/transfer-handoff-funnel`
  *
- * Returns the 12-stage transfer-quality funnel. Verified stages have
- * real counts + a per-day OLS trend; pending stages emit `count =
- * null` plus a hint (catalog copy — downstream CRM stages are "not
- * tracked yet", not failed ingestion). Cohort: first-occurrence
- * ISA_TRANSFER_SUCCESSFUL in range (`tag_event_log`); stages 2–4 anchor
- * to `transfer_events` within 7d of that first_at — see
- * `services/quality-funnel.ts` (`QUALITY_FUNNEL_COHORT_RULE`). Settings:
- * minCallDurationSeconds, qaApprovedRequiredForFunnel.
+ * The combined live + handoff funnel that replaces the legacy
+ * `quality-funnel` endpoint. Returns 12 stages with per-ISA color
+ * breakdown, cohort totals, and the resolved settings the cohort was
+ * computed under (so the UI tooltip can show the dedup rule + handoff
+ * windows that were in effect).
+ *
+ * Query params:
+ *   - `from`, `to` (ISO; clampRange) — required defaults applied.
+ *   - `isaId` / `isaIds` — comma list of fub_user_id; matches active roster.
+ *   - `entryKind` — `live` | `handoff` | `both` (default `both`).
  */
-statsRoute.get("/quality-funnel", async (c) => {
+statsRoute.get("/transfer-handoff-funnel", async (c) => {
   const url = new URL(c.req.url);
   const isaIdParam = url.searchParams.get("isaId");
   const isaIdsParam = url.searchParams.get("isaIds");
+  const entryKindParam = (url.searchParams.get("entryKind") ?? "both") as FunnelEntryKind;
+  if (!["live", "handoff", "both"].includes(entryKindParam)) {
+    return c.json({ error: "bad entryKind" }, 400);
+  }
   let range: { from: string; to: string };
   try {
     range = clampRange(
@@ -862,10 +881,68 @@ statsRoute.get("/quality-funnel", async (c) => {
     filterIsaIds.push(id);
   }
 
-  const result = await computeQualityFunnel(c.env, range.from, range.to, {
+  const result = await computeTransferHandoffFunnel(c.env, range.from, range.to, {
     isaIds: filterIsaIds,
+    entryKind: entryKindParam,
   });
   return c.json(result);
+});
+
+/**
+ * `GET /api/stats/transfer-handoff-funnel/cohort`
+ *
+ * Drill-down companion to the funnel: returns the cohort persons that
+ * reached a particular stage. Used by the side-panel that opens when
+ * a stage bar is clicked. Each row carries enough context to deep-link
+ * back into FUB (`fub_person_id`) plus the ISA, entry kind, and current
+ * pipeline / lead stage labels.
+ */
+statsRoute.get("/transfer-handoff-funnel/cohort", async (c) => {
+  const url = new URL(c.req.url);
+  const stageKeyParam = url.searchParams.get("stageKey");
+  const entryKindParam = (url.searchParams.get("entryKind") ?? "both") as FunnelEntryKind;
+  if (!stageKeyParam || !(STAGE_KEYS as string[]).includes(stageKeyParam)) {
+    return c.json({ error: "bad stageKey" }, 400);
+  }
+  if (!["live", "handoff", "both"].includes(entryKindParam)) {
+    return c.json({ error: "bad entryKind" }, 400);
+  }
+  let range: { from: string; to: string };
+  try {
+    range = clampRange(
+      url.searchParams.get("from") ?? undefined,
+      url.searchParams.get("to") ?? undefined,
+    );
+  } catch (err) {
+    return c.json({ error: (err as Error).message }, 400);
+  }
+
+  const isaIdsParam = url.searchParams.get("isaIds");
+  const isaIdParam = url.searchParams.get("isaId");
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (Number.isFinite(id)) filterIsaIds.push(id);
+  }
+
+  const rows = await computeFunnelStageCohort(
+    c.env,
+    range.from,
+    range.to,
+    stageKeyParam as (typeof STAGE_KEYS)[number],
+    { isaIds: filterIsaIds, entryKind: entryKindParam },
+  );
+  return c.json({
+    from: range.from,
+    to: range.to,
+    stage_key: stageKeyParam,
+    rows,
+  });
 });
 
 statsRoute.get("/reconciliation", async (c) => {

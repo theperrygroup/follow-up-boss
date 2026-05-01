@@ -12,7 +12,19 @@ import {
   handlePeopleTagsCreated,
   handlePeopleUpdated,
 } from "./webhooks/handlers.js";
+import {
+  handleAppointmentsCreated,
+  handleAppointmentsUpdated,
+  handleDealsCreated,
+  handleDealsUpdated,
+  handlePeopleStageUpdated,
+} from "./webhooks/handlers-outcomes.js";
+import {
+  CRON_TE_BACKFILL_DAILY,
+  runScheduledTeBackfill,
+} from "./cron/backfillTransferEventsScheduled.js";
 import { sweepMonitoring } from "./cron/sweepMonitoring.js";
+import { sweepFunnelOutcomes } from "./cron/sweepFunnelOutcomes.js";
 import { accessGuard } from "./lib/access.js";
 import {
   cookieGuard,
@@ -46,6 +58,11 @@ app.get("/healthz", async (c) => {
 app.post("/webhooks/peopleTagsCreated", handlePeopleTagsCreated);
 app.post("/webhooks/peopleUpdated", handlePeopleUpdated);
 app.post("/webhooks/callsCreated", handleCallsCreated);
+app.post("/webhooks/appointmentsCreated", handleAppointmentsCreated);
+app.post("/webhooks/appointmentsUpdated", handleAppointmentsUpdated);
+app.post("/webhooks/dealsCreated", handleDealsCreated);
+app.post("/webhooks/dealsUpdated", handleDealsUpdated);
+app.post("/webhooks/peopleStageUpdated", handlePeopleStageUpdated);
 
 app.post("/api/auth/login", loginHandler);
 app.post("/api/auth/logout", logoutHandler);
@@ -96,11 +113,33 @@ app.route("/api/settings", settingsRoute);
 
 export default {
   fetch: app.fetch,
-  async scheduled(_event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (event.cron === CRON_TE_BACKFILL_DAILY) {
+      ctx.waitUntil(
+        runScheduledTeBackfill(env).catch((err) =>
+          console.error("runScheduledTeBackfill failed", err),
+        ),
+      );
+      return;
+    }
+
     ctx.waitUntil(
       sweepMonitoring(env)
         .then((r) => console.log("sweepMonitoring", r))
         .catch((err) => console.error("sweepMonitoring failed", err)),
     );
+
+    // Hourly funnel-outcome safety-net delta. The Worker cron runs every
+    // minute (* * * * *); we gate on minute === 7 so this fires once per
+    // hour without piling on top of the per-minute monitoring sweep. The
+    // sweep itself is bounded (max 500 appts + 500 deals) so a missed
+    // hour will simply roll forward into the next slot.
+    if (new Date(event.scheduledTime).getUTCMinutes() === 7) {
+      ctx.waitUntil(
+        sweepFunnelOutcomes(env)
+          .then((r) => console.log("sweepFunnelOutcomes", r))
+          .catch((err) => console.error("sweepFunnelOutcomes failed", err)),
+      );
+    }
   },
 };

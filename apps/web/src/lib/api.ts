@@ -1,13 +1,18 @@
 import type {
+  FunnelCohortResponse,
+  FunnelEntryKind,
+  FunnelWarningsResponse,
   HeatmapMetric,
   HourlyHeatmapResponse,
   IsaRow,
   KpiSummary,
   LeaderboardResponse,
+  PaceChartMetric,
   PaceResponse,
-  QualityFunnelResponse,
   ReconcileResult,
   TransferEventsBackfillResult,
+  TransferHandoffFunnelDiagnostics,
+  TransferHandoffFunnelResponse,
   TransferQaStatus,
   TransferEventDetail,
   TransferReconciliation,
@@ -269,12 +274,16 @@ export const api = {
     to: string;
     granularity: "hour" | "day";
     isaIds?: number[];
+    metric?: PaceChartMetric;
   }): Promise<PaceResponse> {
     const sp = new URLSearchParams({
       from: opts.from,
       to: opts.to,
       granularity: opts.granularity,
     });
+    if (opts.metric && opts.metric !== "successful") {
+      sp.set("metric", opts.metric);
+    }
     if (opts.isaIds && opts.isaIds.length > 0) {
       sp.set("isaIds", opts.isaIds.join(","));
     }
@@ -293,16 +302,58 @@ export const api = {
     }
     return get(`/api/stats/hourly-heatmap?${sp.toString()}`);
   },
-  qualityFunnel(
-    from: string,
-    to: string,
-    opts?: { isaIds?: number[] },
-  ): Promise<QualityFunnelResponse> {
-    const sp = new URLSearchParams({ from, to });
-    if (opts?.isaIds && opts.isaIds.length > 0) {
+  transferHandoffFunnel(opts: {
+    from: string;
+    to: string;
+    isaIds?: number[];
+    entryKind?: FunnelEntryKind;
+  }): Promise<TransferHandoffFunnelResponse> {
+    const sp = new URLSearchParams({ from: opts.from, to: opts.to });
+    if (opts.isaIds && opts.isaIds.length > 0) {
       sp.set("isaIds", opts.isaIds.join(","));
     }
-    return get(`/api/stats/quality-funnel?${sp.toString()}`);
+    if (opts.entryKind) sp.set("entryKind", opts.entryKind);
+    return get(`/api/stats/transfer-handoff-funnel?${sp.toString()}`);
+  },
+  transferHandoffFunnelCohort(opts: {
+    from: string;
+    to: string;
+    stageKey: string;
+    isaIds?: number[];
+    entryKind?: FunnelEntryKind;
+  }): Promise<FunnelCohortResponse> {
+    const sp = new URLSearchParams({
+      from: opts.from,
+      to: opts.to,
+      stageKey: opts.stageKey,
+    });
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    if (opts.entryKind) sp.set("entryKind", opts.entryKind);
+    return get(`/api/stats/transfer-handoff-funnel/cohort?${sp.toString()}`);
+  },
+  transferHandoffFunnelDiagnostics(opts: {
+    from: string;
+    to: string;
+    isaIds?: number[];
+  }): Promise<TransferHandoffFunnelDiagnostics> {
+    const sp = new URLSearchParams({ from: opts.from, to: opts.to });
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/admin/transfer-handoff-funnel-diagnostics?${sp.toString()}`);
+  },
+  funnelWarnings(opts: {
+    from: string;
+    to: string;
+    isaIds?: number[];
+  }): Promise<FunnelWarningsResponse> {
+    const sp = new URLSearchParams({ from: opts.from, to: opts.to });
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/admin/funnel-warnings?${sp.toString()}`);
   },
   settings: {
     get(): Promise<DashboardSettings> {

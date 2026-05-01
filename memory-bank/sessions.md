@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-04-30 — BUILD (ISA pace chart metric + view presets)
+**Built:** `GET /api/stats/pace?metric=` (`successful`|`handoff`); [`computeIsaPace`](apps/api/src/services/pace.ts) tag routing; shared [`pace-metric.ts`](packages/shared/src/pace-metric.ts), [`performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts); Dashboard metric + preset dropdowns + initial range from localStorage; TransferPaceChart overlays (scale, 6-bucket trend, condition badge, dangerous-graph, 13-week trim); leaderboard subtitle when chart shows handoff.
+**Decisions made:** [decisions.md](memory-bank/decisions.md) — threshold bands only when `thresholdBandsApplicable`; presets are UI-only.
+**Verification:** Vitest **255**; `npm run typecheck`; `npm run build:web`.
+**Incidental:** [`settings.ts`](apps/api/src/routes/settings.ts) exhaustive `validateSettingValue` default (typed `SettingsKey` switch).
+**Deploy / prod smoke:** User runs Wrangler; logged-in: toggle metric, trim wide range; optional compare to hourly heatmap handoff.
+
+### 2026-04-30 — BUILD (scheduled TE backfill cron)
+**Built:** Daily cron `0 12 * * *` → [`runScheduledTeBackfill`](apps/api/src/cron/backfillTransferEventsScheduled.ts); [`maxInserts`](apps/api/src/services/backfill-transfer-events-from-log.ts) + `truncated` on shared result type; gated **`TE_BACKFILL_SCHEDULED_ENABLED`** (default false); skips development env.
+**Verification:** Vitest backfill + scheduled tests; `npm run typecheck`.
+**Rollout:** Operator sets `TE_BACKFILL_SCHEDULED_ENABLED=true`, redeploys API, confirms `wrangler tail` JSON `job: te_backfill_scheduled`.
+
 ### 2026-04-30 — BUILD (KPI vs QA / transfer_events backfill)
 **Built:** [`backfill-transfer-events-from-log.ts`](apps/api/src/services/backfill-transfer-events-from-log.ts); admin route + throttle; [`BackfillTransferEventsButton.tsx`](apps/web/src/components/BackfillTransferEventsButton.tsx); [`api.ts`](apps/web/src/lib/api.ts) client; Dashboard refresh slice + subtitles; validation finding + conflict_log; KPI successful tooltip; [`test/support/reconcile-transfers-mock-env.ts`](apps/api/test/support/reconcile-transfers-mock-env.ts) + **`DB.batch` → `all()`** fix for batched reconciliation queries.
 **Decisions made:** [decisions.md](memory-bank/decisions.md) — materialize TE from log for QA parity; no cron auto-apply.

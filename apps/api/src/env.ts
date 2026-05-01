@@ -31,6 +31,16 @@ export interface Env {
   CF_ACCESS_AUD?: string;
 
   /**
+   * When `"true"`, daily cron (`CRON_TE_BACKFILL_DAILY`) runs D1-only
+   * `backfillTransferEventsFromTagLog` over a rolling window. No FUB calls.
+   */
+  TE_BACKFILL_SCHEDULED_ENABLED?: string;
+  /** Rolling window length in days (default 35 in cron helper). */
+  TE_BACKFILL_WINDOW_DAYS?: string;
+  /** Max `transfer_events` inserts per scheduled run (default 400). */
+  TE_BACKFILL_MAX_INSERTS_PER_RUN?: string;
+
+  /**
    * 32-byte hex (or any high-entropy string) used to HMAC-sign the auth cookie.
    * Set via `wrangler secret put AUTH_COOKIE_SECRET`. When empty, cookieGuard
    * self-disables and meHandler returns `{ email: "auth-disabled" }` so the SPA

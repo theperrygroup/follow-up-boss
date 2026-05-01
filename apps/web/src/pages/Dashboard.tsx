@@ -4,6 +4,7 @@ import type {
   AgentReceiveLeaderboardRow,
   IsaRow,
   KpiSummary,
+  PaceChartMetric,
   PaceResponse,
   QaSummaryResponse,
   ReceivingAgentLeaderboardDiagnostics,
@@ -23,14 +24,24 @@ import { ManageIsasModal } from "../components/ManageIsasModal.js";
 import { BackfillTransferEventsButton } from "../components/BackfillTransferEventsButton.js";
 import { ReconcileButton } from "../components/ReconcileButton.js";
 import { TransferTable } from "../components/TransferTable.js";
-import { RangeControls, defaultRange, type RangeState } from "../components/RangeControls.js";
+import { RangeControls, type RangeState } from "../components/RangeControls.js";
 import { HourlyHeatmap } from "../components/HourlyHeatmap.js";
-import { QualityFunnel } from "../components/QualityFunnel.js";
+import { TransferHandoffFunnel } from "../components/TransferHandoffFunnel.js";
 import { SettingsModal } from "../components/SettingsModal.js";
 import { QaSummaryPanel } from "../components/QaSummaryPanel.js";
 import { ValidationPanel } from "../components/ValidationPanel.js";
 import { downloadKpiDefinitionsFile } from "../lib/kpiDefinitionsExport.js";
 import { inputValueToIso, localToInputValue } from "../lib/dates.js";
+import {
+  initialDashboardRangeFromStorage,
+  initialPaceViewPresetFromStorage,
+  MAX_CHART_WEEKS,
+  PACE_VIEW_PRESET_LABELS,
+  rangeFromPacePreset,
+  rangeSpanWeeks,
+  storePaceViewPreset,
+  type PaceViewPresetId,
+} from "../lib/paceViewPresets.js";
 
 const TransferPaceChart = lazy(() =>
   import("../components/TransferPaceChart.js").then((m) => ({
@@ -63,7 +74,11 @@ function kpiTagHitsTotal(summary: KpiSummary): number {
 }
 
 export function Dashboard() {
-  const [range, setRange] = useState<RangeState>(() => defaultRange());
+  const [range, setRange] = useState<RangeState>(() => initialDashboardRangeFromStorage());
+  const [paceMetric, setPaceMetric] = useState<PaceChartMetric>("successful");
+  const [paceViewPresetId, setPaceViewPresetId] = useState<PaceViewPresetId>(() =>
+    initialPaceViewPresetFromStorage(),
+  );
   const [isas, setIsas] = useState<IsaRow[]>([]);
   const [summary, setSummary] = useState<KpiSummary | null>(null);
   const [pace, setPace] = useState<PaceResponse | null>(null);
@@ -128,6 +143,7 @@ export function Dashboard() {
         to: range.toIso,
         granularity: range.granularity,
         isaIds: range.isaIds,
+        metric: paceMetric,
       }),
       api.leaderboard(range.fromIso, range.toIso, {
         isaIds: range.isaIds,
@@ -184,7 +200,17 @@ export function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, [range.fromIso, range.toIso, range.granularity, isaIdsKey]);
+  }, [range.fromIso, range.toIso, range.granularity, isaIdsKey, paceMetric]);
+
+  const trimPaceRangeToMaxWeeks = useCallback(() => {
+    setRange((r) => {
+      const to = new Date(r.toIso);
+      const from = new Date(to);
+      from.setDate(from.getDate() - MAX_CHART_WEEKS * 7 + 1);
+      from.setHours(0, 0, 0, 0);
+      return { ...r, fromIso: from.toISOString() };
+    });
+  }, []);
 
   const refreshTransferQaSlice = useCallback(async () => {
     try {
@@ -394,14 +420,59 @@ export function Dashboard() {
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-4">
           <SectionTitle
-            subtitle={`${summary?.successful ?? 0} successful transfers in range — ${
-              range.granularity === "hour" ? "Hourly" : "Daily"
-            } pace, normalized to transfers per day`}
+            subtitle={
+              paceMetric === "handoff"
+                ? `Handoff (ISA-HANDOFF) first-occurrence pace — ${
+                    range.granularity === "hour" ? "Hourly" : "Daily"
+                  } buckets, normalized to events per day. ISA leaderboard below stays Transfer Successful.`
+                : `${summary?.successful ?? 0} successful transfers in range — ${
+                    range.granularity === "hour" ? "Hourly" : "Daily"
+                  } pace, normalized to transfers per day`
+            }
           >
             ISA Live Transfer Pace
           </SectionTitle>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <label className="flex items-center gap-2 text-slate-400">
+              <span className="text-slate-500">Metric</span>
+              <select
+                value={paceMetric}
+                onChange={(e) => setPaceMetric(e.target.value as PaceChartMetric)}
+                className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
+              >
+                <option value="successful">Transfer Successful</option>
+                <option value="handoff">Handoff</option>
+              </select>
+            </label>
+            <label className="flex items-center gap-2 text-slate-400">
+              <span className="text-slate-500">View preset</span>
+              <select
+                value={paceViewPresetId}
+                onChange={(e) => {
+                  const id = e.target.value as PaceViewPresetId;
+                  setPaceViewPresetId(id);
+                  storePaceViewPreset(id);
+                  setRange((r) => rangeFromPacePreset(id, r.isaIds));
+                }}
+                className="max-w-[220px] rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
+              >
+                {(Object.keys(PACE_VIEW_PRESET_LABELS) as PaceViewPresetId[]).map((id) => (
+                  <option key={id} value={id}>
+                    {PACE_VIEW_PRESET_LABELS[id]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
           <Suspense fallback={ChartFallback}>
-            <TransferPaceChart data={pace} loading={loading && !pace} />
+            <TransferPaceChart
+              data={pace}
+              loading={loading && !pace}
+              responsibleEmail={auth?.email ?? null}
+              viewPreset={paceViewPresetId}
+              rangeExceedsMaxWeeks={rangeSpanWeeks(range.fromIso, range.toIso) > MAX_CHART_WEEKS}
+              onTrimRange={trimPaceRangeToMaxWeeks}
+            />
           </Suspense>
         </div>
         <div className="space-y-4">
@@ -410,7 +481,13 @@ export function Dashboard() {
       </section>
 
       <section className="space-y-4">
-        <SectionTitle>
+        <SectionTitle
+          subtitle={
+            paceMetric === "handoff"
+              ? "Counts and sparklines are Transfer Successful (unchanged). Pace chart metric toggle above does not alter this table."
+              : undefined
+          }
+        >
           {range.isaIds.length === 0
             ? "ISA leaderboard (all active ISAs)"
             : "ISA leaderboard (selected ISAs)"}
@@ -442,7 +519,7 @@ export function Dashboard() {
         <SectionTitle subtitle="Verified stages compute counts from D1; pending stages show 'Pending FUB ingestion' until the corresponding signal lands.">
           Transfer quality funnel
         </SectionTitle>
-        <QualityFunnel fromIso={range.fromIso} toIso={range.toIso} isaIds={range.isaIds} />
+        <TransferHandoffFunnel fromIso={range.fromIso} toIso={range.toIso} isaIds={range.isaIds} />
       </section>
 
       <section className="space-y-3">

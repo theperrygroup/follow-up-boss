@@ -10,10 +10,12 @@
 
 import type { Env } from "../env.js";
 import type {
+  PaceChartMetric,
   PaceSeries,
   TeamPaceSeries,
   TrendDirection,
 } from "@fub-isa/shared/types";
+import { PACE_METRIC_TO_TAG } from "@fub-isa/shared";
 import { countsToDailyPace } from "@fub-isa/shared/normalization";
 import { bucketKey, enumerateBuckets, type Granularity } from "../lib/buckets.js";
 import {
@@ -33,6 +35,8 @@ export interface ComputePaceInput {
   toIso: string;
   granularity: Granularity;
   isaIds?: number[];
+  /** Default successful (leaderboard-aligned). */
+  paceMetric?: PaceChartMetric;
 }
 
 export interface ComputePaceOutput {
@@ -41,6 +45,7 @@ export interface ComputePaceOutput {
   team: TeamPaceSeries;
   smoothingWindow: number;
   settings: DashboardSettings;
+  paceMetric: PaceChartMetric;
 }
 
 export async function computeIsaPace(
@@ -48,6 +53,8 @@ export async function computeIsaPace(
   input: ComputePaceInput,
 ): Promise<ComputePaceOutput> {
   const { fromIso, toIso, granularity } = input;
+  const paceMetric: PaceChartMetric = input.paceMetric ?? "successful";
+  const tag = PACE_METRIC_TO_TAG[paceMetric];
   const filterIsaIds = (input.isaIds ?? []).filter((id) => Number.isFinite(id));
 
   const tz = env.APP_TZ || "UTC";
@@ -64,7 +71,7 @@ export async function computeIsaPace(
   // `isas.active = 1` so series match Manage ISAs / chip UX (decisions.md).
   const rawRows = await selectFirstOccurrenceRows(
     env,
-    { fromIso, toIso, tag: "ISA_TRANSFER_SUCCESSFUL" },
+    { fromIso, toIso, tag },
     {
       isaIds: filterIsaIds,
       joinIsaRoster: true,
@@ -152,7 +159,7 @@ export async function computeIsaPace(
     trendSlope: teamTrend?.slope ?? null,
   };
 
-  return { buckets, series, team, smoothingWindow, settings };
+  return { buckets, series, team, smoothingWindow, settings, paceMetric };
 }
 
 /** Map an OLS slope to a `TrendDirection | null` for UI consumption. */

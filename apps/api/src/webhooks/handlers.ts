@@ -249,13 +249,33 @@ async function maybeResolveTransfer(
     person = await fub.getPerson(fubPersonId);
   }
 
+  // Snapshot the prior assignee BEFORE upsertLeadProfile rewrites it so we
+  // can append an assignment-change row when the value actually moves. The
+  // funnel reads the latest row in `lead_assignments` to identify the
+  // receiving agent for handoff cohorts (which never have a `transfer_events`
+  // row to read `transferred_to_agent_id` from).
+  const priorAssignee = await db.getLastSeenAssignedUserId(fubPersonId);
+
   await db.upsertLeadProfile(person);
   await applyTagRemovalDiff(db, fubPersonId, person);
 
-  if (monitoring.length === 0) return;
-
   const newAssignee =
     typeof person.assignedUserId === "number" ? person.assignedUserId : null;
+  if (priorAssignee !== newAssignee) {
+    await db
+      .appendLeadAssignment({
+        fubPersonId,
+        assignedUserId: newAssignee,
+        previousUserId: priorAssignee,
+        changedAt: occurredAt,
+        source: "peopleUpdated",
+      })
+      .catch((err) => {
+        console.error("appendLeadAssignment failed", err);
+      });
+  }
+
+  if (monitoring.length === 0) return;
   if (newAssignee == null) return;
 
   for (const row of monitoring) {

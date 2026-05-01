@@ -14,6 +14,16 @@ import {
 } from "recharts";
 import type { PaceResponse, PaceSeries } from "@fub-isa/shared/types";
 import type { DashboardThresholds } from "@fub-isa/shared/dashboard-config";
+import {
+  classifyPerformanceCondition,
+  computeGroupedSixBucketTrend,
+  computePerformanceScale,
+  consecutiveDeclinesAtEnd,
+  isFlatForWeeks,
+  type PerformanceCondition,
+} from "@fub-isa/shared";
+import type { PaceViewPresetId } from "../lib/paceViewPresets.js";
+import { MAX_CHART_WEEKS } from "../lib/paceViewPresets.js";
 import { formatBucket } from "../lib/dates.js";
 import { colorForIsa } from "./paceChartColors.js";
 
@@ -22,6 +32,11 @@ export { colorForIsa } from "./paceChartColors.js";
 interface Props {
   data: PaceResponse | null;
   loading: boolean;
+  responsibleEmail: string | null;
+  viewPreset: PaceViewPresetId;
+  /** When true, show trim CTA (range > 13 weeks). */
+  rangeExceedsMaxWeeks: boolean;
+  onTrimRange?: () => void;
 }
 
 interface ChartRow {
@@ -31,15 +46,73 @@ interface ChartRow {
   p75: number | null;
   pBand: [number, number] | null;
   teamTrend: number | null;
+  vizTrendSolid: number | null;
+  vizTrendProj: number | null;
   [seriesKey: string]: unknown;
 }
 
+const METRIC_TITLE: Record<PaceResponse["paceMetric"], string> = {
+  successful: "Transfer Successful",
+  handoff: "ISA Handoff",
+};
+
+const CONDITION_LABEL: Record<PerformanceCondition, string> = {
+  danger: "Danger",
+  emergency: "Emergency",
+  normal: "Normal",
+  affluence: "Affluence",
+  power: "Power",
+  non_existence: "Non-existence",
+};
+
+const CONDITION_CLASS: Record<PerformanceCondition, string> = {
+  danger: "bg-red-600 text-white",
+  emergency: "bg-orange-700 text-white",
+  normal: "bg-emerald-600 text-white",
+  affluence: "bg-blue-600 text-white",
+  power: "bg-amber-500 text-slate-900",
+  non_existence: "bg-slate-600 text-white",
+};
+
+function conditionFromTrend(args: {
+  deltaPct: number;
+  teamTotals: number[];
+  granularity: PaceResponse["granularity"];
+}): PerformanceCondition {
+  const flatBuckets = args.granularity === "hour" ? 24 * 14 : 14;
+  const seriesTail = args.teamTotals.map((v) =>
+    Number.isFinite(v) ? v : null,
+  ) as (number | null)[];
+  const flatWeeks = isFlatForWeeks({
+    series: seriesTail,
+    weeksAsBuckets: Math.min(flatBuckets, Math.max(2, seriesTail.length - 1)),
+    epsilon: 1e-3,
+  });
+  const maxT = Math.max(
+    ...args.teamTotals.filter((x) => Number.isFinite(x)),
+    0,
+  );
+  const newerApprox = args.teamTotals[args.teamTotals.length - 2] ?? 0;
+  const atHigh = newerApprox >= maxT && maxT > 0;
+
+  return classifyPerformanceCondition(args.deltaPct, {
+    flatForTwoPlusWeeks: flatWeeks,
+    atHistoricalHigh: atHigh,
+  });
+}
+
 /**
- * ISA Live Transfer Pace — single chart: daily pace on Y, time buckets on X.
- * Raw (thin, low opacity) + smoothed (thicker) per ISA; bold team median;
- * P25–P75 band; performance zones from thresholds. No interpolation of nulls.
+ * ISA Live Transfer Pace — daily pace on Y; optional threshold bands (successful only);
+ * 6-bucket visual trend overlay; performance badge; dangerous-graph banner when applicable.
  */
-export function TransferPaceChart({ data, loading }: Props) {
+export function TransferPaceChart({
+  data,
+  loading,
+  responsibleEmail,
+  viewPreset,
+  rangeExceedsMaxWeeks,
+  onTrimRange,
+}: Props) {
   const transformed = useMemo(() => (data ? transform(data) : null), [data]);
 
   if (loading || !data || !transformed) {
@@ -50,27 +123,50 @@ export function TransferPaceChart({ data, loading }: Props) {
   if (transformed.rows.length === 0) {
     return (
       <div className="flex h-64 items-center justify-center rounded-xl border border-slate-800 bg-slate-900/60 text-sm text-slate-500">
-        No transfers in the selected range.
+        No activity in the selected range for this metric.
       </div>
     );
   }
 
-  const { rows, yMax } = transformed;
-  const { thresholds, granularity, series, smoothingWindow } = data;
+  const {
+    rows,
+    yMin,
+    yMax,
+    scaleNote,
+    condition,
+    deltaPct,
+    dangerousGraph,
+    trendSolidStroke,
+    trendProjStroke,
+    trendDash,
+  } = transformed;
+  const {
+    thresholds,
+    granularity,
+    series,
+    smoothingWindow,
+    paceMetric,
+    thresholdBandsApplicable,
+  } = data;
   const stretch = thresholds.stretchDailyTransfers;
   const exceptional = thresholds.exceptionalDailyTransfers;
+  const emphasizeTrend = viewPreset === "president";
+  const rawOpacity = emphasizeTrend ? 0.12 : 0.4;
+  const rawWidth = emphasizeTrend ? 0.75 : 1;
 
   const isaLines = series.flatMap((s) => {
     const color = colorForIsa(s.isa_user_id);
     const label = s.isa_name ?? `User #${s.isa_user_id}`;
+    const declining = deltaPct < -2;
+    const lineHue = declining ? "#ef4444" : "#22c55e";
     const out: ReactElement[] = [
       <Line
         key={`${s.isa_user_id}-raw`}
         type="monotone"
         dataKey={`raw:${s.isa_user_id}`}
         stroke={color}
-        strokeWidth={1}
-        strokeOpacity={0.4}
+        strokeWidth={rawWidth}
+        strokeOpacity={rawOpacity}
         dot={false}
         name={`${label} · raw`}
         isAnimationActive={false}
@@ -80,8 +176,9 @@ export function TransferPaceChart({ data, loading }: Props) {
         key={`${s.isa_user_id}-smoothed`}
         type="monotone"
         dataKey={`smoothed:${s.isa_user_id}`}
-        stroke={color}
-        strokeWidth={2.5}
+        stroke={emphasizeTrend ? color : lineHue}
+        strokeWidth={emphasizeTrend ? 1.5 : 2.5}
+        strokeOpacity={emphasizeTrend ? 0.35 : 0.95}
         dot={false}
         name={`${label} · smoothed`}
         isAnimationActive={false}
@@ -91,12 +188,63 @@ export function TransferPaceChart({ data, loading }: Props) {
     return out;
   });
 
+  const owner =
+    responsibleEmail && responsibleEmail !== "auth-disabled"
+      ? responsibleEmail
+      : "ISA team";
+
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-      <p className="mb-2 text-xs text-slate-500">
-        Rolling average: {smoothingWindow} bucket{smoothingWindow === 1 ? "" : "s"} · All series
-        are transfers/day (hourly buckets scaled on the server).
-      </p>
+      {dangerousGraph && (
+        <div className="mb-2 rounded-lg border border-red-700 bg-red-950/80 px-3 py-2 text-xs font-medium text-red-100">
+          Dangerous graph — team median pace declined for 3+ consecutive buckets. Immediate
+          review recommended.
+        </div>
+      )}
+      {rangeExceedsMaxWeeks && (
+        <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-800 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">
+          <span>
+            Range is wider than {MAX_CHART_WEEKS} weeks — chart readability may suffer; consider
+            narrowing or paginating.
+          </span>
+          {onTrimRange ? (
+            <button
+              type="button"
+              onClick={onTrimRange}
+              className="rounded border border-amber-600 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-900/80"
+            >
+              Trim to last {MAX_CHART_WEEKS} weeks
+            </button>
+          ) : null}
+        </div>
+      )}
+
+      <div className="relative mb-2">
+        <div className="flex flex-col gap-1 pr-36">
+          <h3 className="text-sm font-semibold text-slate-100">
+            {METRIC_TITLE[paceMetric]} — ISA performance
+          </h3>
+          <p className="text-xs font-bold text-slate-300">Responsible: {owner}</p>
+          <p className="text-xs text-slate-500">
+            Rolling average: {smoothingWindow} bucket{smoothingWindow === 1 ? "" : "s"} · Y-axis:
+            events/day (hourly buckets scaled on the server).
+            {!thresholdBandsApplicable
+              ? " Threshold bands apply to Transfer Successful only — hidden for this metric."
+              : null}
+          </p>
+          <p className="text-[11px] text-slate-500">{scaleNote}</p>
+        </div>
+        <div
+          className={`absolute right-0 top-0 rounded px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${CONDITION_CLASS[condition]}`}
+        >
+          {CONDITION_LABEL[condition]}
+          <span className="ml-1 normal-case opacity-90">
+            (Δ {deltaPct >= 0 ? "+" : ""}
+            {deltaPct.toFixed(1)}%)
+          </span>
+        </div>
+      </div>
+
       <ResponsiveContainer width="100%" height={380}>
         <ComposedChart data={rows} margin={{ top: 16, right: 16, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
@@ -105,13 +253,20 @@ export function TransferPaceChart({ data, loading }: Props) {
             stroke="#94a3b8"
             tickFormatter={(v: string) => formatBucket(v, granularity)}
             tick={{ fontSize: 11 }}
+            label={{
+              value: granularity === "hour" ? "Hour bucket" : "Day",
+              position: "bottom",
+              offset: 0,
+              fill: "#94a3b8",
+              fontSize: 11,
+            }}
           />
           <YAxis
             stroke="#94a3b8"
             tick={{ fontSize: 11 }}
-            domain={[0, yMax]}
+            domain={[yMin, yMax]}
             label={{
-              value: "Daily transfer pace",
+              value: `${METRIC_TITLE[paceMetric]} (events/day)`,
               angle: -90,
               position: "insideLeft",
               fill: "#94a3b8",
@@ -120,27 +275,31 @@ export function TransferPaceChart({ data, loading }: Props) {
             }}
           />
 
-          <ReferenceArea
-            y1={0}
-            y2={thresholds.minDailyTransfers}
-            fill="#7f1d1d"
-            fillOpacity={0.18}
-            ifOverflow="visible"
-          />
-          <ReferenceArea
-            y1={thresholds.minDailyTransfers}
-            y2={thresholds.targetDailyTransfers}
-            fill="#854d0e"
-            fillOpacity={0.18}
-            ifOverflow="visible"
-          />
-          <ReferenceArea
-            y1={thresholds.targetDailyTransfers}
-            y2={yMax}
-            fill="#14532d"
-            fillOpacity={0.18}
-            ifOverflow="visible"
-          />
+          {thresholdBandsApplicable ? (
+            <>
+              <ReferenceArea
+                y1={yMin}
+                y2={thresholds.minDailyTransfers}
+                fill="#7f1d1d"
+                fillOpacity={0.18}
+                ifOverflow="visible"
+              />
+              <ReferenceArea
+                y1={thresholds.minDailyTransfers}
+                y2={thresholds.targetDailyTransfers}
+                fill="#854d0e"
+                fillOpacity={0.18}
+                ifOverflow="visible"
+              />
+              <ReferenceArea
+                y1={thresholds.targetDailyTransfers}
+                y2={yMax}
+                fill="#14532d"
+                fillOpacity={0.18}
+                ifOverflow="visible"
+              />
+            </>
+          ) : null}
 
           <Area
             type="monotone"
@@ -156,17 +315,40 @@ export function TransferPaceChart({ data, loading }: Props) {
           {isaLines}
 
           <Line
+            type="linear"
+            dataKey="vizTrendSolid"
+            stroke={trendSolidStroke}
+            strokeWidth={emphasizeTrend ? 4 : 2.5}
+            dot={false}
+            name="6-bucket visual trend"
+            isAnimationActive={false}
+            connectNulls
+            strokeDasharray={trendDash}
+          />
+          <Line
+            type="linear"
+            dataKey="vizTrendProj"
+            stroke={trendProjStroke}
+            strokeWidth={emphasizeTrend ? 3 : 2}
+            dot={false}
+            name="Trend projection"
+            isAnimationActive={false}
+            connectNulls
+            strokeDasharray="6 4"
+          />
+
+          <Line
             type="monotone"
             dataKey="teamMedian"
             stroke="#fafafa"
-            strokeWidth={3}
+            strokeWidth={emphasizeTrend ? 2 : 3}
             dot={false}
             name="Team median"
             isAnimationActive={false}
             connectNulls={false}
           />
 
-          {stretch <= yMax && (
+          {thresholdBandsApplicable && stretch <= yMax && stretch >= yMin ? (
             <ReferenceLine
               y={stretch}
               stroke="#64748b"
@@ -174,15 +356,15 @@ export function TransferPaceChart({ data, loading }: Props) {
               strokeWidth={1}
               strokeDasharray="4 4"
               label={{
-                value: `${stretch}`,
+                value: `Stretch ${stretch}`,
                 position: "right",
                 fill: "#64748b",
                 fontSize: 9,
               }}
               ifOverflow="visible"
             />
-          )}
-          {exceptional <= yMax && (
+          ) : null}
+          {thresholdBandsApplicable && exceptional <= yMax && exceptional >= yMin ? (
             <ReferenceLine
               y={exceptional}
               stroke="#64748b"
@@ -190,14 +372,25 @@ export function TransferPaceChart({ data, loading }: Props) {
               strokeWidth={1}
               strokeDasharray="4 4"
               label={{
-                value: `${exceptional}`,
+                value: `Exceptional ${exceptional}`,
                 position: "right",
                 fill: "#64748b",
                 fontSize: 9,
               }}
               ifOverflow="visible"
             />
-          )}
+          ) : null}
+
+          {thresholdBandsApplicable ? (
+            <ReferenceLine
+              y={thresholds.targetDailyTransfers}
+              stroke="#38bdf8"
+              strokeWidth={1}
+              strokeDasharray="4 4"
+              label={{ value: "Target", position: "right", fill: "#38bdf8", fontSize: 9 }}
+              ifOverflow="visible"
+            />
+          ) : null}
 
           <Tooltip
             shared={false}
@@ -210,12 +403,17 @@ export function TransferPaceChart({ data, loading }: Props) {
                 granularity={granularity}
                 thresholds={thresholds}
                 paceSeries={series}
+                thresholdBandsApplicable={thresholdBandsApplicable}
               />
             )}
           />
           <Legend wrapperStyle={{ fontSize: 11 }} />
         </ComposedChart>
       </ResponsiveContainer>
+      <p className="mt-1 text-[10px] text-slate-600">
+        Visual trend uses the last six completed buckets (excluding the trailing bucket) on summed
+        smoothed ISA pace; projection extends ~two weeks in bucket space.
+      </p>
     </div>
   );
 }
@@ -253,6 +451,7 @@ function PaceTooltipContent({
   granularity,
   thresholds,
   paceSeries,
+  thresholdBandsApplicable,
 }: {
   active?: boolean;
   payload?: unknown;
@@ -261,6 +460,7 @@ function PaceTooltipContent({
   granularity: PaceResponse["granularity"];
   thresholds: DashboardThresholds;
   paceSeries: PaceSeries[];
+  thresholdBandsApplicable: boolean;
 }) {
   if (!active || label == null) return null;
 
@@ -325,10 +525,17 @@ function PaceTooltipContent({
           <dt className="text-slate-500">Smoothed pace</dt>
           <dd className="font-mono text-slate-100">{fmt(smoothedVal)} / day</dd>
         </div>
-        <div className="border-t border-slate-700 pt-2">
-          <dt className="text-slate-500">Performance vs thresholds</dt>
-          <dd className="mt-0.5 text-slate-300">{pacePerformanceLabel(gradeVal, thresholds)}</dd>
-        </div>
+        {thresholdBandsApplicable ? (
+          <div className="border-t border-slate-700 pt-2">
+            <dt className="text-slate-500">Performance vs thresholds</dt>
+            <dd className="mt-0.5 text-slate-300">{pacePerformanceLabel(gradeVal, thresholds)}</dd>
+          </div>
+        ) : (
+          <div className="border-t border-slate-700 pt-2">
+            <dt className="text-slate-500">Thresholds</dt>
+            <dd className="mt-0.5 text-slate-400">Not applicable for this metric.</dd>
+          </div>
+        )}
         <div>
           <dt className="text-slate-500">Vs team spread (this bucket)</dt>
           <dd className="mt-0.5 text-slate-300">
@@ -343,9 +550,17 @@ function PaceTooltipContent({
 function transform(data: PaceResponse): {
   rows: ChartRow[];
   series: PaceSeries[];
+  yMin: number;
   yMax: number;
+  scaleNote: string;
+  condition: PerformanceCondition;
+  deltaPct: number;
+  dangerousGraph: boolean;
+  trendSolidStroke: string;
+  trendProjStroke: string;
+  trendDash?: string;
 } {
-  const rows: ChartRow[] = data.buckets.map((bucket, i) => {
+  const rowsBase: ChartRow[] = data.buckets.map((bucket, i) => {
     const p25 = data.team.p25[i] ?? null;
     const p75 = data.team.p75[i] ?? null;
     const row: ChartRow = {
@@ -355,6 +570,8 @@ function transform(data: PaceResponse): {
       p75,
       pBand: p25 !== null && p75 !== null ? [p25, p75] : null,
       teamTrend: data.team.trend[i] ?? null,
+      vizTrendSolid: null,
+      vizTrendProj: null,
     };
     for (const s of data.series) {
       row[`raw:${s.isa_user_id}`] = s.raw[i] ?? null;
@@ -364,18 +581,119 @@ function transform(data: PaceResponse): {
     return row;
   });
 
-  let yMax = data.thresholds.exceptionalDailyTransfers + 1;
+  const n = rowsBase.length;
+  const teamTotals: number[] = [];
+  for (let i = 0; i < n; i++) {
+    let sum = 0;
+    for (const s of data.series) {
+      const v = s.smoothed[i];
+      if (v != null && Number.isFinite(v)) sum += v;
+    }
+    teamTotals.push(sum);
+  }
+
+  const projBuckets = data.granularity === "hour" ? 24 * 14 : 14;
+  const trend = computeGroupedSixBucketTrend(
+    {
+      series: teamTotals.map((v) => (v > 0 ? v : null)),
+      excludeTrailingBuckets: 1,
+    },
+    projBuckets,
+  );
+
+  const rows = rowsBase.map((r) => ({ ...r }));
+  if (trend.segment) {
+    let i0 = Math.max(0, Math.min(n - 1, Math.round(trend.segment.x0)));
+    let i1 = Math.max(0, Math.min(n - 1, Math.round(trend.segment.x1)));
+    let yA = trend.segment.y0;
+    let yB = trend.segment.y1;
+    if (i0 > i1) {
+      [i0, i1] = [i1, i0];
+      [yA, yB] = [yB, yA];
+    }
+    rows[i0]!.vizTrendSolid = yA;
+    rows[i1]!.vizTrendSolid = yB;
+  }
+  if (trend.projection) {
+    let j0 = Math.max(0, Math.min(n - 1, Math.round(trend.projection.x0)));
+    let j1 = Math.max(0, Math.min(n - 1, Math.round(trend.projection.x1)));
+    let pA = trend.projection.y0;
+    let pB = trend.projection.y1;
+    if (j0 > j1) {
+      [j0, j1] = [j1, j0];
+      [pA, pB] = [pB, pA];
+    }
+    rows[j0]!.vizTrendProj = pA;
+    rows[j1]!.vizTrendProj = pB;
+  }
+
+  const medianForDecline = data.team.median.map((v) =>
+    v != null && Number.isFinite(v) ? v : null,
+  );
+  const dangerousGraph = consecutiveDeclinesAtEnd(medianForDecline) >= 3;
+
+  const deltaPct = trend.deltaPct;
+  let trendSolidStroke = "#0f172a";
+  let trendProjStroke = "#0f172a";
+  let trendDash: string | undefined;
+  if (Math.abs(deltaPct) < 2) {
+    trendSolidStroke = "#94a3b8";
+    trendProjStroke = "#94a3b8";
+    trendDash = "4 4";
+  } else if (deltaPct < 0) {
+    trendSolidStroke = "#dc2626";
+    trendProjStroke = "#dc2626";
+  }
+
+  const condition = conditionFromTrend({
+    deltaPct,
+    teamTotals,
+    granularity: data.granularity,
+  });
+
+  const numericForScale: number[] = [];
   for (const r of rows) {
     for (const k of Object.keys(r)) {
-      const v = r[k];
-      if (typeof v === "number" && v > yMax) yMax = v;
+      if (
+        k.startsWith("raw:") ||
+        k.startsWith("smoothed:") ||
+        k === "teamMedian" ||
+        k === "vizTrendSolid" ||
+        k === "vizTrendProj"
+      ) {
+        const v = r[k];
+        if (typeof v === "number" && Number.isFinite(v)) numericForScale.push(v);
+      }
     }
     if (Array.isArray(r.pBand)) {
-      const top = r.pBand[1];
-      if (typeof top === "number" && top > yMax) yMax = top;
+      numericForScale.push(r.pBand[0]!, r.pBand[1]!);
     }
   }
-  yMax = Math.ceil(yMax * 1.05);
 
-  return { rows, series: data.series, yMax };
+  const scale = computePerformanceScale({
+    values: numericForScale,
+    targetLine: data.thresholdBandsApplicable ? data.thresholds.targetDailyTransfers : null,
+    numDivisions: 10,
+  });
+
+  let yMax = scale.ceiling;
+  let yMin = scale.floor;
+  if (data.thresholdBandsApplicable) {
+    yMax = Math.max(yMax, data.thresholds.exceptionalDailyTransfers + 1);
+    if (yMin > 0 && numericForScale.every((x) => x >= 0)) yMin = 0;
+  }
+
+  return {
+    rows,
+    series: data.series,
+    yMin,
+    yMax,
+    scaleNote: scale.divisionLabel,
+    condition,
+    deltaPct,
+    dangerousGraph,
+    trendSolidStroke,
+    trendProjStroke,
+    trendDash,
+  };
 }

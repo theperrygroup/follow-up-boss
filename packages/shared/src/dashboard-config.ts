@@ -31,20 +31,47 @@ export interface RollingAverageWindows {
   month: number;
 }
 
+/**
+ * Cohort dedup rule for the Transfer & handoff performance funnel. When a
+ * single person fires both `ISA_TRANSFER_SUCCESSFUL` (live) and `ISA-HANDOFF`
+ * inside the date range:
+ *   - `live_wins` (default) collapses to a single live entry.
+ *   - `handoff_wins` collapses to a single handoff entry.
+ *   - `count_both` keeps the person in both sub-cohorts (use only when the
+ *     team genuinely treats live + handoff as separate journeys).
+ */
+export type FunnelEntryDedupRule = "live_wins" | "handoff_wins" | "count_both";
+
 export interface DashboardSettings {
   thresholds: DashboardThresholds;
   rollingAverageWindows: RollingAverageWindows;
   /**
-   * Minimum sustained call length (seconds) used by the quality funnel's
-   * `call_above_threshold` stage. Defaults to 60s.
+   * Minimum sustained call length (seconds) used by the funnel's
+   * `qualifying_call` stage. Defaults to 60s.
    */
   minCallDurationSeconds: number;
   /**
-   * When `true`, the quality funnel's `qa_approved` stage filters strictly to
-   * `qa_status = 'approved'`. When `false` (default), `pending` rows also count
-   * for the stage so a non-reviewed transfer is not penalized as "rejected".
+   * When `true`, the funnel's `accepted_by_agent` stage filters strictly to
+   * `qa_status = 'approved'` for live transfers. When `false` (default),
+   * `pending` rows also count so a non-reviewed transfer is not penalized.
    */
   qaApprovedRequiredForFunnel: boolean;
+  /**
+   * Cohort dedup rule for live + handoff overlap. See {@link FunnelEntryDedupRule}.
+   */
+  funnelEntryDedupRule: FunnelEntryDedupRule;
+  /**
+   * Handoff stage 2 (`received_by_agent`): require an `assigned_user_id` (or
+   * `lead_assignments` row) to land within this many minutes of the entry tag.
+   */
+  funnelHandoffAssignmentWindowMinutes: number;
+  /**
+   * Handoff stage 3 (`accepted_by_agent`): require the assignee to be
+   * retained for at least this many minutes (i.e. not auto-bounced back to a
+   * nurture pool). Used as a quality gate that the receiving agent
+   * actually picked up the lead.
+   */
+  funnelHandoffRetentionMinutesForAccepted: number;
 }
 
 export const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
@@ -62,6 +89,9 @@ export const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
   },
   minCallDurationSeconds: 60,
   qaApprovedRequiredForFunnel: false,
+  funnelEntryDedupRule: "live_wins",
+  funnelHandoffAssignmentWindowMinutes: 60,
+  funnelHandoffRetentionMinutesForAccepted: 60,
 };
 
 /**
@@ -73,6 +103,9 @@ export const SETTINGS_KEYS = [
   "rollingAverageWindows",
   "minCallDurationSeconds",
   "qaApprovedRequiredForFunnel",
+  "funnelEntryDedupRule",
+  "funnelHandoffAssignmentWindowMinutes",
+  "funnelHandoffRetentionMinutesForAccepted",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 

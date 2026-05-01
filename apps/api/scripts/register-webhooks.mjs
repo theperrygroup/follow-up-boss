@@ -51,6 +51,12 @@ const TARGET_EVENTS = [
   { event: "peopleTagsCreated", path: "/webhooks/peopleTagsCreated" },
   { event: "peopleUpdated", path: "/webhooks/peopleUpdated" },
   { event: "callsCreated", path: "/webhooks/callsCreated" },
+  // Transfer & handoff performance funnel (migration 0011 + handlers-outcomes.ts):
+  { event: "appointmentsCreated", path: "/webhooks/appointmentsCreated" },
+  { event: "appointmentsUpdated", path: "/webhooks/appointmentsUpdated" },
+  { event: "dealsCreated", path: "/webhooks/dealsCreated" },
+  { event: "dealsUpdated", path: "/webhooks/dealsUpdated" },
+  { event: "peopleStageUpdated", path: "/webhooks/peopleStageUpdated" },
 ];
 
 function authHeader() {

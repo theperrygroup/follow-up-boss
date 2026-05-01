@@ -251,7 +251,7 @@ describe("buildValidationReport", () => {
         "isa_leaderboard",
         "agent_leaderboard",
         "hourly_heatmap",
-        "quality_funnel",
+        "transfer_handoff_funnel",
         "transfer_qa_queue_vs_kpi",
         "settings_layer",
       ]),

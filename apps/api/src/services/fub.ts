@@ -50,6 +50,34 @@ export interface FubCall {
   [key: string]: unknown;
 }
 
+export interface FubAppointment {
+  id: number;
+  personId?: number | null;
+  personIds?: number[] | null;
+  typeId?: number | null;
+  outcomeId?: number | null;
+  start?: string | null;
+  end?: string | null;
+  created?: string | null;
+  updated?: string | null;
+  [key: string]: unknown;
+}
+
+export interface FubDeal {
+  id: number;
+  personId?: number | null;
+  personIds?: number[] | null;
+  pipelineId?: number | null;
+  stageId?: number | null;
+  pipelineStageId?: number | null;
+  status?: string | null;
+  commissionValue?: number | null;
+  closedAt?: string | null;
+  created?: string | null;
+  updated?: string | null;
+  [key: string]: unknown;
+}
+
 export interface FubWebhook {
   id?: number;
   url: string;
@@ -155,6 +183,53 @@ export class FubClient {
 
   getCall(callId: number): Promise<FubCall> {
     return this.request<FubCall>("GET", `calls/${callId}`);
+  }
+
+  getAppointment(appointmentId: number): Promise<FubAppointment> {
+    return this.request<FubAppointment>("GET", `appointments/${appointmentId}`);
+  }
+
+  getDeal(dealId: number): Promise<FubDeal> {
+    return this.request<FubDeal>("GET", `deals/${dealId}`);
+  }
+
+  /**
+   * Pulls a delta page of resources updated within `[sinceIso, …]` for cron
+   * backfill. Used by the funnel webhook safety-net cron in `sweepMonitoring`.
+   * `resource` should be `appointments` or `deals`. The FUB API supports
+   * `?updatedAfter=` for both. We page until next is null or the row count
+   * crosses `maxRows`.
+   */
+  async listResourceDelta<T>(
+    resource: "appointments" | "deals",
+    sinceIso: string,
+    maxRows = 500,
+  ): Promise<T[]> {
+    const out: T[] = [];
+    let next: string | null = null;
+    while (out.length < maxRows) {
+      const params: Record<string, string | number> = {
+        updatedAfter: sinceIso,
+        limit: 100,
+        sort: "updated",
+      };
+      if (next) params.next = next;
+      const data = await this.request<{
+        [k: string]: unknown;
+        _metadata?: { next?: string | null };
+      }>("GET", resource, { params });
+      const list =
+        (data[resource] as T[] | undefined) ??
+        (data[resource.replace(/s$/, "")] as T[] | undefined) ??
+        [];
+      for (const r of list) {
+        out.push(r);
+        if (out.length >= maxRows) break;
+      }
+      next = data?._metadata?.next ?? null;
+      if (!next) break;
+    }
+    return out;
   }
 
   listWebhooks(): Promise<{ webhooks: FubWebhook[] }> {

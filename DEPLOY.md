@@ -192,6 +192,26 @@ Visit `https://isa-web.theperry.group/` (primary) or
    (or after the 15-minute monitor window expires), the row will move to
    `resolved` (or `stale`).
 
+## Scheduled `transfer_events` backfill (D1 only; no FUB)
+
+The Worker runs a **second** cron (`0 12 * * *` UTC, see `apps/api/wrangler.toml`
+`[triggers] crons`) that calls
+[`runScheduledTeBackfill`](apps/api/src/cron/backfillTransferEventsScheduled.ts).
+It materializes missing `transfer_events` for KPI successes already in
+`tag_event_log` (same cohort as manual
+`POST /api/admin/backfill-transfer-events-from-log`).
+
+| Var | Role |
+| --- | --- |
+| `TE_BACKFILL_SCHEDULED_ENABLED` | Must be `"true"` to run. Default shipped `false` until you enable. |
+| `TE_BACKFILL_WINDOW_DAYS` | Rolling lookback (default `35`). |
+| `TE_BACKFILL_MAX_INSERTS_PER_RUN` | Cap per run (default `400`); remaining gaps wait for the next day. |
+
+- Skipped when `ENVIRONMENT=development` (e.g. local `wrangler dev` with that var).
+- Logs one JSON line per run (`job: te_backfill_scheduled`); use
+  `npx wrangler tail` after setting `TE_BACKFILL_SCHEDULED_ENABLED=true`.
+- Does **not** consume Follow Up Boss API quota.
+
 ## Troubleshooting
 
 - **Webhooks aren't firing**: `npx wrangler tail` and look for the
@@ -209,7 +229,8 @@ Visit `https://isa-web.theperry.group/` (primary) or
   redeploy.
 - **Cron isn't running locally**: Miniflare doesn't trigger crons by default.
   Use `npx wrangler dev --test-scheduled`, then visit
-  `http://localhost:8787/__scheduled`.
+  `http://localhost:8787/__scheduled` (with multiple crons, Wrangler may invoke
+  them in sequence — TE backfill still no-ops unless you override vars).
 - **D1 row counts drift**: query directly with
   `npx wrangler d1 execute fub-isa --remote --command "SELECT COUNT(*) FROM tag_events"`.
 

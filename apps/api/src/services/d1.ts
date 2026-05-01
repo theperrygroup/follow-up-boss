@@ -514,4 +514,195 @@ export class Db {
       .run();
     return r.meta?.changes ?? 0;
   }
+
+  /**
+   * Upserts a FUB appointment row. `outcome_class` is resolved from
+   * `appointment_outcome_map` at write time so the funnel SQL only has
+   * to read one column. Unmapped outcomes land as `NULL`, surfacing in
+   * the warnings panel so a manager can complete the catalog.
+   */
+  async upsertAppointment(args: {
+    fubAppointmentId: number;
+    fubPersonId: number;
+    typeId: number | null;
+    outcomeId: number | null;
+    startsAt: string;
+    endsAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+    raw: unknown;
+  }): Promise<void> {
+    let outcomeClass: string | null = null;
+    if (args.outcomeId != null) {
+      const row = await this.env.DB.prepare(
+        `SELECT outcome_class FROM appointment_outcome_map WHERE outcome_id = ?`,
+      )
+        .bind(args.outcomeId)
+        .first<{ outcome_class: string | null }>();
+      const cls = row?.outcome_class ?? null;
+      outcomeClass = cls && cls !== "unmapped" ? cls : null;
+    }
+
+    await this.env.DB.prepare(
+      `INSERT INTO fub_appointments (
+         fub_appointment_id, fub_person_id, type_id, outcome_id, outcome_class,
+         starts_at, ends_at, created_at, updated_at, raw_json
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(fub_appointment_id) DO UPDATE SET
+         fub_person_id = excluded.fub_person_id,
+         type_id       = COALESCE(excluded.type_id, fub_appointments.type_id),
+         outcome_id    = excluded.outcome_id,
+         outcome_class = excluded.outcome_class,
+         starts_at     = excluded.starts_at,
+         ends_at       = excluded.ends_at,
+         updated_at    = excluded.updated_at,
+         raw_json      = excluded.raw_json`,
+    )
+      .bind(
+        args.fubAppointmentId,
+        args.fubPersonId,
+        args.typeId,
+        args.outcomeId,
+        outcomeClass,
+        args.startsAt,
+        args.endsAt,
+        args.createdAt,
+        args.updatedAt,
+        JSON.stringify(args.raw),
+      )
+      .run();
+  }
+
+  async upsertDeal(args: {
+    fubDealId: number;
+    fubPersonId: number;
+    pipelineId: number | null;
+    pipelineStageId: number | null;
+    status: string | null;
+    commissionValue: number | null;
+    closedAt: string | null;
+    createdAt: string;
+    updatedAt: string;
+    raw: unknown;
+  }): Promise<void> {
+    let stageClass: string | null = null;
+    if (args.pipelineStageId != null) {
+      const row = await this.env.DB.prepare(
+        `SELECT stage_class FROM pipeline_stage_map WHERE pipeline_stage_id = ?`,
+      )
+        .bind(args.pipelineStageId)
+        .first<{ stage_class: string | null }>();
+      const cls = row?.stage_class ?? null;
+      stageClass = cls && cls !== "unmapped" ? cls : null;
+    }
+
+    await this.env.DB.prepare(
+      `INSERT INTO fub_deals (
+         fub_deal_id, fub_person_id, pipeline_id, pipeline_stage_id, pipeline_stage_class,
+         status, commission_value, closed_at, created_at, updated_at, raw_json
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(fub_deal_id) DO UPDATE SET
+         fub_person_id        = excluded.fub_person_id,
+         pipeline_id          = COALESCE(excluded.pipeline_id, fub_deals.pipeline_id),
+         pipeline_stage_id    = excluded.pipeline_stage_id,
+         pipeline_stage_class = excluded.pipeline_stage_class,
+         status               = excluded.status,
+         commission_value     = excluded.commission_value,
+         closed_at            = COALESCE(excluded.closed_at, fub_deals.closed_at),
+         updated_at           = excluded.updated_at,
+         raw_json             = excluded.raw_json`,
+    )
+      .bind(
+        args.fubDealId,
+        args.fubPersonId,
+        args.pipelineId,
+        args.pipelineStageId,
+        stageClass,
+        args.status,
+        args.commissionValue,
+        args.closedAt,
+        args.createdAt,
+        args.updatedAt,
+        JSON.stringify(args.raw),
+      )
+      .run();
+  }
+
+  async getLastSeenAssignedUserId(fubPersonId: number): Promise<number | null> {
+    const row = await this.env.DB.prepare(
+      `SELECT last_seen_assigned_user_id AS id FROM leads WHERE fub_person_id = ?`,
+    )
+      .bind(fubPersonId)
+      .first<{ id: number | null }>();
+    return typeof row?.id === "number" ? row.id : null;
+  }
+
+  async appendLeadStageEvent(args: {
+    fubPersonId: number;
+    fromStage: string | null;
+    toStage: string;
+    occurredAt: string;
+    eventId: string | null;
+    raw: unknown;
+  }): Promise<void> {
+    let toStageClass: string | null = null;
+    {
+      const row = await this.env.DB.prepare(
+        `SELECT stage_class FROM lead_stage_map WHERE stage_name = ?`,
+      )
+        .bind(args.toStage)
+        .first<{ stage_class: string | null }>();
+      const cls = row?.stage_class ?? null;
+      toStageClass = cls && cls !== "unmapped" ? cls : null;
+    }
+    await this.env.DB.prepare(
+      `INSERT INTO lead_stage_events (
+         fub_person_id, from_stage, to_stage, to_stage_class, occurred_at, event_id, raw_json
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(event_id) DO NOTHING`,
+    )
+      .bind(
+        args.fubPersonId,
+        args.fromStage,
+        args.toStage,
+        toStageClass,
+        args.occurredAt,
+        args.eventId,
+        JSON.stringify(args.raw),
+      )
+      .run();
+  }
+
+  /**
+   * Records an assignment change. Caller is responsible for detecting that
+   * `assignedUserId` actually differs from the prior value (we can't compare
+   * here without a fresh read, so keep this dumb: append-on-call). The
+   * `previous_user_id` column is for reporting; the funnel reads the
+   * **latest** row for each person.
+   */
+  async appendLeadAssignment(args: {
+    fubPersonId: number;
+    assignedUserId: number | null;
+    previousUserId: number | null;
+    changedAt: string;
+    source?: string;
+  }): Promise<void> {
+    await this.env.DB.prepare(
+      `INSERT INTO lead_assignments (
+         fub_person_id, assigned_user_id, previous_user_id, changed_at, source
+       )
+       VALUES (?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        args.fubPersonId,
+        args.assignedUserId,
+        args.previousUserId,
+        args.changedAt,
+        args.source ?? "peopleUpdated",
+      )
+      .run();
+  }
 }

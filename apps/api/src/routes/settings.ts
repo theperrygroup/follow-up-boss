@@ -96,6 +96,25 @@ function validateSettingValue(
         return { ok: false, error: "expected boolean" };
       }
       return { ok: true, value: raw };
+    case "funnelEntryDedupRule":
+      if (
+        typeof raw !== "string" ||
+        !["live_wins", "handoff_wins", "count_both"].includes(raw)
+      ) {
+        return {
+          ok: false,
+          error: "expected one of live_wins | handoff_wins | count_both",
+        };
+      }
+      return { ok: true, value: raw };
+    case "funnelHandoffAssignmentWindowMinutes":
+      return validateNonNegativeInt(raw, 0, 24 * 60 * 30);
+    case "funnelHandoffRetentionMinutesForAccepted":
+      return validateNonNegativeInt(raw, 0, 24 * 60 * 30);
+    default: {
+      const _missing: never = key;
+      return { ok: false, error: `unsupported settings key: ${String(_missing)}` };
+    }
   }
 }
 

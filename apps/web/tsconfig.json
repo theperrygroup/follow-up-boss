@@ -7,7 +7,7 @@
     "noEmit": true,
     "moduleResolution": "Bundler",
     "module": "ESNext",
-    "types": ["node", "vite/client"],
+    "types": ["node", "vite/client", "vitest/globals", "@testing-library/jest-dom"],
     "paths": {
       "@fub-isa/shared": ["../../packages/shared/src/index.ts"],
       "@fub-isa/shared/*": ["../../packages/shared/src/*"]

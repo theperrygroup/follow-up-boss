@@ -109,12 +109,18 @@ export async function backfillTransferEventsFromTagLog(
     isaIds?: number[];
     dryRun?: boolean;
     restrictToActiveIsaRoster?: boolean;
+    /** Cap inserts per run (scheduled jobs); does not change dry-run candidate count. */
+    maxInserts?: number;
   },
 ): Promise<TransferEventsBackfillResult> {
   const filterIsaIds = (options.isaIds ?? []).filter((id) => Number.isInteger(id));
   const restrictToActiveIsaRoster = options.restrictToActiveIsaRoster ?? true;
   const dryRun = options.dryRun ?? false;
   const { fromIso, toIso } = options;
+  const maxInserts =
+    options.maxInserts !== undefined && Number.isFinite(options.maxInserts) && options.maxInserts > 0
+      ? Math.floor(options.maxInserts)
+      : undefined;
 
   const { sql, successfulTransferFoCteBinds } = buildGapSelectSql(
     filterIsaIds,
@@ -126,19 +132,24 @@ export async function backfillTransferEventsFromTagLog(
     .bind(...binds)
     .all<{ fub_person_id: number; isa_user_id: number; first_at: string }>();
   const candidates = res.results ?? [];
+  const candidatesTotal = candidates.length;
 
-  if (dryRun || candidates.length === 0) {
+  if (dryRun || candidatesTotal === 0) {
     return {
       from: fromIso,
       to: toIso,
       dryRun,
       restrictToActiveIsaRoster,
-      candidates: candidates.length,
+      candidates: candidatesTotal,
       inserted: 0,
     };
   }
 
-  const statements = candidates.map((row) => {
+  const toInsert =
+    maxInserts !== undefined ? candidates.slice(0, maxInserts) : candidates;
+  const truncated = toInsert.length < candidatesTotal;
+
+  const statements = toInsert.map((row) => {
     const snapshot = JSON.stringify({
       source: "backfill_tag_event_log",
       fub_person_id: row.fub_person_id,
@@ -165,7 +176,8 @@ export async function backfillTransferEventsFromTagLog(
     to: toIso,
     dryRun: false,
     restrictToActiveIsaRoster,
-    candidates: candidates.length,
+    candidates: candidatesTotal,
     inserted,
+    ...(truncated ? { truncated: true } : {}),
   };
 }

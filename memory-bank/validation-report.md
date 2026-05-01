@@ -171,43 +171,46 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
     hourly totals can **differ** from tile totals when credits involve inactive
     roster rows.
 
-### `quality_funnel` — Transfer Quality Funnel _(status: watch)_
+### `transfer_handoff_funnel` — Transfer & handoff performance funnel _(status: watch)_
 
-- **Intent.** Measure whether ISAs are sending high-quality transfers
-  across a 12-stage funnel.
-- **Shows.**
-  - **Stages 1-4 (verified):** `transfer_made`, `connected_to_agent`,
-    `accepted_by_agent`, `qualifying_call`. These compute live counts
-    and a per-day OLS trend from D1.
-  - **Stages 5-12 (pending):** Render a "Pending FUB ingestion"
-    placeholder with a `hint` and a `source` description from the
-    `quality_stages` catalog (seeded by migration
-    `0007_quality_stage_catalog.sql`). The funnel is honest about not
-    having the data yet rather than silently rendering `0%`.
-- **Formula.**
-  - `qualifying_call = accepted_by_agent` rows whose linked `calls`
-    have `MAX(duration_seconds) >= settings.minCallDurationSeconds`.
+- **Intent.** Track every live transfer **and** handoff from ISA entry
+  through receiving-agent acceptance, qualifying call, appointment,
+  in-contract, close, and commission. Replaces the legacy "Transfer
+  Quality Funnel" (decommissioned 2026-04-30) so a single canonical
+  funnel covers both entry kinds and every downstream pipeline stage.
+- **Shows.** Combined cohort = first-occurrence in range of
+  `ISA_TRANSFER_SUCCESSFUL` (live) **OR** `ISA-HANDOFF` (handoff),
+  deduplicated per the configurable `funnelEntryDedupRule`. 12 stages
+  rendered with per-ISA color segments and live/handoff micro-bands.
+  Debug surfaces: `GET /api/admin/transfer-handoff-funnel-diagnostics`
+  + `GET /api/admin/funnel-warnings`.
+- **Formula.** Cohort built from `tag_event_log` with the same active-
+  ISA / re-attribution semantics as Pace. Each cohort person is
+  evaluated against the 12 stages in order; the funnel guarantees
+  `count[N+1] <= count[N]` (any violation is surfaced as a
+  `negative_funnel_step` warning). Stages 1-4 use `tag_event_log` +
+  `transfer_events` + `lead_assignments` + `calls`; stages 5-11 use
+  `fub_appointments` + `fub_deals` (with `pipeline_stage_map` /
+  `appointment_outcome_map` fallbacks); stage 12 uses
+  `lead_stage_events` with `to_stage_class IN ('reactivated')` after
+  a `closed_won` or `closed_lost`.
 - **Caveats.**
-  - Stages 5-12 require ingestion of FUB appointments, deals, and
-    lifecycle events; the backlog item to subscribe to those webhooks
-    is the trigger for promoting them from `pending` to `verified`.
-  - **TE join contract (2026-04-30 fix):** `transfer_events` rows for
-    cohort persons are loaded keyed only on `fub_person_id`. The
-    cohort's `requireActiveIsa: true` is the single active-ISA gate.
-    The prior `INNER JOIN isas src ON te.isa_user_id … active = 1`
-    (and the `te.isa_user_id IN (chips)` filter) was removed because
-    `te.isa_user_id` is the literal at-write-time assignee — often
-    FUB's post-transfer receiving agent (auto-upserted as `active = 0`)
-    or a now-inactive ISA — while the cohort uses the read-time
-    `buildCteFragment` re-attribution to the active-ISA caller. The
-    old contract dropped every TE row in those cases, surfacing as
-    "stage 1 high, stages 2-4 = 0" in production.
-  - Stage attribution joins stage-1 first-occurrence rows from
-    `tag_event_log` to `transfer_events` on
-    `(person_id, day-in-APP_TZ)`; if both events fired across midnight
-    in tz the row may attach to the wrong day. This is acceptable for
-    the funnel because the funnel reports counts per range, not
-    per-day rates, but it is documented here for completeness.
+  - Source-table coverage relies on the FUB webhook subscriptions
+    `appointmentsCreated`/`Updated`, `dealsCreated`/`Updated`,
+    `peopleStageUpdated` (registered by `register-webhooks.mjs`). The
+    hourly `sweepFunnelOutcomes` cron is the safety-net — see
+    `/api/admin/transfer-handoff-funnel-diagnostics.webhook_freshness`
+    if a stage is unexpectedly empty.
+  - Map coverage warnings (`unmapped_pipeline_stage`,
+    `unmapped_lead_stage`, `unmapped_appointment_outcome`) appear in
+    the warnings pill until a manager visits Settings → Funnel maps
+    and assigns each id/name to a class. Unmapped rows never advance
+    a person silently to a downstream stage.
+  - Settings: `minCallDurationSeconds`, `qaApprovedRequiredForFunnel`,
+    `funnelEntryDedupRule`, `funnelHandoffAssignmentWindowMinutes`,
+    `funnelHandoffRetentionMinutesForAccepted` are echoed on the
+    funnel response so the UI tooltip can show the exact rules in
+    effect.
 
 ### `settings_layer` — Global settings layer _(status: ok)_
 

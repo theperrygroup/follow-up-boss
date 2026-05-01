@@ -1,4 +1,7 @@
 import type { IsaTag } from "./tags.js";
+import type { PaceChartMetric } from "./pace-metric.js";
+
+export type { PaceChartMetric };
 
 export type Granularity = "hour" | "day";
 
@@ -109,6 +112,10 @@ export interface PaceResponse {
   buckets: string[];
   series: PaceSeries[];
   team: TeamPaceSeries;
+  /** Successful vs handoff first-occurrence stream. */
+  paceMetric: PaceChartMetric;
+  /** When false, UI must not frame thresholds as goals for this metric. */
+  thresholdBandsApplicable: boolean;
   thresholds: {
     minDailyTransfers: number;
     targetDailyTransfers: number;
@@ -328,6 +335,8 @@ export interface TransferEventsBackfillResult {
   candidates: number;
   /** Rows written when `apply` is true; always 0 on dry run. */
   inserted: number;
+  /** True when `maxInserts` capped applied inserts below `candidates`. */
+  truncated?: boolean;
 }
 
 /**
@@ -399,54 +408,131 @@ export interface HourlyHeatmapResponse {
 }
 
 /**
- * Quality-funnel response. The `stages` array preserves the catalog
- * ordering from the `quality_stages` D1 table. Verified stages emit
- * a numeric `count`, conversion rate from previous, and an OLS trend
- * slope/direction across the range's calendar days. Pending stages
- * emit `count = null` and an explanatory `hint`/`source` so the UI
- * can render a "Pending FUB ingestion" badge instead of a fake
- * number.
+ * Transfer & handoff performance funnel — replacement response shape.
+ *
+ * Cohort = first-occurrence in range of `ISA_TRANSFER_SUCCESSFUL` (live)
+ * OR `ISA-HANDOFF` (handoff), deduplicated per the configured
+ * `funnelEntryDedupRule` (default: `live_wins`). Stages are computed
+ * per-person with a strict monotonicity invariant: `count[N+1] <= count[N]`
+ * (a violation surfaces in the warnings panel).
  */
-export type QualityStageStatus = "verified" | "pending";
+export type FunnelEntryKind = "live" | "handoff" | "both";
 
-export interface QualityStage {
+export type FunnelStageStatus = "verified" | "unmapped" | "pending";
+
+export interface FunnelByIsaSegment {
+  isa_user_id: number;
+  isa_name: string | null;
+  count: number;
+  count_live: number;
+  count_handoff: number;
+}
+
+export interface FunnelStage {
   ord: number;
   key: string;
   label: string;
-  status: QualityStageStatus;
+  status: FunnelStageStatus;
   hint: string;
   source: string;
-  count: number | null;
+  count: number;
+  count_live: number;
+  count_handoff: number;
   rate_from_previous: number | null;
-  trend_slope: number | null;
-  trend_direction: TrendDirection | null;
+  rate_from_entry: number | null;
+  byIsa: FunnelByIsaSegment[];
 }
 
-export interface QualityFunnelResponse {
+export interface TransferHandoffFunnelResponse {
   from: string;
   to: string;
+  entry_kind: FunnelEntryKind;
+  cohort_total: number;
+  cohort_total_live: number;
+  cohort_total_handoff: number;
+  /** Manager-configurable dedup rule actually applied (echoed for the UI tooltip). */
+  entry_dedup_rule: "live_wins" | "handoff_wins" | "count_both";
   min_call_duration_seconds: number;
-  qa_approved_required: boolean;
-  stages: QualityStage[];
+  handoff_assignment_window_minutes: number;
+  handoff_retention_minutes_for_accepted: number;
+  stages: FunnelStage[];
+  /** Distinct ISAs represented across the cohort, in display order. */
+  isas: Array<{ isa_user_id: number; isa_name: string | null; total: number }>;
 }
 
-/** GET /api/admin/quality-funnel-diagnostics — cohort anchor breakdown (debug). */
-export interface QualityFunnelDiagnostics {
+export interface FunnelCohortPerson {
+  fub_person_id: number;
+  isa_user_id: number | null;
+  isa_name: string | null;
+  entry_kind: "live" | "handoff";
+  entry_at: string;
+  current_pipeline_stage: string | null;
+  current_lead_stage: string | null;
+}
+
+export interface FunnelCohortResponse {
+  from: string;
+  to: string;
+  stage_key: string;
+  rows: FunnelCohortPerson[];
+}
+
+export type FunnelWarningKind =
+  | "unmapped_pipeline_stage"
+  | "unmapped_lead_stage"
+  | "unmapped_appointment_outcome"
+  | "cohort_without_assignment"
+  | "negative_funnel_step"
+  | "stale_webhook_pipeline"
+  | "commission_without_close"
+  | "close_without_in_contract";
+
+export interface FunnelWarning {
+  kind: FunnelWarningKind;
+  count: number;
+  /** Sample primary keys (max 25) so the modal can deep-link without a second fetch. */
+  sample_ids: Array<string | number>;
+  detail: string;
+}
+
+export interface FunnelWarningsResponse {
+  from: string;
+  to: string;
+  warnings: FunnelWarning[];
+}
+
+export interface TransferHandoffFunnelDiagnostics {
   from: string;
   to: string;
   cohort_rule: string;
-  anchor_window_ms: number;
-  transfer_events_rows_for_cohort_persons: number;
-  stage1_transfer_made: number;
-  persons_with_anchor_transfer: number;
-  persons_without_anchor_transfer: number;
-  anchor_with_agent_id: number;
-  anchor_monitoring_or_stale_no_agent: number;
-  connected_to_agent: number;
-  accepted_by_agent: number;
-  qualifying_call: number;
-  min_call_duration_seconds: number;
-  qa_approved_required: boolean;
+  cohort_total: number;
+  cohort_total_live: number;
+  cohort_total_handoff: number;
+  /** Per-source-table row counts for the range (sanity check ingestion is wired). */
+  source_table_rows: {
+    fub_appointments: number;
+    fub_deals: number;
+    lead_stage_events: number;
+    lead_assignments: number;
+    transfer_events: number;
+    calls: number;
+  };
+  map_coverage: {
+    pipeline_stage_map_total: number;
+    pipeline_stage_map_unmapped: number;
+    lead_stage_map_total: number;
+    lead_stage_map_unmapped: number;
+    appointment_outcome_map_total: number;
+    appointment_outcome_map_unmapped: number;
+  };
+  webhook_freshness: {
+    /** Newest received_at per webhook event we care about; null if never received. */
+    appointmentsCreated: string | null;
+    appointmentsUpdated: string | null;
+    dealsCreated: string | null;
+    dealsUpdated: string | null;
+    peopleStageUpdated: string | null;
+  };
 }
 
 export interface TransferReconciliation {
