@@ -89,12 +89,13 @@ export async function buildValidationReport(
       intent:
         "Reveal which hours-of-day each ISA is most productive in, plus directional trend across the range.",
       shows:
-        "Rows = ISAs, columns = hour-of-day (0..23). Cell value = transfer (or all-tag-touch) count in that hour. Cell triangle = OLS slope sign over the range's calendar days.",
+        "Rows = ISAs, columns = hour-of-day (0..23). Cell value = first-occurrence-in-range count for the selected metric in that hour (9-value metric= contract; SPA shows 8–20 only). Cell triangle = OLS slope sign over the range's calendar days.",
       formula:
         "Hour bucketing uses `Intl.DateTimeFormat` against `APP_TZ` so DST is correct. Per-cell trend = olsTrend(per_day_xs, per_day_count_for_(isa, hour)).",
       caveats: [
         "Triangles only render when the range includes ≥ 2 calendar days.",
-        "Metric toggle (successful vs touches) is sent as a backend query param; both modes read first-occurrence rows from tag_event_log (ISA_TRANSFER_SUCCESSFUL only vs workflow tags: ISA-VIEWED, ISA-WORKING, ISA-RECYCLE, ISA-HANDOFF).",
+        "Metric dropdown is sent as a backend query param (`metric=`); all values read first-occurrence rows from tag_event_log with active ISA scope (`isas.active = 1`). Per-KPI values (1 tag each): successful, attempted_unavailable, unsuccessful, working, recycled, viewed, handoff. Aggregates: `all` (all 7 ISA_TAGS — one lead can count toward multiple tags) and legacy `touches` (4 workflow tags). Unknown `metric` falls back to successful.",
+        "KPI summary tiles use roster join without the active ISA guard; heatmap counts can diverge from tiles when attribution hits inactive roster rows.",
       ],
     },
     {

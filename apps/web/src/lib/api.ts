@@ -1,4 +1,5 @@
 import type {
+  HeatmapMetric,
   HourlyHeatmapResponse,
   IsaRow,
   KpiSummary,
@@ -261,7 +262,7 @@ export const api = {
   hourlyHeatmap(opts: {
     from: string;
     to: string;
-    metric?: "successful" | "touches";
+    metric?: HeatmapMetric;
     isaIds?: number[];
   }): Promise<HourlyHeatmapResponse> {
     const sp = new URLSearchParams({ from: opts.from, to: opts.to });

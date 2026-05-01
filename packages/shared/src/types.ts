@@ -360,10 +360,27 @@ export interface HeatmapRow {
   cells: HeatmapCell[];
 }
 
+/**
+ * Heatmap metric selector. Seven per-KPI values mirror the KPI strip
+ * (`KpiTooltipKey`): each maps 1:1 to a canonical `IsaTag`. Aggregates:
+ *  - `all`      → all 7 `ISA_TAGS`
+ *  - `touches`  → legacy 4 workflow tags (`ISA_HEATMAP_TOUCH_TAGS`)
+ */
+export type HeatmapMetric =
+  | "all"
+  | "successful"
+  | "attempted_unavailable"
+  | "unsuccessful"
+  | "working"
+  | "recycled"
+  | "viewed"
+  | "handoff"
+  | "touches";
+
 export interface HourlyHeatmapResponse {
   from: string;
   to: string;
-  metric: "successful" | "touches";
+  metric: HeatmapMetric;
   hour_totals: number[];
   rows: HeatmapRow[];
   settings: { minDailyTransfers: number; targetDailyTransfers: number };

@@ -15,14 +15,17 @@
  */
 
 import type { Env } from "../env.js";
-import type { TrendDirection } from "@fub-isa/shared/types";
+import type { HeatmapMetric, TrendDirection } from "@fub-isa/shared/types";
+import { METRIC_TO_TAGS } from "@fub-isa/shared";
 import { classifyTrend, olsTrend, type Numlike } from "../lib/series.js";
 import { loadSettings } from "./settings.js";
 import {
   selectFirstOccurrenceRows,
   type FirstOccurrenceRow,
 } from "./tag-events-log.js";
-import { ISA_HEATMAP_TOUCH_TAGS } from "@fub-isa/shared/tags";
+
+export type { HeatmapMetric };
+export { METRIC_TO_TAGS };
 
 export interface HeatmapCell {
   hour: number;
@@ -41,15 +44,13 @@ export interface HeatmapRow {
 export interface HeatmapResponse {
   from: string;
   to: string;
-  metric: "successful" | "touches";
+  metric: HeatmapMetric;
   /** Total contributions per hour across all returned ISAs. */
   hour_totals: number[];
   rows: HeatmapRow[];
   /** Settings echo so the UI can render thresholds if it wants. */
   settings: { minDailyTransfers: number; targetDailyTransfers: number };
 }
-
-export type HeatmapMetric = "successful" | "touches";
 
 export interface HeatmapInput {
   fromIso: string;
@@ -68,18 +69,16 @@ export async function computeHourlyHeatmap(
 
   // Sourced from `tag_event_log` under first-occurrence semantics so a
   // remove/re-add cycle on a historical tag can't shift the cell into
-  // today's hour. For `metric = "touches"` we count first occurrences
-  // across workflow tags only (`ISA_HEATMAP_TOUCH_TAGS` — excludes
-  // `ISA_TRANSFER_*` outcomes); for `metric = "successful"` we restrict to
-  // `ISA_TRANSFER_SUCCESSFUL`.
+  // today's hour. `METRIC_TO_TAGS` maps each dropdown value to the exact
+  // tag (per-KPI) or tag list (`all` = every `ISA_TAG`, `touches` = the
+  // four workflow tags) that `selectFirstOccurrenceRows` should filter on.
+  const tagFilter = METRIC_TO_TAGS[input.metric] ?? METRIC_TO_TAGS.successful;
   const rawRows: FirstOccurrenceRow[] = await selectFirstOccurrenceRows(
     env,
     {
       fromIso: input.fromIso,
       toIso: input.toIso,
-      ...(input.metric === "successful"
-        ? { tag: "ISA_TRANSFER_SUCCESSFUL" }
-        : { tags: ISA_HEATMAP_TOUCH_TAGS }),
+      ...tagFilter,
     },
     {
       isaIds: filterIsaIds,

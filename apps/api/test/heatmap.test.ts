@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { parseHeatmapMetric } from "@fub-isa/shared";
 import { computeHourlyHeatmap } from "../src/services/heatmap.js";
+import { statsRoute } from "../src/routes/stats.js";
 import type { Env } from "../src/env.js";
 
 interface TagEvent {
@@ -313,6 +315,85 @@ describe("computeHourlyHeatmap", () => {
     expect(cells[7]!.count).toBe(0);
   });
 
+  it('metric "all" aggregates across outcome and workflow tags', async () => {
+    const env = makeEnv({
+      tagEvents: [
+        {
+          occurred_at: "2026-04-20T07:00:00Z",
+          isa_user_id: 1,
+          isa_name: "Alex",
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 101,
+        },
+        {
+          occurred_at: "2026-04-20T07:05:00Z",
+          isa_user_id: 1,
+          isa_name: "Alex",
+          tag: "ISA_TRANSFER_UNSUCCESSFUL",
+          fub_person_id: 102,
+        },
+        {
+          occurred_at: "2026-04-20T07:10:00Z",
+          isa_user_id: 1,
+          isa_name: "Alex",
+          tag: "ISA-WORKING",
+          fub_person_id: 103,
+        },
+        {
+          occurred_at: "2026-04-20T07:15:00Z",
+          isa_user_id: 1,
+          isa_name: "Alex",
+          tag: "ISA-RECYCLE",
+          fub_person_id: 104,
+        },
+      ],
+    });
+    const out = await computeHourlyHeatmap(env, {
+      fromIso: FROM,
+      toIso: TO,
+      metric: "all",
+    });
+    expect(out.metric).toBe("all");
+    expect(out.rows[0]!.cells[7]!.count).toBe(4);
+    expect(out.hour_totals[7]).toBe(4);
+  });
+
+  it('per-KPI metric "recycled" counts only ISA-RECYCLE rows', async () => {
+    const env = makeEnv({
+      tagEvents: [
+        {
+          occurred_at: "2026-04-20T07:00:00Z",
+          isa_user_id: 1,
+          isa_name: "Alex",
+          tag: "ISA-RECYCLE",
+          fub_person_id: 201,
+        },
+        {
+          occurred_at: "2026-04-20T07:05:00Z",
+          isa_user_id: 1,
+          isa_name: "Alex",
+          tag: "ISA-WORKING",
+          fub_person_id: 202,
+        },
+        {
+          occurred_at: "2026-04-20T07:10:00Z",
+          isa_user_id: 1,
+          isa_name: "Alex",
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 203,
+        },
+      ],
+    });
+    const out = await computeHourlyHeatmap(env, {
+      fromIso: FROM,
+      toIso: TO,
+      metric: "recycled",
+    });
+    expect(out.metric).toBe("recycled");
+    expect(out.rows[0]!.cells[7]!.count).toBe(1);
+    expect(out.rows[0]!.total).toBe(1);
+  });
+
   /**
    * Dashboard KPI heatmap scopes to active ISAs (`isas.active = 1`) like pace/leaderboard.
    */
@@ -346,5 +427,49 @@ describe("computeHourlyHeatmap", () => {
     const row2 = out.rows.find((r) => r.isa_user_id === 2);
     expect(row1?.cells[7]!.count).toBe(1);
     expect(row2).toBeUndefined();
+  });
+});
+
+describe("parseHeatmapMetric", () => {
+  it("defaults unknown, empty, whitespace, and prototype keys to successful", () => {
+    expect(parseHeatmapMetric(undefined)).toBe("successful");
+    expect(parseHeatmapMetric(null)).toBe("successful");
+    expect(parseHeatmapMetric("")).toBe("successful");
+    expect(parseHeatmapMetric("   ")).toBe("successful");
+    expect(parseHeatmapMetric("not-a-metric")).toBe("successful");
+    expect(parseHeatmapMetric("__proto__")).toBe("successful");
+    expect(parseHeatmapMetric("constructor")).toBe("successful");
+  });
+
+  it("accepts known metrics after trim", () => {
+    expect(parseHeatmapMetric("  handoff  ")).toBe("handoff");
+    expect(parseHeatmapMetric("all")).toBe("all");
+    expect(parseHeatmapMetric("touches")).toBe("touches");
+  });
+});
+
+describe("GET /hourly-heatmap", () => {
+  it("echoes metric successful when metric query is unknown", async () => {
+    const env = makeEnv({ tagEvents: [] });
+    const res = await statsRoute.request(
+      `http://local/hourly-heatmap?from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&metric=nope`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { metric: string };
+    expect(body.metric).toBe("successful");
+  });
+
+  it("echoes metric successful for metric=__proto__", async () => {
+    const env = makeEnv({ tagEvents: [] });
+    const res = await statsRoute.request(
+      `http://local/hourly-heatmap?from=${encodeURIComponent(FROM)}&to=${encodeURIComponent(TO)}&metric=__proto__`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { metric: string };
+    expect(body.metric).toBe("successful");
   });
 });

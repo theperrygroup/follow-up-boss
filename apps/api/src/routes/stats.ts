@@ -25,7 +25,9 @@ import {
   computeReceivingAgentLeaderboard,
   enrichAgentRowsWithPace,
 } from "../services/receiving-agent-leaderboard.js";
-import { computeHourlyHeatmap, type HeatmapMetric } from "../services/heatmap.js";
+import { computeHourlyHeatmap } from "../services/heatmap.js";
+import { parseHeatmapMetric } from "@fub-isa/shared";
+import type { HeatmapMetric } from "@fub-isa/shared/types";
 import { computeQualityFunnel } from "../services/quality-funnel.js";
 import {
   computeIsaLeaderboardCounts,
@@ -778,11 +780,15 @@ statsRoute.get("/pace", async (c) => {
  * `min`/`target` thresholds without an extra round-trip.
  *
  * Query params:
- *  - `from`, `to`           ISO range, clamped via `clampRange`
- *  - `isaIds`               comma-separated FUB user ids (optional)
- *  - `metric=successful|touches`   defaults to "successful"
- *        (`successful` → ISA_TRANSFER_SUCCESSFUL only; `touches` → workflow
- *         tags only: ISA-VIEWED, ISA-WORKING, ISA-RECYCLE, ISA-HANDOFF)
+ *  - `from`, `to`   ISO range, clamped via `clampRange`
+ *  - `isaIds`       comma-separated FUB user ids (optional)
+ *  - `metric`       defaults to "successful". Supported values:
+ *      Per-KPI (1 tag each): `successful`, `attempted_unavailable`,
+ *      `unsuccessful`, `working`, `recycled`, `viewed`, `handoff`.
+ *      Aggregates: `all` (all 7 `ISA_TAGS`),
+ *      `touches` (legacy — 4 workflow tags: ISA-VIEWED, ISA-WORKING,
+ *      ISA-RECYCLE, ISA-HANDOFF).
+ *      Unknown values fall back to `successful`.
  */
 statsRoute.get("/hourly-heatmap", async (c) => {
   const url = new URL(c.req.url);
@@ -797,7 +803,7 @@ statsRoute.get("/hourly-heatmap", async (c) => {
   }
 
   const metricParam = url.searchParams.get("metric");
-  const metric: HeatmapMetric = metricParam === "touches" ? "touches" : "successful";
+  const metric: HeatmapMetric = parseHeatmapMetric(metricParam);
 
   const isaIdsParam = url.searchParams.get("isaIds");
   const filterIsaIds: number[] = [];

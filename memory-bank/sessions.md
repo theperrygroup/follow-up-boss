@@ -11,6 +11,13 @@
 
 ---
 
+### 2026-04-30 — BUILD (heatmap metrics hardening)
+**Built:** [`heatmap-metrics.ts`](packages/shared/src/heatmap-metrics.ts); [`heatmap.ts`](apps/api/src/services/heatmap.ts) / [`stats.ts`](apps/api/src/routes/stats.ts) consume shared map + parser; [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx); validation artifact + ADR touch-up; [`heatmap.test.ts`](apps/api/test/heatmap.test.ts) extensions.
+**Decisions made:** `METRIC_TO_TAGS` + SPA select metadata live in `@fub-isa/shared` ([decisions.md](memory-bank/decisions.md) 2026-04-30 heatmap entry amended).
+**Verification:** Vitest **234/234**; `npm run typecheck`; `npm run build:web`.
+**Left off at:** Ready to deploy when user runs Wrangler/Pages.
+**Next session starts with:** User-prioritized work.
+
 ### 2026-04-30 — BUILD (receiving-agent cohort vs KPI)
 **Built:** [`computeReceivingAgentLeaderboard`](apps/api/src/services/receiving-agent-leaderboard.ts) cohort via [`selectFirstOccurrenceRows`](apps/api/src/services/tag-events-log.ts); [`reconcileTransfers`](apps/api/src/services/reconcile-transfers.ts) `filtered_first` on [`buildCteFragment`](apps/api/src/services/tag-events-log.ts). Test mock bind-order fixes ([`reconcile-transfers.test.ts`](apps/api/test/reconcile-transfers.test.ts), [`validation.test.ts`](apps/api/test/validation.test.ts)).
 **Decisions made:** [decisions.md](memory-bank/decisions.md) 2026-04-30 — no parallel raw-log cohort for successful-tag ISA scope.

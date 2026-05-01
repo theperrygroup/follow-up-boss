@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-import type { HourlyHeatmapResponse } from "@fub-isa/shared/types";
+import {
+  HEATMAP_METRIC_SELECT_STRUCTURE,
+  HEATMAP_METRIC_VALUES,
+  heatmapMetricKindLabel,
+} from "@fub-isa/shared";
+import type { HeatmapMetric, HourlyHeatmapResponse } from "@fub-isa/shared/types";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 
@@ -24,11 +29,12 @@ const VISIBLE_HOURS = Array.from(
  * 24 hours (display still shows 8–20 only). A small triangle in each
  * cell shows the OLS trend for that (ISA, hour) pair across the range.
  *
- * Metric toggle: successful transfers vs workflow tag touches (server-side);
- * ISA filter follows dashboard chips.
+ * Metric selector options come from `@fub-isa/shared` (`HEATMAP_METRIC_SELECT_STRUCTURE`)
+ * so labels stay aligned with KPI tooltips; values match `/api/stats/hourly-heatmap`
+ * `metric=`. ISA filter follows dashboard chips.
  */
 export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
-  const [metric, setMetric] = useState<"successful" | "touches">("successful");
+  const [metric, setMetric] = useState<HeatmapMetric>("successful");
   const [data, setData] = useState<HourlyHeatmapResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,16 +90,34 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
           <select
             id="hm-metric"
             value={metric}
-            onChange={(e) =>
-              setMetric(e.target.value === "touches" ? "touches" : "successful")
-            }
+            onChange={(e) => {
+              const v = e.target.value as HeatmapMetric;
+              setMetric(HEATMAP_METRIC_VALUES.has(v) ? v : "successful");
+            }}
             className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
           >
-            <option value="successful">Successful transfers</option>
-            <option value="touches">All tag touches</option>
+            {HEATMAP_METRIC_SELECT_STRUCTURE.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.options.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
           </select>
         </div>
       </div>
+
+      <p className="border-b border-slate-800 px-3 pb-3 text-[11px] leading-snug text-slate-500">
+        Counts are first tag occurrence per lead in the date range, roster-scoped to{" "}
+        <span className="text-slate-400">active ISAs only</span> (
+        <code className="rounded bg-slate-950 px-1 text-[10px]">isas.active = 1</code>
+        ). <span className="text-slate-400">All KPIs</span> sums events across all seven
+        KPI tags (one lead can count toward multiple tags). Dashboard KPI tiles use a
+        broader roster scope, so hourly totals can differ from tile counts when credits
+        involve inactive roster rows.
+      </p>
 
       <div className="relative overflow-x-auto p-3">
         {loading && !data && (
@@ -241,14 +265,11 @@ function textColor(intensity: number): string {
 
 function tooltip(
   cell: { hour: number; count: number; trend_slope: number | null },
-  metric: "successful" | "touches",
+  metric: HeatmapMetric,
 ): string {
   const slope =
     cell.trend_slope === null ? "n/a" : `${cell.trend_slope.toFixed(3)}/day`;
-  const kind =
-    metric === "successful"
-      ? "successful transfers"
-      : "workflow tag touches";
+  const kind = heatmapMetricKindLabel(metric);
   return `${pad(cell.hour)}:00 — ${cell.count} ${kind}\nTrend slope: ${slope}`;
 }
 

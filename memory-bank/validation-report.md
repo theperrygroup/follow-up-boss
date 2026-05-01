@@ -144,21 +144,30 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
   working-day window); API still returns full `0..23` buckets. **Cell color
   intensity** scales to the **maximum count across all 24 hours** (so brightness
   is comparable to the full dataset); only hours 8–20 are shown in the grid.
-  Cell value = transfer (`metric=successful`) or workflow-tag-touch
-  (`metric=touches`) count in that hour. Cell triangle = OLS slope sign over the
-  range's calendar days.
+  Cell value = **first-occurrence-in-range** count for the selected `metric=` in
+  that hour (see below). Cell triangle = OLS slope sign over the range's calendar
+  days.
+- **`metric=` contract** (`GET /api/stats/hourly-heatmap`). Nine values; unknown
+  or missing → **`successful`** (preserves legacy default). **Per-KPI** (one
+  `IsaTag` each): `successful`, `attempted_unavailable`, `unsuccessful`,
+  `working`, `recycled`, `viewed`, `handoff`. **Aggregates:** `all` — union of
+  all seven KPI tags (one lead can contribute multiple counts across tags);
+  **`touches`** — legacy four workflow tags only (`ISA_HEATMAP_TOUCH_TAGS`,
+  excludes transfer-outcome tags). SPA grouping mirrors `KPI_TOOLTIP_GROUPS`;
+  canonical tag map lives in `@fub-isa/shared` (`METRIC_TO_TAGS`).
 - **Formula.**
   - Hour bucketing uses `Intl.DateTimeFormat` against `APP_TZ` so DST
     is correct.
   - Per-cell trend = `olsTrend(per_day_xs, per_day_count_for_(isa, hour))`.
+  - Data path: `selectFirstOccurrenceRows` on `tag_event_log` with
+    **`requireActiveIsa: true`** (only `isas.active = 1`).
 - **Caveats.**
   - Triangles only render when the range includes ≥ 2 calendar days
     (a single day cannot have a trend).
-  - Metric toggle (successful vs touches) is sent as a backend query
-    param; both modes read first-occurrence rows from `tag_event_log`
-    (`ISA_TRANSFER_SUCCESSFUL` only vs workflow tags `ISA-VIEWED`,
-    `ISA-WORKING`, `ISA-RECYCLE`, `ISA-HANDOFF`), with active ISA roster
-    scope (`isas.active = 1`).
+  - KPI **tiles** (`computeSummaryCounts`) join the ISA roster **without**
+    `isas.active = 1`; heatmap hourly counts **do** require active ISAs. Per-tag
+    hourly totals can **differ** from tile totals when credits involve inactive
+    roster rows.
 
 ### `quality_funnel` — Transfer Quality Funnel _(status: watch)_
 
