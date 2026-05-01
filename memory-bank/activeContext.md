@@ -12,11 +12,17 @@
 - **Git `main`:** **`7fe861f`** — visible **Open in FUB** link in [`FubLeadLink.tsx`](apps/web/src/components/FubLeadLink.tsx) (Transfer detail + Live Feed).
 - **Pages production tail:** **`https://65352898.fub-isa-web.pages.dev`**; custom domain **`https://isa-web.theperry.group`**. Smoke: **`/`** **200**; production JS bundle contains **`Open in FUB`**. Prior same-day Pages snapshot **`https://6ebea946.fub-isa-web.pages.dev`** (full-stack sync at git **`935e297`**) is **superseded** for the SPA asset only; Worker **`b9f98cf0-…`** unchanged.
 
+## Reflection (2026-05-01 — REFLECT, Open in FUB + Pages deploy)
+
+- **Complete:** Visible CRM link ships only through [`FubLeadLink.tsx`](apps/web/src/components/FubLeadLink.tsx) (`href` / `title` = [`fubLeadUrl`](apps/web/src/lib/fub.ts)); mounted from [`TransferTable.tsx`](apps/web/src/components/TransferTable.tsx) and [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx). Repo tip **`3d8eec8`** on **`main`**; **`origin/main`** aligned (`git status` clean). Deploy plan scope respected (Pages only; plan file untouched).
+- **Verified this round:** `npm ci`, `npm run typecheck`, `npm run build:web`, `npm run deploy:web`; prod **`/`** **200** + bundle string **Open in FUB**. Full apps/api Vitest **293** was **not** re-run on the SPA-only deploy path (same risk as any Pages-only publish; acceptable until API/types change).
+- **Honest gaps / follow-ups:** [`apps/web/src/lib/fub.ts`](apps/web/src/lib/fub.ts) FUB host remains account-hardcoded (**`theperry2.followupboss.com`**); multi-tenant or subdomain drift would need env/config. Call **transcripts** still FUB-in-app only (API restriction documented earlier). Operator UX: optional logged-in click test of **Open in FUB** on a real row (automated smoke used curl + bundle grep only).
+
 ## Reflection (2026-05-01 — Cloudflare production sync, current repo)
 
 - **Pre-flight:** **`npm ci`**, **`npm run typecheck`**, **`npm run test`** (apps/api Vitest **293**). Git **`935e297`** on **`main`**.
 - **D1:** **`npm run migrate:remote`** — no pending migrations.
-- **Deploy:** **`deploy:api`** → Worker **`fub-isa-api`** version **`b9f98cf0-9a86-4412-a43f-c68451cac903`** (`https://fub-isa-api.tpg-cloudflare.workers.dev`, `isa-web.theperry.group/api/*`). **`build:web`** + **`deploy:web`** → Pages **`https://6ebea946.fub-isa-web.pages.dev`** (production custom domain **`https://isa-web.theperry.group`**). Smoke: **`GET /healthz`** **200**; **`/`** on custom domain **200**. This publish is the **current** production tail; Worker **`c57a13e4-…`** / Pages **`1c103fba…`** (2026-04-30) and older ids below are **superseded** snapshots.
+- **Deploy:** **`deploy:api`** → Worker **`fub-isa-api`** version **`b9f98cf0-9a86-4412-a43f-c68451cac903`** (`https://fub-isa-api.tpg-cloudflare.workers.dev`, `isa-web.theperry.group/api/*`). **`build:web`** + **`deploy:web`** → Pages **`https://6ebea946.fub-isa-web.pages.dev`** (paired with that Worker push). Smoke: **`GET /healthz`** **200**; **`/`** on custom domain **200**. **Worker `b9f98cf0-…`** remains the **current** API tail at reflect time; **Pages** for **`isa-web.theperry.group`** was **superseded** later the same calendar day by **`65352898`** (**Reflection (2026-05-01 — Pages deploy, Open in FUB SPA)**). Older Worker **`c57a13e4-…`** / Pages **`1c103fba…`** (2026-04-30) are earlier milestones.
 - **SPA (2026-05-01):** Transfer detail + Live Feed — visible **Open in FUB** text link (profile `href` from [`fubLeadUrl`](apps/web/src/lib/fub.ts); full URL on hover via `title`) in [`FubLeadLink.tsx`](apps/web/src/components/FubLeadLink.tsx), replacing icon-only affordance.
 
 ## Reflection (2026-04-30 — BUILD, pace window independence + condition model)
