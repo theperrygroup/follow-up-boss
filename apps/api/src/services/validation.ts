@@ -110,6 +110,7 @@ export async function buildValidationReport(
         "Cohort = first-occurrence ISA_TRANSFER_SUCCESSFUL with same tag_event_log semantics as Pace (re-attribution, active ISAs). Stages 2-3 use the transfer_events row anchored to that first_at: closest transferred_at within 7 days (exact match preferred). qualifying_call = accepted rows with linked calls MAX(duration_seconds) >= settings.minCallDurationSeconds.",
       caveats: [
         "Stages 5-12 are not FUB-sync failures — the Worker does not ingest appointments/deals into D1 yet; copy in migration 0010 describes 'not tracked' vs future ingestion.",
+        "TE rows are matched to cohort persons by `fub_person_id` only; the cohort's `requireActiveIsa: true` is the single active-ISA gate. Replaces the prior `INNER JOIN isas src ON te.isa_user_id … active = 1` (and `te.isa_user_id IN (chips)` filter) which dropped legitimate transfers because `te.isa_user_id` is the literal at-write-time assignee (often FUB's post-transfer receiving agent) while the cohort uses the read-time `buildCteFragment` re-attribution to the active-ISA caller.",
         "If stage 1 is high and 2-4 are zero, check GET /api/admin/quality-funnel-diagnostics: persons_without_anchor_transfer (no TE in 7d of first_at), or anchor still monitoring (no receiving agent).",
       ],
     },

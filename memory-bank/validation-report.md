@@ -191,6 +191,17 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
   - Stages 5-12 require ingestion of FUB appointments, deals, and
     lifecycle events; the backlog item to subscribe to those webhooks
     is the trigger for promoting them from `pending` to `verified`.
+  - **TE join contract (2026-04-30 fix):** `transfer_events` rows for
+    cohort persons are loaded keyed only on `fub_person_id`. The
+    cohort's `requireActiveIsa: true` is the single active-ISA gate.
+    The prior `INNER JOIN isas src ON te.isa_user_id … active = 1`
+    (and the `te.isa_user_id IN (chips)` filter) was removed because
+    `te.isa_user_id` is the literal at-write-time assignee — often
+    FUB's post-transfer receiving agent (auto-upserted as `active = 0`)
+    or a now-inactive ISA — while the cohort uses the read-time
+    `buildCteFragment` re-attribution to the active-ISA caller. The
+    old contract dropped every TE row in those cases, surfacing as
+    "stage 1 high, stages 2-4 = 0" in production.
   - Stage attribution joins stage-1 first-occurrence rows from
     `tag_event_log` to `transfer_events` on
     `(person_id, day-in-APP_TZ)`; if both events fired across midnight

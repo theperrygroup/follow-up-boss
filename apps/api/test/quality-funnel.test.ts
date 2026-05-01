@@ -258,7 +258,7 @@ function makeEnv(state: State, appTz = "UTC"): Env {
             }
             if (
               /FROM transfer_events te/i.test(sql) &&
-              /JOIN isas src/i.test(sql)
+              !/LEFT JOIN calls c/i.test(sql)
             ) {
               const p = bound as unknown[];
               const nums = p.filter(
@@ -267,10 +267,12 @@ function makeEnv(state: State, appTz = "UTC"): Env {
               );
               const personInMatch = sql.match(/fub_person_id IN \(([^)]+)\)/);
               const inlineFilter = parseInlineIsaFilter(sql, "te");
-              const requiresActiveSrc = /src\.active = 1/i.test(sql);
-              const allowedSrcIds = requiresActiveSrc
+              const hasActiveSrcJoin =
+                /JOIN isas src/i.test(sql) && /src\.active = 1/i.test(sql);
+              const allowedSrcIds = hasActiveSrcJoin
                 ? activeIsaIds
                 : rosterIsaIds;
+              const enforceSrcMembership = hasActiveSrcJoin;
 
               if (personInMatch) {
                 const nPerson = personInMatch[1].split(",").length;
@@ -286,7 +288,7 @@ function makeEnv(state: State, appTz = "UTC"): Env {
                   const teIsa = e.isa_user_id ?? 1;
                   return (
                     personChunk.includes(e.fub_person_id) &&
-                    allowedSrcIds.has(teIsa) &&
+                    (!enforceSrcMembership || allowedSrcIds.has(teIsa)) &&
                     (!resolvedIsaFilter || resolvedIsaFilter.has(teIsa))
                   );
                 });
@@ -317,7 +319,7 @@ function makeEnv(state: State, appTz = "UTC"): Env {
                 return (
                   e.transferred_at >= fromIso &&
                   e.transferred_at < toIso &&
-                  allowedSrcIds.has(teIsa) &&
+                  (!enforceSrcMembership || allowedSrcIds.has(teIsa)) &&
                   (!teIsaFilter || teIsaFilter.has(teIsa))
                 );
               });
@@ -808,5 +810,94 @@ describe("computeQualityFunnel", () => {
     const diag = await computeQualityFunnelDiagnostics(env, FROM, TO);
     expect(diag.persons_with_anchor_transfer).toBe(1);
     expect(diag.anchor_monitoring_or_stale_no_agent).toBe(1);
+  });
+
+  /**
+   * Regression: previously, the funnel's TE-load INNER JOIN on
+   * `isas.active = 1` against `te.isa_user_id` dropped legitimate
+   * resolved transfers when FUB had reassigned the lead to the
+   * receiving agent (auto-upserted as `active = 0`) and recorded that
+   * id on the transfer_events row. After the fix, the cohort is the
+   * single active-ISA gate; TE rows are matched by `fub_person_id`
+   * only, so stages 2–4 still count for the cohort person.
+   */
+  it("counts downstream stages even when te.isa_user_id is inactive (FUB post-transfer reassign)", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      isas: [
+        { fub_user_id: 1, active: 1 },
+        { fub_user_id: 999, active: 0 },
+      ],
+      tagEvents: [
+        {
+          fub_person_id: 42,
+          occurred_at: "2026-04-20T10:00:00Z",
+          isa_user_id: 1,
+        },
+      ],
+      transferEvents: [
+        {
+          id: 401,
+          fub_person_id: 42,
+          isa_user_id: 999,
+          transferred_at: "2026-04-20T10:01:00Z",
+          agent_id: 50,
+          status: "resolved",
+          qa_status: "approved",
+        },
+      ],
+      calls: [{ transfer_event_id: 401, duration_seconds: 180 }],
+    });
+    const out = await computeQualityFunnel(env, FROM, TO);
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["connected_to_agent"]!.count).toBe(1);
+    expect(byKey["accepted_by_agent"]!.count).toBe(1);
+    expect(byKey["qualifying_call"]!.count).toBe(1);
+    const diag = await computeQualityFunnelDiagnostics(env, FROM, TO);
+    expect(diag.persons_with_anchor_transfer).toBe(1);
+    expect(diag.anchor_with_agent_id).toBe(1);
+  });
+
+  /**
+   * Regression: chip filter mismatch — the cohort filters by re-attributed
+   * `isa_user_id` (so a chip-selected active ISA admits the cohort person),
+   * but the at-write-time `te.isa_user_id` may differ. The previous
+   * `te.isa_user_id IN (chips)` filter dropped the TE row even though the
+   * cohort person was admitted, zeroing stages 2–4 under chip selection.
+   */
+  it("counts downstream stages under chip filter even when te.isa_user_id differs from the chip", async () => {
+    const env = makeEnv({
+      catalog: DEFAULT_CATALOG,
+      isas: [
+        { fub_user_id: 10, active: 1 },
+        { fub_user_id: 77, active: 0 },
+      ],
+      tagEvents: [
+        {
+          fub_person_id: 55,
+          occurred_at: "2026-04-20T10:00:00Z",
+          isa_user_id: 10,
+        },
+      ],
+      transferEvents: [
+        {
+          id: 501,
+          fub_person_id: 55,
+          isa_user_id: 77,
+          transferred_at: "2026-04-20T10:02:00Z",
+          agent_id: 200,
+          status: "resolved",
+          qa_status: "approved",
+        },
+      ],
+      calls: [{ transfer_event_id: 501, duration_seconds: 120 }],
+    });
+    const out = await computeQualityFunnel(env, FROM, TO, { isaIds: [10] });
+    const byKey = Object.fromEntries(out.stages.map((s) => [s.key, s]));
+    expect(byKey["transfer_made"]!.count).toBe(1);
+    expect(byKey["connected_to_agent"]!.count).toBe(1);
+    expect(byKey["accepted_by_agent"]!.count).toBe(1);
+    expect(byKey["qualifying_call"]!.count).toBe(1);
   });
 });

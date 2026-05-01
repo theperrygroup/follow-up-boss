@@ -130,18 +130,25 @@ function chunkIds(ids: number[], size: number): number[][] {
   return out;
 }
 
+/**
+ * Loads `transfer_events` rows for cohort persons, keyed only on
+ * `fub_person_id`. The cohort coming from `selectFirstOccurrenceRows`
+ * (with `requireActiveIsa: true`) is the active-ISA gate; re-applying
+ * `INNER JOIN isas src ON te.isa_user_id … active = 1` here would drop
+ * legitimate transfers because `te.isa_user_id` is the *literal*
+ * assignee at `openTransferEvent` time (often FUB's post-transfer
+ * receiving agent or a now-inactive auto-upserted user) while the
+ * cohort uses the read-time `buildCteFragment` re-attribution to the
+ * active-ISA caller. Chip filtering is also already applied at the
+ * cohort layer for the same reason — filtering TE rows by
+ * `te.isa_user_id` would mismatch re-attributed credit.
+ */
 async function loadTransferEventsByPerson(
   env: Env,
   personIds: number[],
-  filterIsaIds: number[],
 ): Promise<Map<number, TeRow[]>> {
   const map = new Map<number, TeRow[]>();
   if (personIds.length === 0) return map;
-
-  const transferPlaceholders = filterIsaIds.map(() => "?").join(",");
-  const transferIsaClause = transferPlaceholders
-    ? ` AND te.isa_user_id IN (${transferPlaceholders})`
-    : "";
 
   const chunks = chunkIds(personIds, 80);
   for (const chunk of chunks) {
@@ -154,12 +161,9 @@ async function loadTransferEventsByPerson(
               te.status AS status,
               te.qa_status AS qa_status
        FROM transfer_events te
-       INNER JOIN isas src
-         ON src.fub_user_id = te.isa_user_id AND src.active = 1
-       WHERE te.fub_person_id IN (${ph})
-         ${transferIsaClause}`,
+       WHERE te.fub_person_id IN (${ph})`,
     )
-      .bind(...chunk, ...filterIsaIds)
+      .bind(...chunk)
       .all<TeRow>();
 
     for (const row of rows.results ?? []) {
@@ -244,7 +248,7 @@ async function computeVerifiedStages(
     occurred_at: r.first_at,
   }));
   const personIds = [...new Set(stage1Rows.map((r) => r.person_id))];
-  const teByPerson = await loadTransferEventsByPerson(env, personIds, filterIsaIds);
+  const teByPerson = await loadTransferEventsByPerson(env, personIds);
 
   let teRowsLoaded = 0;
   for (const list of teByPerson.values()) teRowsLoaded += list.length;
