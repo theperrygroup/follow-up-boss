@@ -4,6 +4,10 @@
 
 ## Done
 
+- [x] **BUILD — Audit remediation AUD-001–011 (2026-05-01):** Implemented [audit-remediation-plan-2026-05-01.md](memory-bank/audit-remediation-plan-2026-05-01.md): pond test + QA summary **`active = 1`** joins, **`VITE_FUB_APP_BASE`**, Worker **`messageFromUnknown`**, Python **`verify_fub_webhook_signature`**, **`ci.yml`**, README pytest note, funnel docstring, MCP ImportError logging. Vitest **294** + **8**; **`pytest` 186** passed (dev extras). [activeContext.md](memory-bank/activeContext.md).
+
+- [x] **Full codebase debug sweep + audit ledger (2026-05-01):** Read-only phased audit per [.cursor/plans/full_codebase_debug_sweep_d4ca6176.plan.md](.cursor/plans/full_codebase_debug_sweep_d4ca6176.plan.md). Ledger [audit-2026-05-01.md](memory-bank/audit-2026-05-01.md); remediation plan [audit-remediation-plan-2026-05-01.md](memory-bank/audit-remediation-plan-2026-05-01.md). **Follow-up:** BUILD remediation landed same calendar day (see Done item above).
+
 - [x] **`AUTH_USERS_JSON` overwrite — three accounts (2026-05-01):** Full replace via `printf '%s' '…' | npx wrangler secret put AUTH_USERS_JSON` from `apps/api`; **`john@theperry.group`**, **`john.barry@theperry.group`**, **`isa-auditor@theperry.group`**. Prod smoke: wrong-password **`POST /api/auth/login`** → **401** per email; **`/`** **200**. [activeContext.md](memory-bank/activeContext.md).
 
 - [x] **Cloudflare Pages deploy — Open in FUB SPA (2026-05-01):** SPA-only **`npm run build:web`** + **`npm run deploy:web`**; git **`7fe861f`**. Pages **`https://65352898.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. Smoke **`/`** 200 + bundle string **Open in FUB**. No Worker redeploy. [activeContext.md](memory-bank/activeContext.md).

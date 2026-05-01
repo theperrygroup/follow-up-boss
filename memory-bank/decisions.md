@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-01: Audit remediation — QA summary scoped to active ISAs
+**Decided:** [`computeQaSummary`](apps/api/src/services/qa-summary.ts) **`INNER JOIN isas`** clauses now require **`active = 1`**, matching the 2026-04-27 KPI / leaderboard validity gate (inactive auto-upserts stay off QA rollup).
+**Reason:** Audit **AUD-004** — prior join admitted any `isas` row tied to `te.isa_user_id`, diverging from receiving-agent leaderboard / pace semantics.
+**Rejected alternatives:** Leaving QA inclusive of inactive roster rows (operators expect QA strip to match “real ISA” cohort).
+**Do not suggest:** Dropping the active gate without an ADR — QA is an operator surface tied to curated ISA validity.
+
+### 2026-05-01: Full codebase debug sweep — ledger + severity rubric
+**Decided:** Completed a read-only phased sweep (Python SDK + TS Worker + web SPA + shared + migrations + scripts + CI). All substantive findings are recorded in [memory-bank/audit-2026-05-01.md](memory-bank/audit-2026-05-01.md) with IDs **AUD-001**–**AUD-011**, severities **P0–P3** (no P0/P1 this round). Application code was **not** edited during the sweep; remediation is deferred to a separate BUILD plan keyed off **AUD-*** entries.
+**Reason:** Satisfy the Hephaestus workflow request for a single auditable trail before any fixes land; keep blast-radius and evidence (tests, line refs) attached to each finding.
+**Rejected alternatives:** Ad-hoc fixes during the audit (would blur evidence); dumping findings only in chat (not durable for the team).
+**Do not suggest:** Treating the absence of P0/P1 as proof of zero production risk — runtime-only gaps remain possible (`needs-runtime-repro` where noted).
+
 ### 2026-05-01: GitHub Actions `deploy-fub-isa-api` — Node 24 opt-in, Node 22 for project, token preflight
 **Decided:** Workflow [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) sets top-level **`FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`** so `actions/checkout` / `actions/setup-node` use the platform’s Node 24 path for action JavaScript (per GitHub’s 2025-09-19 changelog). The job uses **`node-version: "22"`** for the repository’s `npm ci` + `wrangler deploy` (satisfies root `engines.node >= 20`). A **Require Cloudflare API token** step runs after `npm ci` and fails with an explicit `::error` if **`secrets.CLOUDFLARE_API_TOKEN`** is empty, because fork repositories do not inherit secrets from `upstream` and a missing token is the most common reason `wrangler deploy` returns **exit 1** in CI.
 **Reason:** Remove the Node 20 deprecation warning noise; make the dominant failure mode self-explanatory in the Actions UI without logging secret material.

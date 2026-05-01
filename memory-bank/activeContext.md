@@ -2,6 +2,17 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-01 — BUILD, audit remediation AUD-001–011)
+
+- **Shipped:** **AUD-002/003** pond test fix (`follow_up_boss.enhanced_people.time.time` patch + clearer pond assertion); **AUD-004** `computeQaSummary` **`isas.active = 1`** joins + Vitest assertion on SQL; **AUD-007** optional **`VITE_FUB_APP_BASE`** in [`apps/web/src/lib/fub.ts`](apps/web/src/lib/fub.ts), [`vite-env.d.ts`](apps/web/src/vite-env.d.ts), [`.env.example`](.env.example), [README.md](README.md), [DEPLOY.md](DEPLOY.md); **AUD-005** Worker [`messageFromUnknown`](apps/api/src/lib/errors.ts) wired in [`stats.ts`](apps/api/src/routes/stats.ts), [`ai.ts`](apps/api/src/routes/ai.ts), [`index.ts`](apps/api/src/index.ts); **AUD-006** [`verify_fub_webhook_signature`](follow_up_boss/webhook_utils.py) + [`tests/test_webhook_signature.py`](tests/test_webhook_signature.py) + package export; **AUD-009** [`.github/workflows/ci.yml`](.github/workflows/ci.yml); **AUD-010** funnel route docstring; **AUD-011** [`mcp_server.py`](follow_up_boss/mcp_server.py) ImportError path uses **`logging`**; **AUD-001** README pytest / **`pytest-cov`** note.
+- **Verification:** Vitest **294** (`apps/api`, +1 qa-summary case) + **8** web; **`npm run typecheck`** green; **`pytest`** **186 passed** (with **`pip install -e ".[dev]"`** on Python **3.9** runner).
+- **Deploy footprint:** **`deploy:api`** when shipping QA summary SQL / Worker error helper / docstring; **`deploy:web`** when shipping FUB base env. CI-only / SDK-only changes need no Wrangler.
+
+## Reflection (2026-05-01 — full codebase debug sweep)
+
+- **Ledger:** [audit-2026-05-01.md](memory-bank/audit-2026-05-01.md) — **11** findings (**P0=0**, **P1=0**, **P2=3**, **P3=8**). Densest areas: Python test harness (`AUD-002`), QA summary SQL vs active-roster contract (`AUD-004`), SPA FUB host (`AUD-007`). No sweep-time blockers.
+- **Automated baselines (pre-remediation sweep):** Vitest **293** + **8**; **`pytest`** needed **`pytest-cov`** from **`[dev]`** (`AUD-001`); one failing pond test (`AUD-002`) — fixed in **BUILD, audit remediation** above.
+
 ## Reflection (2026-05-01 — `AUTH_USERS_JSON` full overwrite, three accounts)
 
 - **Done:** Replaced Worker secret **`AUTH_USERS_JSON`** on **`fub-isa-api`** via **`printf '%s' '<json>' | npx wrangler secret put AUTH_USERS_JSON`** from **`apps/api`** (Wrangler **3.114.17**). Array is exactly three records: **`john@theperry.group`**, **`john.barry@theperry.group`**, **`isa-auditor@theperry.group`** (PBKDF2 hashes operator-supplied). Prior roster intentionally overwritten.
