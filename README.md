@@ -335,6 +335,8 @@ pip install -e ".[dev]"
 pytest
 ```
 
+The default pytest configuration in `pyproject.toml` includes **coverage** flags (`pytest-cov`). Install **[dev]** extras first (`pip install -e ".[dev]"` above) so `pytest` runs cleanly. If you invoke pytest without those deps, either install `pytest-cov` or override options, e.g. `pytest -o addopts=` plus marker filters as needed.
+
 ### Code Formatting
 
 ```bash
@@ -458,6 +460,8 @@ npm run dev:web    # http://localhost:5173
 ```
 
 For the full first-time setup, deploy steps, secrets, D1 provisioning, FUB webhook registration, and end-to-end verification, see [`DEPLOY.md`](DEPLOY.md).
+
+**Environment (Pages build):** Production keeps same-origin API calls with `VITE_API_BASE_URL` empty. Optional **`VITE_FUB_APP_BASE`** overrides the FUB web URL used for “Open in FUB” lead links if your account uses a different subdomain (see `.env.example`).
 
 ---
 
