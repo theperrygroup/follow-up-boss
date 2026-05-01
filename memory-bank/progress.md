@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **Phased rollout AUD-012..019 + AUD-008 (2026-05-01):** Seven commits `44d5da2`…`ac675e2` — LibreSSL pytest filter + MCP `logger.warning` + `list_people` docstring; README web Vitest line; CI Python **3.8+3.11**; `apps/api` Vitest **4.x**; `@vitejs/plugin-react` **5.x** + Vitest `logLevel` for clean stderr; deploy workflow inline gate (typecheck + Vitest + pytest). Deploy: Worker **`3d70ebf6-db7d-4344-9553-ac820993ee95`**, Pages **`8bbc7db4`**. Closeout table [audit-2026-05-01-round2.md](memory-bank/audit-2026-05-01-round2.md) § Closeout. PyPI unchanged (defer).
+
 - [x] **Full codebase debug sweep round 2 (2026-05-01):** Read-only audit per [.cursor/plans/full_codebase_debug_sweep_round_2_387be7cc.plan.md](.cursor/plans/full_codebase_debug_sweep_round_2_387be7cc.plan.md). Ledger [audit-2026-05-01-round2.md](memory-bank/audit-2026-05-01-round2.md) (**AUD-012**–**AUD-019**); remediation queue [audit-remediation-plan-2026-05-01-round2.md](memory-bank/audit-remediation-plan-2026-05-01-round2.md). **AUD-008** carryover unchanged. No application code edits in sweep.
 
 - [x] **Phased rollout AUD-001–011 (2026-05-01):** Seven commits on `main` — memory-bank ledger (`a7d7cd1`) → qa-summary active ISA (`7fbf0b0`, Worker `b3bff3ac-…`) → Worker errors + funnel JSDoc (`6659ad8`, Worker `8826c58a-…`) → **`VITE_FUB_APP_BASE`** (`71a897c`, Pages `5acd13b9`) → Python SDK batch (`fa2ac5a`) → CI + README (`edb05b2`) → closeout docs. Vitest **294** + **8**; **`pytest` 186**. PyPI publish **deferred** (see [decisions.md](memory-bank/decisions.md)). Full matrix in [audit-2026-05-01.md](memory-bank/audit-2026-05-01.md) § Closeout.

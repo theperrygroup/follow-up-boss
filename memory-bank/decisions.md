@@ -11,13 +11,31 @@
 
 ---
 
+### 2026-05-01: AUD-014 — Inline tests on deploy ref vs `workflow_run`
+**Decided:** Add **typecheck**, **API Vitest**, **web Vitest**, and **pytest** steps directly in [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) **before** `wrangler deploy`, instead of chaining deploy to a successful `workflow_run` of `ci.yml`.
+**Reason:** Inline gates run on the **exact git ref** being deployed and avoid fork/base-ref quirks reported with `workflow_run` (where `github.ref` may track the default branch). Deploy still triggers only on `paths` matches + `main`.
+**Rejected alternatives:** `workflow_run`-only coupling (subtle event/ref behavior); removing `ci.yml` (still valuable for PRs).
+**Do not suggest:** Dropping pytest from the gate without an ADR — Python SDK shares the repo.
+
+### 2026-05-01: AUD-008 — plugin-react 5 + Vitest log level (supersedes “defer” note)
+**Decided:** Ship **`@vitejs/plugin-react` `^5.1.4`** and set Vite **`logLevel: "error"`** when **`process.env.VITEST`** is set in [`apps/web/vite.config.ts`](apps/web/vite.config.ts), so **`npm --workspace apps/web run test`** stderr stays clean while **`vite build`** behavior remains unchanged (build was already warning-free).
+**Reason:** Vite **5.4** + non-Rolldown `@vitejs/plugin-react` still merges deprecated `esbuild` keys alongside built-in `oxc`; upgrading the plugin narrows the surface; suppressing **warn** during Vitest avoids masking real **`error`** logs.
+**Rejected alternatives:** Global stderr suppression; jumping to Vite 6/7 in the same train (out of minimal-scope plan).
+**Do not suggest:** Removing the Vitest log workaround without verifying Rolldown-only path or upgraded Vite.
+
+### 2026-05-01: PyPI — round-2 SDK chores remain git-only
+**Decided:** Changes in **`44d5da2`** (AUD-016/018/019) do **not** trigger a PyPI release this train.
+**Reason:** Same cadence as round-1 remediation — operator rollout was git + Cloudflare first; PyPI needs version + CHANGELOG + publish checklist.
+**Rejected alternatives:** Blocking dashboard/toolchain work on a Python upload.
+**Do not suggest:** Publishing without a deliberate version bump in the same commit series.
+
 ### 2026-05-01: Round-2 audit — CI/deploy gates are optional until BUILD
 **Decided:** The round-2 sweep recorded **AUD-014** (`deploy-fub-isa-api.yml` does not depend on **`ci.yml`**) as a **P3** ergonomics / safety gap, not an emergency revert of production. Fixing it requires a deliberate workflow edit — tracked in [audit-remediation-plan-2026-05-01-round2.md](audit-remediation-plan-2026-05-01-round2.md), not implied by adding **`ci.yml`** alone.
 **Reason:** Operators may still want hotfix deploys when Actions is red for unrelated reasons; coupling deploy to CI is a product/process choice.
 **Rejected alternatives:** Declaring production “unsafe” solely because workflows are decoupled — runtime gates (manual Wrangler, smoke) remain valid.
 **Do not suggest:** Removing **`ci.yml`** or **`deploy-fub-isa-api.yml`** without an ADR — both workflows serve different intents.
 
-### 2026-05-01: AUD-008 — Vite Vitest deprecation warnings deferred
+### 2026-05-01: AUD-008 — Vite Vitest deprecation warnings deferred *(superseded — see “AUD-008 — plugin-react 5 + Vitest log level” above)*
 **Decided:** Leave **`esbuild` / `oxc` deprecation warnings** emitted during **`npm --workspace apps/web run test`** unresolved until a coordinated **`vite`** + **`@vitejs/plugin-react`** toolchain bump on **`apps/web`** (see audit **AUD-008**).
 **Reason:** Fixing warnings requires upgrading the bundler/plugin pair; out of scope for the remediated AUD rollout and carries frontend regression risk unrelated to correctness fixes.
 **Rejected alternatives:** Pinning silent ignores in Vitest config without upgrading (masks future breakage); rewriting plugin internals locally.

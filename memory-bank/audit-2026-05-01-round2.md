@@ -1,14 +1,14 @@
 # Audit ledger — full codebase debug sweep **round 2** (2026-05-01)
 
 **Codename:** Hephaestus  
-**Git:** `main` @ **`2ed4b50`** (`docs(memory-bank): closeout AUD-001..011 phased rollout`), clean tree, aligned with prior round-1 rollout.  
+**Git:** `main` @ post-rollout tip (see § Closeout); ledger baseline was **`2ed4b50`** (`docs(memory-bank): closeout AUD-001..011 phased rollout`).  
 **Scope:** Same contract as [audit-2026-05-01.md](audit-2026-05-01.md) round 1 — Python SDK + TS Worker API + web SPA + shared + migrations + scripts + CI. **Read-only sweep** — no application code edits this session.
 
 ## Round-1 carryover (unchanged ID)
 
 | ID      | Sev | Status | Notes |
 |---------|-----|--------|--------|
-| AUD-008 | P3  | **Deferred** | Vitest still emits Vite `esbuild` / `oxc` deprecation warnings during `npm --workspace apps/web run test`. Track with coordinated Vite + `@vitejs/plugin-react` upgrade per [decisions.md](decisions.md). |
+| AUD-008 | P3  | **Closed** | Addressed in rollout train ([§ Closeout](#closeout-post-rollout)) — `@vitejs/plugin-react` **5.x** + Vitest-only log suppression; optional larger Vite/Rolldown leap remains future tooling work. |
 
 ## Roll-up (by severity) — new findings **AUD-012+**
 
@@ -149,3 +149,24 @@
 ## Remediation plan pointer
 
 See [audit-remediation-plan-2026-05-01-round2.md](audit-remediation-plan-2026-05-01-round2.md).
+
+---
+
+## Closeout (post-rollout)
+
+**Train:** `main` **`44d5da2`** … **`ac675e2`** (seven BUILD commits after ledger baseline **`a183c0e`**).
+
+| AUD ID | Commit(s) | Deploy artifact | Smoke |
+|--------|-----------|-----------------|-------|
+| **AUD-016** | [`44d5da2`](https://github.com/johnbarry-tpg/follow-up-boss/commit/44d5da2) | *(none — SDK-only)* | `pytest -q --no-cov` → **186 passed**; LibreSSL urllib3 noise suppressed via [`tests/conftest.py`](tests/conftest.py) early `warnings.filterwarnings` *(pytest.ini alone cannot catch import-time urllib3 emission).* |
+| **AUD-018** | [`44d5da2`](https://github.com/johnbarry-tpg/follow-up-boss/commit/44d5da2) | *(none)* | uvloop fallback uses `logger.warning` in [`mcp_server.py`](follow_up_boss/mcp_server.py). |
+| **AUD-019** | [`44d5da2`](https://github.com/johnbarry-tpg/follow-up-boss/commit/44d5da2) | *(none)* | [`People.list_people`](follow_up_boss/people.py) docstring links FUB List People + `GET /v1/people` ↔ `_get("people")` + default base URL in `follow_up_boss.client`. |
+| **AUD-017** | [`c60109a`](https://github.com/johnbarry-tpg/follow-up-boss/commit/c60109a) | *(none)* | README quick reference documents `npm --workspace apps/web run test`. |
+| **AUD-013** | [`680b70f`](https://github.com/johnbarry-tpg/follow-up-boss/commit/680b70f) | *(none)* | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) Python matrix **3.8** + **3.11** — confirm both legs green on Actions. |
+| **AUD-012** | [`f5957ff`](https://github.com/johnbarry-tpg/follow-up-boss/commit/f5957ff) | Worker **`fub-isa-api`** version **`3d70ebf6-db7d-4344-9553-ac820993ee95`** | `GET https://fub-isa-api.tpg-cloudflare.workers.dev/healthz` → **200** |
+| **AUD-015** + **AUD-008** | [`a21466e`](https://github.com/johnbarry-tpg/follow-up-boss/commit/a21466e) | Pages preview **`https://8bbc7db4.fub-isa-web.pages.dev`** (same bundle as custom domain) | `npm --workspace apps/web run test` → **8 passed**, stderr clean (`logLevel: error` under Vitest for benign Vite 5.4 + plugin merge warnings); `vite build` unchanged clean; `GET https://isa-web.theperry.group/` → **200**. **Open in FUB:** unchanged [`fubLeadUrl`](apps/web/src/lib/fub.ts) contract — spot-check in-app optional. |
+| **AUD-014** | [`ac675e2`](https://github.com/johnbarry-tpg/follow-up-boss/commit/ac675e2) | Next Worker deploy after gated workflow run | [deploy-fub-isa-api.yml](.github/workflows/deploy-fub-isa-api.yml) runs **typecheck → API Vitest → web Vitest → pytest** before Wrangler; verify Actions log then deploy success. |
+
+**AUD-008 resolution:** **Closed by minimal upgrade** — `@vitejs/plugin-react` **`^5.1.4`** plus Vitest-only `logLevel: "error"` in [`apps/web/vite.config.ts`](apps/web/vite.config.ts) when `process.env.VITEST` is set (production `vite build` already had zero deprecation stderr).
+
+**PyPI:** No release this train — SDK edits above ship in git only (deferral unchanged; see [decisions.md](decisions.md)).

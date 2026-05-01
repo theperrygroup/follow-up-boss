@@ -2,9 +2,16 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (round-2 rollout complete — AUD-012..019 + AUD-008)
+
+- **Commits:** `44d5da2` (SDK pytest/MCP/people) → `c60109a` (README) → `680b70f` (CI Python matrix) → `f5957ff` (api Vitest 4) → `a21466e` (web plugin-react 5 + Vitest logLevel) → `ac675e2` (deploy inline gate) → closeout docs.
+- **Deploys:** Worker **`3d70ebf6-db7d-4344-9553-ac820993ee95`** (`deploy:api` after Vitest bump); Pages **`8bbc7db4`** (`deploy:web` after plugin-react); **`/healthz`** **200**; **`isa-web.theperry.group/`** **200**.
+- **Ledger:** [audit-2026-05-01-round2.md](audit-2026-05-01-round2.md) § **Closeout (post-rollout)**.
+- **Note:** AUD-016 uses early `warnings.filterwarnings` in `tests/conftest.py` because urllib3 fires at import time before pytest’s ini filters apply.
+
 ## Reflection (2026-05-01 — full codebase debug sweep **round 2**)
 
-- **Ledger:** [audit-2026-05-01-round2.md](audit-2026-05-01-round2.md) — **8** new findings (**AUD-012**–**AUD-019**): **P0=0**, **P1=0**, **P2=1**, **P3=7**. **AUD-008** (Vite Vitest warnings) reaffirmed, still deferred.
+- **Ledger:** [audit-2026-05-01-round2.md](audit-2026-05-01-round2.md) — **8** new findings (**AUD-012**–**AUD-019**): **P0=0**, **P1=0**, **P2=1**, **P3=7**. **AUD-008** was carryover at sweep time — **closed** in the rollout above.
 - **Baseline:** Vitest **294** (`apps/api`) + **8** (`apps/web`); **`npm run typecheck`** green; **`pytest`** **186** passed (`--no-cov` run); web stderr still shows **`esbuild`/`oxc`** deprecation (**AUD-008**).
 - **Regression pass (round-1 edits):** QA summary **`active = 1`** joins, **`messageFromUnknown`** wiring, Python **`verify_fub_webhook_signature`** vs Worker **`verify.ts`**, MCP ImportError **`logging`** — **no regressions** flagged.
 - **Densest new themes:** CI/deploy ergonomics (**AUD-013**, **AUD-014**), Vitest major skew (**AUD-012**), toolchain drift vs majors (**AUD-015** + **AUD-008**), README **`npm test`** gap (**AUD-017**), MCP **`print`** straggler (**AUD-018**).
