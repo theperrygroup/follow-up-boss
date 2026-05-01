@@ -6,6 +6,13 @@
 
 - **CI workflow:** [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) — top-level **`FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`** (addresses GitHub’s Node 20 action-runtime deprecation notice), **`node-version: "22"`** for `actions/setup-node`, and a **Require Cloudflare API token** step that fails fast with a clear `::error` when **`secrets.CLOUDFLARE_API_TOKEN`** is unset (forks do not inherit upstream secrets). **Local check this session:** `npm ci` → exit **0**; typical fork **`exit 1`** on deploy is still **empty/missing token** until the secret is added on the fork or CI is disabled in favor of manual Wrangler.
 
+## Reflection (2026-05-01 — Cloudflare production sync, current repo)
+
+- **Pre-flight:** **`npm ci`**, **`npm run typecheck`**, **`npm run test`** (apps/api Vitest **293**). Git **`935e297`** on **`main`**.
+- **D1:** **`npm run migrate:remote`** — no pending migrations.
+- **Deploy:** **`deploy:api`** → Worker **`fub-isa-api`** version **`b9f98cf0-9a86-4412-a43f-c68451cac903`** (`https://fub-isa-api.tpg-cloudflare.workers.dev`, `isa-web.theperry.group/api/*`). **`build:web`** + **`deploy:web`** → Pages **`https://6ebea946.fub-isa-web.pages.dev`** (production custom domain **`https://isa-web.theperry.group`**). Smoke: **`GET /healthz`** **200**; **`/`** on custom domain **200**. This publish is the **current** production tail; Worker **`c57a13e4-…`** / Pages **`1c103fba…`** (2026-04-30) and older ids below are **superseded** snapshots.
+- **SPA (2026-05-01):** Transfer detail + Live Feed — visible **Open in FUB** text link (profile `href` from [`fubLeadUrl`](apps/web/src/lib/fub.ts); full URL on hover via `title`) in [`FubLeadLink.tsx`](apps/web/src/components/FubLeadLink.tsx), replacing icon-only affordance.
+
 ## Reflection (2026-04-30 — BUILD, pace window independence + condition model)
 
 - **Deploy (2026-04-30, tail snapshot):** `npm run migrate:remote` — no pending migrations. **`deploy:api`** → Worker **`fub-isa-api`** version **`c57a13e4-f0ab-46e8-a2aa-2b305e554c2d`** (`https://fub-isa-api.tpg-cloudflare.workers.dev`, `isa-web.theperry.group/api/*`). **`build:web`** + **`deploy:web`** → Pages **`https://1c103fba.fub-isa-web.pages.dev`** (production custom domain **`https://isa-web.theperry.group`**). Smoke: **`/healthz`** 200; **`/`** on custom domain 200. Each Wrangler publish mints a **new** Worker version id — this entry is the **last** one logged for the calendar day in this file; older ids in sections below are **not** “later deploys,” they are **earlier** milestone snapshots that this tail deploy superseded in production.

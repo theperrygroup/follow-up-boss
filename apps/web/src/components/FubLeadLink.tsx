@@ -1,15 +1,16 @@
 import { fubLeadUrl } from "../lib/fub.js";
 
 export function FubLeadLink({ fubPersonId }: { fubPersonId: number }) {
+  const href = fubLeadUrl(fubPersonId);
   return (
     <a
-      href={fubLeadUrl(fubPersonId)}
+      href={href}
       target="_blank"
       rel="noreferrer"
-      title="Open in Follow Up Boss"
-      aria-label="Open lead in Follow Up Boss"
-      className="ml-1 inline-flex h-4 w-4 align-[-2px] text-slate-400 hover:text-sky-400"
+      title={href}
+      className="ml-2 inline-flex items-center gap-1 text-xs text-sky-400 underline-offset-2 hover:underline"
     >
+      <span>Open in FUB</span>
       <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -18,6 +19,7 @@ export function FubLeadLink({ fubPersonId }: { fubPersonId: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
+        className="h-3.5 w-3.5 shrink-0 opacity-80"
       >
         <path d="M15 3h6v6" />
         <path d="M10 14 21 3" />

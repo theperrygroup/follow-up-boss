@@ -4,7 +4,11 @@
 
 ## Done
 
+- [x] **Open in FUB text link (2026-05-01):** [`FubLeadLink.tsx`](apps/web/src/components/FubLeadLink.tsx) — visible **Open in FUB** + small external icon; `href` / `title` = lead profile URL from [`fubLeadUrl`](apps/web/src/lib/fub.ts). Used by [`TransferTable.tsx`](apps/web/src/components/TransferTable.tsx) + [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx). `npm --workspace apps/web run typecheck` green.
+
 - [x] **GitHub Actions `deploy-fub-isa-api` (2026-05-01):** [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) — `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24`, Node **22** for `setup-node`, **Require Cloudflare API token** preflight (clear `::error` when `CLOUDFLARE_API_TOKEN` missing on forks). Local `npm ci` green this session; fork deploy **`exit 1`** until secret is set. [activeContext.md](memory-bank/activeContext.md).
+
+- [x] **Cloudflare deploy (2026-05-01, manual sync to current `main`):** Pre-flight **`npm ci`**, **`npm run typecheck`**, **`npm run test`** (293). **`npm run migrate:remote`** — none pending. Worker **`fub-isa-api`** **`b9f98cf0-9a86-4412-a43f-c68451cac903`** (git **`935e297`**); Pages **`https://6ebea946.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. `/healthz` + prod `/` smoke **200**. [activeContext.md](memory-bank/activeContext.md).
 
 - [x] **Cloudflare deploy (2026-04-30, tail):** Remote D1 migrations none pending. Worker **`fub-isa-api`** **`c57a13e4-f0ab-46e8-a2aa-2b305e554c2d`** (supersedes earlier same-day **`deploy:api`** snapshots **`451a4169…`** → **`24cbe65d…`** → **`9084ab1a…`** → **`df3d7f0f…`** — full notes in [activeContext.md](memory-bank/activeContext.md)); Pages **`https://1c103fba.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. `/healthz` + prod `/` smoke 200.
 
