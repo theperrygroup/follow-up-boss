@@ -11,7 +11,8 @@
  *  2. The pace pipeline reads in `computeIsaPace` (one selectFirstOccurrenceRows
  *     call + one active-roster seed `SELECT fub_user_id, name FROM isas WHERE
  *     active = 1`).
- *  3. The `computeReceivingAgentLeaderboard` cohort + transfer-events SQL.
+ *  3. The `computeReceivingAgentLeaderboard` cohort uses the same
+ *     `selectFirstOccurrenceRows` shape as `computeIsaPace` (handled above).
  *  4. The `loadActiveLeaderboardRoster` zero-fill `SELECT ... FROM isas
  *     WHERE active = 1`.
  *
@@ -131,10 +132,6 @@ function makeEnv(state: { isas: IsaRow[]; tagEvents: TagEvent[] }): Env {
                   first_at: e.occurred_at,
                 }));
               return Promise.resolve({ results: rows as T[] });
-            }
-            // Receiving-agent leaderboard cohort: `FROM filtered_first ff`.
-            if (/FROM filtered_first ff\s+WHERE ff\.first_at/i.test(sql)) {
-              return Promise.resolve({ results: [] as T[] });
             }
             // Agent-pace + acceptance reads.
             if (/FROM transfer_events te/i.test(sql)) {

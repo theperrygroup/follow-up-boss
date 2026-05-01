@@ -44,7 +44,12 @@ function makeLeaderboardEnv(rows: {
           bind(...bound: unknown[]) {
             return {
               all: async () => {
-                if (/FROM filtered_first ff\s+WHERE ff\.first_at/i.test(sql)) {
+                const isReceivingCohortQuery =
+                  /FROM filtered_first ff\s+WHERE ff\.first_at/i.test(sql) ||
+                  (/FROM first_occurrence fo\s/i.test(sql) &&
+                    /WHERE fo\.first_at >= \?/i.test(sql) &&
+                    /ISA_TRANSFER_SUCCESSFUL/.test(sql));
+                if (isReceivingCohortQuery) {
                   return { results: rows.cohort };
                 }
                 if (/FROM transfer_events te\s*\n\s*INNER JOIN isas src/i.test(sql)) {

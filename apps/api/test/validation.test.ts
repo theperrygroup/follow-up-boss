@@ -30,6 +30,11 @@ function inWindow(iso: string, fromIso: string, toIso: string): boolean {
   return iso >= fromIso && iso < toIso;
 }
 
+function stripSuccessfulTransferCteBinds(params: unknown[]): unknown[] {
+  if (params[0] === "ISA_TRANSFER_SUCCESSFUL") return params.slice(1);
+  return params;
+}
+
 function makeEnv(state: State): Env {
   const inferredIds = new Set<number>();
   for (const e of state.tagEvents) inferredIds.add(e.isa_user_id);
@@ -105,7 +110,9 @@ function makeEnv(state: State): Env {
         sql,
       )
     ) {
-      const [from, to] = params as [string, string];
+      const p = stripSuccessfulTransferCteBinds(params);
+      const from = String(p[p.length - 2] ?? "");
+      const to = String(p[p.length - 1] ?? "");
       const n = filteredFirstOccurrence(sql).filter((e) => inWindow(e.occurred_at, from, to))
         .length;
       return { n };
@@ -122,14 +129,18 @@ function makeEnv(state: State): Env {
       };
     }
     if (/FROM filtered_first ff\s+LEFT JOIN transfer_events te/i.test(sql)) {
-      const [teFrom, teTo, tgFrom, tgTo] = params as [
-        string,
-        string,
-        string,
-        string,
-      ];
+      const p = stripSuccessfulTransferCteBinds(params);
+      const pLen = p.length;
+      const k = (pLen - 4) / 2;
+      if (!Number.isInteger(k) || k < 0) {
+        throw new Error(`unexpected taggedWithout param layout: len=${pLen}`);
+      }
+      const teFrom = String(p[k]!);
+      const teTo = String(p[k + 1]!);
+      const ffFrom = String(p[k + 2 + k]!);
+      const ffTo = String(p[k + 2 + k + 1]!);
       const tags = filteredFirstOccurrence(sql).filter((e) =>
-        inWindow(e.occurred_at, tgFrom, tgTo),
+        inWindow(e.occurred_at, ffFrom, ffTo),
       );
       const transfers = filteredTransfers(sql, teFrom, teTo);
       const n = tags.filter(
@@ -138,19 +149,23 @@ function makeEnv(state: State): Env {
       return { n };
     }
     if (/FROM transfer_events te[\s\S]*LEFT JOIN filtered_first ff/i.test(sql)) {
-      const [tgFrom, tgTo, teFrom, teTo] = params as [
-        string,
-        string,
-        string,
-        string,
-      ];
+      const p = stripSuccessfulTransferCteBinds(params);
+      const pLen = p.length;
+      const k = (pLen - 4) / 2;
+      if (!Number.isInteger(k) || k < 0) {
+        throw new Error(`unexpected receivedWithout param layout: len=${pLen}`);
+      }
+      const ffFrom = String(p[k]!);
+      const ffTo = String(p[k + 1]!);
+      const teFrom = String(p[k + 2]!);
+      const teTo = String(p[k + 3]!);
       const transfers = filteredTransfers(sql, teFrom, teTo).filter(
         (te) =>
           te.status === "resolved" &&
           te.transferred_to_agent_id != null,
       );
       const tags = filteredFirstOccurrence(sql).filter((tg) =>
-        inWindow(tg.occurred_at, tgFrom, tgTo),
+        inWindow(tg.occurred_at, ffFrom, ffTo),
       );
       const n = transfers.filter(
         (te) => !tags.some((tg) => tg.fub_person_id === te.fub_person_id),

@@ -30,6 +30,12 @@ function inWindow(iso: string, fromIso: string, toIso: string): boolean {
   return iso >= fromIso && iso < toIso;
 }
 
+/** `buildCteFragment({ tag: ISA_TRANSFER_SUCCESSFUL })` prefixes one bind before fo ISA ids. */
+function stripSuccessfulTransferCteBinds(params: unknown[]): unknown[] {
+  if (params[0] === "ISA_TRANSFER_SUCCESSFUL") return params.slice(1);
+  return params;
+}
+
 function makeEnv(state: State): Env {
   const inferredIds = new Set<number>();
   for (const e of state.tagEvents) inferredIds.add(e.isa_user_id);
@@ -118,10 +124,11 @@ function makeEnv(state: State): Env {
         sql,
       )
     ) {
-      // Binds: [...fo.isa IN (?,...), fromIso, toIso]
-      const from = String(params[params.length - 2] ?? "");
-      const to = String(params[params.length - 1] ?? "");
-      const extraIsaParams = (params as unknown[]).slice(0, -2) as number[];
+      // Binds: [ISA_TRANSFER_SUCCESSFUL?, ...fo.isa IN (?,...), fromIso, toIso]
+      const p = stripSuccessfulTransferCteBinds(params);
+      const from = String(p[p.length - 2] ?? "");
+      const to = String(p[p.length - 1] ?? "");
+      const extraIsaParams = p.slice(0, -2) as number[];
       const n = filteredFirstOccurrence(
         sql,
         extraIsaParams,
@@ -147,8 +154,8 @@ function makeEnv(state: State): Env {
       };
     }
     if (/FROM filtered_first ff\s+LEFT JOIN transfer_events te/i.test(sql)) {
-      // Binds: [ ...foIds (k), teFrom, teTo, ...teIds (k), ffFrom, ffTo ] — length 2k+4
-      const p = params as unknown[];
+      // Binds: [ ISA_TRANSFER_SUCCESSFUL?, ...foIds (k), teFrom, teTo, ...teIds (k), ffFrom, ffTo ] — length 2k+4 or 2k+5
+      const p = stripSuccessfulTransferCteBinds(params as unknown[]);
       const pLen = p.length;
       const k = (pLen - 4) / 2;
       if (!Number.isInteger(k) || k < 0) {
@@ -171,8 +178,8 @@ function makeEnv(state: State): Env {
       return { n };
     }
     if (/FROM transfer_events te[\s\S]*LEFT JOIN filtered_first ff/i.test(sql)) {
-      // Binds: [ ...foIds (k), ffFrom, ffTo, teFrom, teTo, ...teIds (k) ] — length 2k+4
-      const p = params as unknown[];
+      // Binds: [ ISA_TRANSFER_SUCCESSFUL?, ...foIds (k), ffFrom, ffTo, teFrom, teTo, ...teIds (k) ]
+      const p = stripSuccessfulTransferCteBinds(params as unknown[]);
       const pLen = p.length;
       const k = (pLen - 4) / 2;
       if (!Number.isInteger(k) || k < 0) {

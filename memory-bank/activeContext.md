@@ -2,6 +2,10 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-04-30 — BUILD)
+
+- **Receiving agents leaderboard vs KPI:** [`computeReceivingAgentLeaderboard`](apps/api/src/services/receiving-agent-leaderboard.ts) cohort now uses [`selectFirstOccurrenceRows`](apps/api/src/services/tag-events-log.ts) (`ISA_TRANSFER_SUCCESSFUL`, same `buildCteFragment` re-attribution as KPIs / ISA leaderboard). [`reconcileTransfers`](apps/api/src/services/reconcile-transfers.ts) uses the same CTE for `filtered_first` so `isaGeneratedTotal` stays aligned. Tests: mock bind strip for CTE tag placeholder in [`reconcile-transfers.test.ts`](apps/api/test/reconcile-transfers.test.ts), [`validation.test.ts`](apps/api/test/validation.test.ts); [`receiving-agent-leaderboard.test.ts`](apps/api/test/receiving-agent-leaderboard.test.ts) cohort matcher. Vitest **228/228**; `npm run typecheck` green. ADR [decisions.md](decisions.md) 2026-04-30. **Deploy:** Worker-only (`deploy:api`) when shipping.
+
 ## Reflection (2026-04-29 — REFLECT)
 
 - **Hourly heatmap color scale (follow-up):** SPA [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx) memo **`hottest`** now scans **`row.cells` (full 0–23)** for max count; **`intensity = count / hottest`** still drives visible cells **8–20** only. Fixes overly bright cells when the dataset’s true peak fell outside the display window (denominator had been max-over-visible-only). Commit **`6f64902`**. No Worker / D1 change.

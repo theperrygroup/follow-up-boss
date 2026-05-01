@@ -1,6 +1,7 @@
 import type { Env } from "../env.js";
 import type { TransferReconciliation } from "@fub-isa/shared/types";
 import { countHandoffWithTransferEventConflicts } from "./isa-outcomes.js";
+import { buildCteFragment } from "./tag-events-log.js";
 
 /**
  * Compute the ISA-generated vs Agent-received reconciliation for the given
@@ -22,22 +23,12 @@ import { countHandoffWithTransferEventConflicts } from "./isa-outcomes.js";
  *  - We pin transfer_events to `transferred_at` (matches the
  *    `/api/stats/leaderboard` agent query) and the tag log to its
  *    first-occurrence-in-range definition so the validation panel
- *    speaks the same language as the user-facing KPIs.
+ *    speaks the same language as the user-facing KPIs (including
+ *    `buildCteFragment` re-attribution for `ISA_TRANSFER_SUCCESSFUL`).
  *  - The `taggedWithoutTransferEvent` and `receivedWithoutTag` counts
  *    are computed in SQL using LEFT JOINs against the same CTE so a
  *    single batched round-trip suffices.
  */
-const FIRST_OCCURRENCE_CTE = `
-    WITH first_occurrence AS (
-      SELECT tag,
-             fub_person_id,
-             isa_user_id,
-             MIN(occurred_at) AS first_at
-      FROM tag_event_log
-      WHERE tag = 'ISA_TRANSFER_SUCCESSFUL'
-      GROUP BY tag, fub_person_id
-    )
-  `;
 
 interface ReconcileTransferOptions {
   isaIds?: number[];
@@ -67,8 +58,14 @@ export async function reconcileTransfers(
   const transferRosterJoin = restrictToActiveIsaRoster
     ? "INNER JOIN isas src ON src.fub_user_id = te.isa_user_id AND src.active = 1"
     : "";
+  const { sql: successfulTransferFoCte, binds: successfulTransferFoCteBinds } =
+    buildCteFragment({
+      fromIso: "",
+      toIso: "",
+      tag: "ISA_TRANSFER_SUCCESSFUL",
+    });
   const filteredFirstCte = `
-    ${FIRST_OCCURRENCE_CTE},
+    ${successfulTransferFoCte},
     filtered_first AS (
       SELECT fo.tag,
              fo.fub_person_id,
@@ -137,12 +134,12 @@ export async function reconcileTransfers(
   // Single round-trip via D1 batch. The router only awaits one network
   // hop and we keep request count low for the validation panel which
   // re-fetches frequently.
-  // Bind order: each query's `?` follow left-to-right in the full SQL; CTE
-  // `IN (?,...)` for `fo` precedes the outer `ff.first_at` range in `tagSql`
-  // and `taggedWithoutTransferSql` / `receivedWithoutTagSql`.
-  const tagBind = [...filterIsaIds, fromIso, toIso];
+  // Bind order: each query's `?` follow left-to-right in the full SQL; successful-tag
+  // CTE binds precede `fo.isa_user_id IN (?,...)` then range params.
+  const tagBind = [...successfulTransferFoCteBinds, ...filterIsaIds, fromIso, toIso];
   const agentBind = [fromIso, toIso, ...filterIsaIds];
   const twteBind = [
+    ...successfulTransferFoCteBinds,
     ...filterIsaIds,
     fromIso,
     toIso,
@@ -151,6 +148,7 @@ export async function reconcileTransfers(
     toIso,
   ];
   const rwtBind = [
+    ...successfulTransferFoCteBinds,
     ...filterIsaIds,
     fromIso,
     toIso,

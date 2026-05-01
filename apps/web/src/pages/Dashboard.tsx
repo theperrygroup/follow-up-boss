@@ -383,25 +383,28 @@ export function Dashboard() {
           <Suspense fallback={ChartFallback}>
             <TransferPaceChart data={pace} loading={loading && !pace} />
           </Suspense>
-          <SectionTitle>
-            {range.isaIds.length === 0
-              ? "ISA leaderboard (all active ISAs)"
-              : "ISA leaderboard (selected ISAs)"}
-          </SectionTitle>
-          <Leaderboard rows={leaderboard} fromIso={range.fromIso} />
-          <SectionTitle>Receiving agents leaderboard</SectionTitle>
-          <AgentReceiveLeaderboard
-            rows={agentLeaderboard}
-            diagnostics={agentLeaderboardDiag}
-            fromIso={range.fromIso}
-            toIso={range.toIso}
-            isaIds={range.isaIds}
-            sharedReconciliation={reconciliation}
-          />
         </div>
         <div className="space-y-4">
           <LiveFeed />
         </div>
+      </section>
+
+      <section className="space-y-4">
+        <SectionTitle>
+          {range.isaIds.length === 0
+            ? "ISA leaderboard (all active ISAs)"
+            : "ISA leaderboard (selected ISAs)"}
+        </SectionTitle>
+        <Leaderboard rows={leaderboard} fromIso={range.fromIso} />
+        <SectionTitle>Receiving agents leaderboard</SectionTitle>
+        <AgentReceiveLeaderboard
+          rows={agentLeaderboard}
+          diagnostics={agentLeaderboardDiag}
+          fromIso={range.fromIso}
+          toIso={range.toIso}
+          isaIds={range.isaIds}
+          sharedReconciliation={reconciliation}
+        />
       </section>
 
       <section className="space-y-3">

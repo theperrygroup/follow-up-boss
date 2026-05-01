@@ -1,8 +1,8 @@
 /**
  * Receiving-agent leaderboard: ISA-scoped successful-transfer cohort from
- * `tag_event_log` (aligned with `reconcileTransfers` when
- * `restrictToActiveIsaRoster` is true: active ISAs only), tiered
- * receiving-agent resolution, volume-ranked row cap (`min(N, 15, max(5, ceil(N×10%)))`),
+ * `tag_event_log` via `selectFirstOccurrenceRows` (same re-attributed
+ * `isa_user_id` as KPI tiles / ISA leaderboard — see `buildCteFragment` in
+ * tag-events-log). Tiered receiving-agent resolution, volume-ranked row cap,
  * diagnostics.
  */
 
@@ -14,43 +14,7 @@ import type {
   TrendDirection,
 } from "@fub-isa/shared/types";
 import { totalToDailyPace } from "@fub-isa/shared/normalization";
-
-/** Matches `reconcile-transfers.ts` — only `ISA_TRANSFER_SUCCESSFUL`. */
-const FIRST_OCCURRENCE_CTE = `
-    WITH first_occurrence AS (
-      SELECT tag,
-             fub_person_id,
-             isa_user_id,
-             MIN(occurred_at) AS first_at
-      FROM tag_event_log
-      WHERE tag = 'ISA_TRANSFER_SUCCESSFUL'
-      GROUP BY tag, fub_person_id
-    )
-  `;
-
-function buildFilteredFirstCte(filterIsaIds: number[]): { sql: string; bindPrefix: number[] } {
-  const tagInPlaceholders = filterIsaIds.map(() => "?").join(",");
-  const tagIsaClause = tagInPlaceholders
-    ? ` AND fo.isa_user_id IN (${tagInPlaceholders})`
-    : "";
-  return {
-    sql: `
-    ${FIRST_OCCURRENCE_CTE},
-    filtered_first AS (
-      SELECT fo.tag,
-             fo.fub_person_id,
-             fo.isa_user_id,
-             fo.first_at
-      FROM first_occurrence fo
-      INNER JOIN isas i
-        ON i.fub_user_id = fo.isa_user_id AND i.active = 1
-      WHERE fo.isa_user_id IS NOT NULL
-      ${tagIsaClause}
-    )
-  `,
-    bindPrefix: [...filterIsaIds],
-  };
-}
+import { selectFirstOccurrenceRows } from "./tag-events-log.js";
 
 interface CohortRow {
   fub_person_id: number;
@@ -192,19 +156,23 @@ export async function computeReceivingAgentLeaderboard(
   const { fromIso, toIso } = input;
   const filterIsaIds = input.isaIds.filter((id) => Number.isInteger(id));
 
-  const { sql: filteredCte, bindPrefix } = buildFilteredFirstCte(filterIsaIds);
-
-  const cohortSql = `
-    ${filteredCte}
-    SELECT ff.fub_person_id, ff.isa_user_id, ff.first_at
-    FROM filtered_first ff
-    WHERE ff.first_at >= ?
-      AND ff.first_at < ?
-    ORDER BY ff.first_at ASC
-  `;
-  const cohortBind = [...bindPrefix, fromIso, toIso];
-  const cohortRes = await env.DB.prepare(cohortSql).bind(...cohortBind).all<CohortRow>();
-  const cohort = cohortRes.results ?? [];
+  const cohortRows = await selectFirstOccurrenceRows(
+    env,
+    { fromIso, toIso, tag: "ISA_TRANSFER_SUCCESSFUL" },
+    {
+      joinIsaRoster: true,
+      requireActiveIsa: true,
+      isaIds: filterIsaIds,
+    },
+  );
+  const cohort: CohortRow[] = cohortRows
+    .filter((r) => r.isa_user_id != null)
+    .map((r) => ({
+      fub_person_id: r.fub_person_id,
+      isa_user_id: r.isa_user_id as number,
+      first_at: r.first_at,
+    }))
+    .sort((a, b) => (a.first_at < b.first_at ? -1 : a.first_at > b.first_at ? 1 : 0));
 
   const transferParams: (string | number)[] = [fromIso, toIso];
   let transferIsaClause = "";
