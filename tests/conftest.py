@@ -2,6 +2,15 @@
 Pytest configuration file.
 """
 
+# AUD-016 — urllib3 v2 warns on macOS LibreSSL; pytest.ini filterwarnings cannot catch
+# import-time urllib3/__init__.py emission, so register before any dep imports urllib3.
+import warnings
+
+warnings.filterwarnings(
+    "ignore",
+    message="urllib3 v2 only supports OpenSSL",
+)
+
 import os
 from typing import Any, Dict, List
 from unittest.mock import MagicMock, Mock

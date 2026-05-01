@@ -74,6 +74,12 @@ class People:
         """
         Retrieves a list of people.
 
+        REST mapping: ``GET /v1/people`` — see
+        https://docs.followupboss.com/reference/list-people .
+        This method calls ``_get("people", ...)``, which is joined with the client's
+        base URL (default ``https://api.followupboss.com/v1`` in
+        ``follow_up_boss.client``).
+
         This method accepts and forwards saved list filters via ``listId``.
         When ``listId`` is used, the API may return a cursor token in
         ``_metadata.next`` for pagination.

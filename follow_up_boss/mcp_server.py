@@ -680,7 +680,9 @@ def main() -> None:
 
         asyncio.set_event_loop_policy(uvloop.EventLoopPolicy())
     except ImportError:
-        print("Warning: uvloop not installed. Running with default event loop.")
+        logger.warning(
+            "uvloop not installed; running with default asyncio event loop policy."
+        )
 
     mcp.run()
 
