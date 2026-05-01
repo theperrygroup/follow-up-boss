@@ -14,9 +14,9 @@
 ### 2026-04-30 — BUILD (receiving-agent cohort vs KPI)
 **Built:** [`computeReceivingAgentLeaderboard`](apps/api/src/services/receiving-agent-leaderboard.ts) cohort via [`selectFirstOccurrenceRows`](apps/api/src/services/tag-events-log.ts); [`reconcileTransfers`](apps/api/src/services/reconcile-transfers.ts) `filtered_first` on [`buildCteFragment`](apps/api/src/services/tag-events-log.ts). Test mock bind-order fixes ([`reconcile-transfers.test.ts`](apps/api/test/reconcile-transfers.test.ts), [`validation.test.ts`](apps/api/test/validation.test.ts)).
 **Decisions made:** [decisions.md](memory-bank/decisions.md) 2026-04-30 — no parallel raw-log cohort for successful-tag ISA scope.
-**Verification:** Vitest **228/228**; `npm run typecheck`.
-**Left off at:** Code ready; **`deploy:api`** when operator ships Worker.
-**Next session starts with:** Deploy or next prioritized dashboard/SDK work.
+**Verification:** Vitest **228/228**; `npm run typecheck`; **`deploy:api`** Worker **`451a4169-b14c-4673-865d-01235879d7f3`**; **`build:web`** + **`deploy:web`** Pages **`https://33a6b486.fub-isa-web.pages.dev`** / production **`isa-web.theperry.group`**. Pushed **`b04726a`** → **`origin/main`**.
+**Left off at:** Live in production.
+**Next session starts with:** User-prioritized work.
 
 ### 2026-04-29 — REFLECT (heatmap color scale + Pages)
 **Built:** [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx): **`hottest`** max count across **all 24** `row.cells` for color intensity; columns still **8–20**. Memory-bank: [activeContext.md](activeContext.md), [progress.md](progress.md), [validation-report.md](memory-bank/validation-report.md) §`hourly_heatmap`.
