@@ -4,6 +4,9 @@ import react from "@vitejs/plugin-react";
 import path from "node:path";
 
 export default defineConfig({
+  // Vitest + Vite 5.4 still surface deprecated esbuild-merge warnings from @vitejs/plugin-react's
+  // non-Rolldown path; `vite build` is clean. Keep test runs readable (AUD-008).
+  logLevel: process.env.VITEST ? "error" : "info",
   plugins: [react()],
   resolve: {
     alias: {
