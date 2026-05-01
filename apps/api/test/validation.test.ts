@@ -252,6 +252,7 @@ describe("buildValidationReport", () => {
         "agent_leaderboard",
         "hourly_heatmap",
         "quality_funnel",
+        "transfer_qa_queue_vs_kpi",
         "settings_layer",
       ]),
     );

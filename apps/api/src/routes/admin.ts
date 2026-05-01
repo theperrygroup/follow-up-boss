@@ -3,11 +3,13 @@ import type { AppContext } from "../env.js";
 import { reconcileTagEvents } from "../services/reconcile.js";
 import { buildValidationReport } from "../services/validation.js";
 import { computeQualityFunnelDiagnostics } from "../services/quality-funnel.js";
+import { backfillTransferEventsFromTagLog } from "../services/backfill-transfer-events-from-log.js";
 import { clampRange } from "../lib/time.js";
 
 /** Best-effort per-isolate throttle so operators cannot burn FUB/D1 in a loop. */
 const RECONCILE_MIN_INTERVAL_MS = 2 * 60_000;
 let lastReconcileStart = 0;
+let lastBackfillTransferEventsApply = 0;
 
 /**
  * Admin endpoints exposed to authenticated dashboard users. All routes here
@@ -162,5 +164,89 @@ adminRoute.get("/quality-funnel-diagnostics", async (c) => {
     const message = err instanceof Error ? err.message : String(err);
     console.error("computeQualityFunnelDiagnostics failed", err);
     return c.json({ error: message }, 500);
+  }
+});
+
+/**
+ * `POST /api/admin/backfill-transfer-events-from-log` — materialize `transfer_events`
+ * rows for first-in-range `ISA_TRANSFER_SUCCESSFUL` tag_event_log rows that have no
+ * matching `transfer_events` row in the same window (same cohort as
+ * `reconciliation.taggedWithoutTransferEvent`). Inserted rows are `status=stale` with
+ * `qa_status=pending` (defaults) so the Transfer detail table and QA summary align with KPIs.
+ *
+ * Query: `from`, `to`, optional `isaIds` / `isaId` (same as other stats).
+ * JSON body: `{ "apply": true }` to insert; omit or `false` for dry-run counts only.
+ */
+adminRoute.post("/backfill-transfer-events-from-log", async (c) => {
+  const url = new URL(c.req.url);
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
+  let range: { from: string; to: string };
+  try {
+    range = clampRange(
+      url.searchParams.get("from") ?? undefined,
+      url.searchParams.get("to") ?? undefined,
+    );
+  } catch (err) {
+    return c.json(
+      { error: err instanceof Error ? err.message : String(err) },
+      400,
+    );
+  }
+
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
+  let apply = false;
+  try {
+    const body = (await c.req.json()) as { apply?: boolean };
+    apply = body.apply === true;
+  } catch {
+    /* empty body → dry run */
+  }
+
+  if (apply) {
+    const now = Date.now();
+    if (now - lastBackfillTransferEventsApply < RECONCILE_MIN_INTERVAL_MS) {
+      const waitSec = Math.max(
+        1,
+        Math.ceil(
+          (RECONCILE_MIN_INTERVAL_MS - (now - lastBackfillTransferEventsApply)) / 1000,
+        ),
+      );
+      return c.json(
+        {
+          ok: false,
+          error: "backfill rate limited",
+          retryAfterSeconds: waitSec,
+        },
+        429,
+      );
+    }
+    lastBackfillTransferEventsApply = now;
+  }
+
+  try {
+    const result = await backfillTransferEventsFromTagLog(c.env, {
+      fromIso: range.from,
+      toIso: range.to,
+      isaIds: filterIsaIds,
+      dryRun: !apply,
+      restrictToActiveIsaRoster: true,
+    });
+    return c.json({ ok: true, result });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error("backfillTransferEventsFromTagLog failed", err);
+    return c.json({ ok: false, error: message }, 500);
   }
 });

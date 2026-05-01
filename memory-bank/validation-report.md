@@ -69,6 +69,8 @@ in-flight transfers as "successful") or under-count agent acceptance
 The reconciliation buckets give management a precise, actionable
 breakdown of *why* the two columns differ.
 
+**QA queue parity (2026-04-30):** When `taggedWithoutTransferEvent` is large, KPI successful (tag_event_log) and the Transfer detail / QA summary (`transfer_events`) can diverge for the same range. Operators may call **`POST /api/admin/backfill-transfer-events-from-log`** with the same `from`/`to`/`isaIds` as the dashboard: omit JSON body or `{ "apply": false }` for a dry-run count; `{ "apply": true }` inserts stale TE rows for gaps (rate-limited like reconcile-tags). See validation finding **`transfer_qa_queue_vs_kpi`** in [`apps/api/src/services/validation.ts`](../apps/api/src/services/validation.ts).
+
 ## Per-component findings
 
 Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the

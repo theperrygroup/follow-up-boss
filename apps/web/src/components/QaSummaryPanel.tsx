@@ -6,7 +6,8 @@ interface Props {
 }
 
 /**
- * Read-only roll-up of transfer QA labels for the active range (active ISAs; respects ISA chips).
+ * Read-only roll-up of transfer QA labels for the active range (`transfer_events`
+ * joined to ISA roster; respects ISA chips — not gated to `isas.active = 1` alone).
  */
 export function QaSummaryPanel({ data, loading }: Props) {
   if (loading && !data) {

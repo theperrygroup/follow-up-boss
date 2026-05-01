@@ -114,6 +114,21 @@ export async function buildValidationReport(
       ],
     },
     {
+      id: "transfer_qa_queue_vs_kpi",
+      title: "Transfer detail / QA summary vs KPI successful",
+      status: "watch",
+      intent:
+        "Managers expect the quality-review queue to cover every successful-looking transfer in range.",
+      shows:
+        "Transfer detail and QA summary aggregate `transfer_events` (mostly opened when FUB delivered `ISA_TRANSFER_SUCCESSFUL` as a newly added tag). KPI successful counts first-occurrence `ISA_TRANSFER_SUCCESSFUL` in `tag_event_log` for the same filters.",
+      formula:
+        "Same `from`/`to` and ISA chips on both surfaces; cohort sources differ. GET `/api/stats/reconciliation` → `taggedWithoutTransferEvent` counts KPI successes with no `transfer_events` row for that lead in the window (active-roster cohort).",
+      caveats: [
+        "Historical `tag_event_log` rows from reconcile/backfill do not open `transfer_events` rows.",
+        "POST `/api/admin/backfill-transfer-events-from-log` defaults to dry-run; `{ \"apply\": true }` inserts stale TE rows for gaps (rate-limited like reconcile-tags).",
+      ],
+    },
+    {
       id: "settings_layer",
       title: "Global settings layer",
       status: "ok",
@@ -135,6 +150,12 @@ export async function buildValidationReport(
         "Two candidate definitions of 'successful live transfer' (ISA_TRANSFER_SUCCESSFUL tag vs. resolved transfer_events row).",
       resolution:
         "ISA_TRANSFER_SUCCESSFUL first-occurrence rows from tag_event_log are canonical for ISA performance. Agent leaderboard uses resolved transfer_events for receive-side counts. The reconciliation route exposes the difference so neither view inflates.",
+    },
+    {
+      conflict:
+        "The KPI successful tile can exceed Transfer detail row count and QA summary total for the same range.",
+      resolution:
+        "Expected: KPIs read tag_event_log; QA reads transfer_events only. `taggedWithoutTransferEvent` explains the gap. POST `/api/admin/backfill-transfer-events-from-log` with `{ \"apply\": true }` materializes stale `transfer_events` for missing cohort rows so in-app QA can cover historical/backfilled successes.",
     },
     {
       conflict:

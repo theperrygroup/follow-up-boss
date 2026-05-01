@@ -11,6 +11,13 @@
 
 ---
 
+### 2026-04-30 — BUILD (KPI vs QA / transfer_events backfill)
+**Built:** [`backfill-transfer-events-from-log.ts`](apps/api/src/services/backfill-transfer-events-from-log.ts); admin route + throttle; [`BackfillTransferEventsButton.tsx`](apps/web/src/components/BackfillTransferEventsButton.tsx); [`api.ts`](apps/web/src/lib/api.ts) client; Dashboard refresh slice + subtitles; validation finding + conflict_log; KPI successful tooltip; [`test/support/reconcile-transfers-mock-env.ts`](apps/api/test/support/reconcile-transfers-mock-env.ts) + **`DB.batch` → `all()`** fix for batched reconciliation queries.
+**Decisions made:** [decisions.md](memory-bank/decisions.md) — materialize TE from log for QA parity; no cron auto-apply.
+**Verification:** Vitest **239**; root **`npm run typecheck`** + **`npm test`**.
+**Left off at:** Deploy when user runs Wrangler/Pages (`deploy:api` / `deploy:web`).
+**Next session starts with:** User-prioritized work.
+
 ### 2026-04-30 — BUILD (heatmap metrics hardening)
 **Built:** [`heatmap-metrics.ts`](packages/shared/src/heatmap-metrics.ts); [`heatmap.ts`](apps/api/src/services/heatmap.ts) / [`stats.ts`](apps/api/src/routes/stats.ts) consume shared map + parser; [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx); validation artifact + ADR touch-up; [`heatmap.test.ts`](apps/api/test/heatmap.test.ts) extensions.
 **Decisions made:** `METRIC_TO_TAGS` + SPA select metadata live in `@fub-isa/shared` ([decisions.md](memory-bank/decisions.md) 2026-04-30 heatmap entry amended).

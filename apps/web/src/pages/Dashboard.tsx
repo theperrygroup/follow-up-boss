@@ -20,6 +20,7 @@ import { KpiStrip } from "../components/KpiStrip.js";
 import { Leaderboard } from "../components/Leaderboard.js";
 import { LiveFeed } from "../components/LiveFeed.js";
 import { ManageIsasModal } from "../components/ManageIsasModal.js";
+import { BackfillTransferEventsButton } from "../components/BackfillTransferEventsButton.js";
 import { ReconcileButton } from "../components/ReconcileButton.js";
 import { TransferTable } from "../components/TransferTable.js";
 import { RangeControls, defaultRange, type RangeState } from "../components/RangeControls.js";
@@ -184,6 +185,25 @@ export function Dashboard() {
       cancelled = true;
     };
   }, [range.fromIso, range.toIso, range.granularity, isaIdsKey]);
+
+  const refreshTransferQaSlice = useCallback(async () => {
+    try {
+      const [det, qa, recon] = await Promise.all([
+        api.transferEvents({
+          from: range.fromIso,
+          to: range.toIso,
+          isaIds: range.isaIds,
+        }),
+        api.qaSummary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
+        api.reconciliation(range.fromIso, range.toIso, { isaIds: range.isaIds }),
+      ]);
+      setDetails(det.rows);
+      setQaSummary(qa);
+      setReconciliation(recon);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    }
+  }, [range.fromIso, range.toIso, range.isaIds]);
 
   const handleQaStatusChange = useCallback(
     async (transferId: number, qaStatus: TransferQaStatus) => {
@@ -426,7 +446,7 @@ export function Dashboard() {
       </section>
 
       <section className="space-y-3">
-        <SectionTitle subtitle="Roll-up of QA labels on transfer events (active ISAs; matches ISA chip filters).">
+        <SectionTitle subtitle="Roll-up of QA labels on transfer_events in range (ISA roster join; respects ISA chips). Not the same cohort as the KPI successful tile — that tile uses tag_event_log first-occurrence.">
           QA summary
         </SectionTitle>
         <QaSummaryPanel data={qaSummary} loading={loading} />
@@ -434,13 +454,22 @@ export function Dashboard() {
 
       <section className="space-y-3">
         <SectionTitle
+          subtitle="Rows from transfer_events in range (mostly opened when FUB reported ISA_TRANSFER_SUCCESSFUL as a newly added tag). Fewer rows than the KPI when historical log rows never opened TE — reconciliation taggedWithoutTransferEvent counts the gap."
           action={
-            <button
-              onClick={openExportModal}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-            >
-              Export CSV
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <BackfillTransferEventsButton
+                fromIso={range.fromIso}
+                toIso={range.toIso}
+                isaIds={range.isaIds}
+                onAfterApply={() => void refreshTransferQaSlice()}
+              />
+              <button
+                onClick={openExportModal}
+                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+              >
+                Export CSV
+              </button>
+            </div>
           }
         >
           Transfer detail

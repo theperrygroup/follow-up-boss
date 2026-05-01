@@ -65,7 +65,7 @@ export const KPI_TOOLTIP_DEFINITIONS: readonly KpiTooltipDefinition[] = [
     managementInsight:
       "This is the highest-value ISA outcome. Monitor by ISA, agent, source, and time-of-day. Low success rates may indicate agent availability issues, weak timing, or poor call setup.",
     auditNote:
-      "Should reconcile to call transfer logs or transfer-event evidence.",
+      "Counted from tag_event_log (first occurrence in range), not from transfer_events. Transfer detail and QA summary list transfer_events only — they can be lower when successes never opened a TE row. Use reconciliation taggedWithoutTransferEvent and optional admin backfill when QA must match KPI breadth.",
     patternReferences: ["Data mismatch alert uses tagged-without-transfer-event counts."],
   },
   {

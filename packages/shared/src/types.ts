@@ -318,6 +318,18 @@ export interface ReconcileResult {
   };
 }
 
+/** Result of `POST /api/admin/backfill-transfer-events-from-log`. */
+export interface TransferEventsBackfillResult {
+  from: string;
+  to: string;
+  dryRun: boolean;
+  restrictToActiveIsaRoster: boolean;
+  /** Rows that qualify as tag-log successes missing a TE in the window. */
+  candidates: number;
+  /** Rows written when `apply` is true; always 0 on dry run. */
+  inserted: number;
+}
+
 /**
  * Reconciliation between ISA-generated transfers (`ISA_TRANSFER_SUCCESSFUL`
  * first-occurrence row in `tag_event_log`) and Agent-received transfers (resolved

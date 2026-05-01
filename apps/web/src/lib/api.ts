@@ -7,6 +7,7 @@ import type {
   PaceResponse,
   QualityFunnelResponse,
   ReconcileResult,
+  TransferEventsBackfillResult,
   TransferQaStatus,
   TransferEventDetail,
   TransferReconciliation,
@@ -220,6 +221,26 @@ export const api = {
   },
   reconcileTags(): Promise<{ ok: boolean; result: ReconcileResult }> {
     return request("POST", "/api/admin/reconcile-tags");
+  },
+  /**
+   * Dry-run (`apply: false`): returns candidate count matching reconciliation `taggedWithoutTransferEvent`.
+   * `apply: true`: inserts stale `transfer_events` rows (rate-limited like reconcile).
+   */
+  backfillTransferEventsFromLog(opts: {
+    from: string;
+    to: string;
+    isaIds?: number[];
+    apply: boolean;
+  }): Promise<{ ok: boolean; result: TransferEventsBackfillResult }> {
+    const sp = new URLSearchParams({ from: opts.from, to: opts.to });
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return request(
+      "POST",
+      `/api/admin/backfill-transfer-events-from-log?${sp.toString()}`,
+      { apply: opts.apply },
+    );
   },
   validation(
     from: string,

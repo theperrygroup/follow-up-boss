@@ -53,7 +53,43 @@ function makeQaEnv() {
   return { env: { DB: db, APP_TZ: "UTC" } as unknown as Env, queries };
 }
 
+function makeEmptyQaEnv(): Env {
+  const db = {
+    prepare(sql: string) {
+      return {
+        bind() {
+          return {
+            all<T>(): Promise<{ results: T[] }> {
+              if (/GROUP BY te\.qa_status/i.test(sql)) {
+                return Promise.resolve({ results: [] as T[] });
+              }
+              if (/GROUP BY te\.isa_user_id/i.test(sql)) {
+                return Promise.resolve({ results: [] as T[] });
+              }
+              throw new Error(`Unhandled SQL in empty qa test: ${sql.slice(0, 120)}`);
+            },
+          };
+        },
+      };
+    },
+  };
+  return { DB: db, APP_TZ: "UTC" } as unknown as Env;
+}
+
 describe("computeQaSummary", () => {
+  it("returns zero totals when transfer_events is empty (same range as KPIs still allowed)", async () => {
+    const env = makeEmptyQaEnv();
+    const out = await computeQaSummary(
+      env,
+      "2026-04-01T00:00:00.000Z",
+      "2026-04-30T00:00:00.000Z",
+      [],
+    );
+    expect(out.total).toBe(0);
+    expect(out.pending).toBe(0);
+    expect(out.by_isa).toHaveLength(0);
+  });
+
   it("returns totals and per-isa breakdown", async () => {
     const { env } = makeQaEnv();
     const out = await computeQaSummary(env, "2026-04-01T00:00:00.000Z", "2026-04-30T00:00:00.000Z", []);
