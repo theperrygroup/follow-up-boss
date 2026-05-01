@@ -6,6 +6,8 @@
 
 - [x] **Cloudflare Pages deploy — Open in FUB SPA (2026-05-01):** SPA-only **`npm run build:web`** + **`npm run deploy:web`**; git **`7fe861f`**. Pages **`https://65352898.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. Smoke **`/`** 200 + bundle string **Open in FUB**. No Worker redeploy. [activeContext.md](memory-bank/activeContext.md).
 
+- [x] **REFLECT (2026-05-01):** Open in FUB + Pages deploy — completeness note, SPA-only test omission vs full Vitest, hardcoded FUB host + transcript limits, memory-bank Pages-tail contradiction resolved; commit **`63ac78e`**. [activeContext.md](memory-bank/activeContext.md).
+
 - [x] **Open in FUB text link (2026-05-01):** [`FubLeadLink.tsx`](apps/web/src/components/FubLeadLink.tsx) — visible **Open in FUB** + small external icon; `href` / `title` = lead profile URL from [`fubLeadUrl`](apps/web/src/lib/fub.ts). Used by [`TransferTable.tsx`](apps/web/src/components/TransferTable.tsx) + [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx). `npm --workspace apps/web run typecheck` green.
 
 - [x] **GitHub Actions `deploy-fub-isa-api` (2026-05-01):** [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) — `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24`, Node **22** for `setup-node`, **Require Cloudflare API token** preflight (clear `::error` when `CLOUDFLARE_API_TOKEN` missing on forks). Local `npm ci` green this session; fork deploy **`exit 1`** until secret is set. [activeContext.md](memory-bank/activeContext.md).
