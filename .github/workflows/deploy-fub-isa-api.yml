@@ -1,5 +1,7 @@
 # Deploy the ISA API Worker to Cloudflare when API/shared code changes.
 # Requires repo secret: CLOUDFLARE_API_TOKEN (Workers Scripts Edit + D1 read for bind).
+# Forks do not inherit secrets from upstream — add CLOUDFLARE_API_TOKEN on the fork
+# (Settings → Secrets and variables → Actions) or rely on manual deploys.
 name: Deploy fub-isa-api
 
 on:
@@ -11,6 +13,11 @@ on:
       - "package-lock.json"
       - ".github/workflows/deploy-fub-isa-api.yml"
   workflow_dispatch: {}
+
+# Opt JavaScript actions (checkout, setup-node, etc.) into Node 24 before the
+# platform default flip (see GitHub changelog 2025-09-19).
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
 concurrency:
   group: deploy-fub-isa-api
@@ -26,11 +33,22 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
 
       - name: Install dependencies
         run: npm ci
+
+      # Fail fast with an explicit message when the fork has no API token.
+      # (Wrangler’s error alone is easy to misread as a code problem.)
+      - name: Require Cloudflare API token
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error title=Missing CLOUDFLARE_API_TOKEN::Add this repo secret (Workers Scripts Edit + D1). Forks do not inherit secrets from the upstream repo."
+            exit 1
+          fi
 
       - name: Deploy Worker (Cloudflare)
         env:

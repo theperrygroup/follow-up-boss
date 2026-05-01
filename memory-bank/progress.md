@@ -4,7 +4,9 @@
 
 ## Done
 
-- [x] **Cloudflare deploy (2026-04-30):** Remote D1 migrations none pending. Worker **`fub-isa-api`** **`c57a13e4-f0ab-46e8-a2aa-2b305e554c2d`**; Pages **`https://1c103fba.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. `/healthz` + prod `/` smoke 200.
+- [x] **GitHub Actions `deploy-fub-isa-api` (2026-05-01):** [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) — `FORCE_JAVASCRIPT_ACTIONS_TO_NODE24`, Node **22** for `setup-node`, **Require Cloudflare API token** preflight (clear `::error` when `CLOUDFLARE_API_TOKEN` missing on forks). Local `npm ci` green this session; fork deploy **`exit 1`** until secret is set. [activeContext.md](memory-bank/activeContext.md).
+
+- [x] **Cloudflare deploy (2026-04-30, tail):** Remote D1 migrations none pending. Worker **`fub-isa-api`** **`c57a13e4-f0ab-46e8-a2aa-2b305e554c2d`** (supersedes earlier same-day **`deploy:api`** snapshots **`451a4169…`** → **`24cbe65d…`** → **`9084ab1a…`** → **`df3d7f0f…`** — full notes in [activeContext.md](memory-bank/activeContext.md)); Pages **`https://1c103fba.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. `/healthz` + prod `/` smoke 200.
 
 - [x] **Pace chart: independent window, preset spans, volume titles, assignPerformanceCondition + personnel_changes (2026-04-30 BUILD).** [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) split KPI vs pace fetch; [`paceViewPresets.ts`](apps/web/src/lib/paceViewPresets.ts) 4/8/13/26/52-week day spans + `maxWeeksForPreset`; [`performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts) `assignPerformanceCondition` / `relativeSlopeToCondition`; [`types.ts`](packages/shared/src/types.ts) `PacePersonnelChange` + pace `personnel_changes`; [`stats.ts`](apps/api/src/routes/stats.ts) `[]`; [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx); [`validation.ts`](apps/api/src/services/validation.ts); [`performance-chart-math.test.ts`](apps/api/test/performance-chart-math.test.ts). Vitest 293 api + 8 web; typecheck + web build green. [decisions.md](memory-bank/decisions.md).
 
