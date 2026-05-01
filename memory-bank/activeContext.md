@@ -2,6 +2,14 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-01 — full codebase debug sweep **round 2**)
+
+- **Ledger:** [audit-2026-05-01-round2.md](audit-2026-05-01-round2.md) — **8** new findings (**AUD-012**–**AUD-019**): **P0=0**, **P1=0**, **P2=1**, **P3=7**. **AUD-008** (Vite Vitest warnings) reaffirmed, still deferred.
+- **Baseline:** Vitest **294** (`apps/api`) + **8** (`apps/web`); **`npm run typecheck`** green; **`pytest`** **186** passed (`--no-cov` run); web stderr still shows **`esbuild`/`oxc`** deprecation (**AUD-008**).
+- **Regression pass (round-1 edits):** QA summary **`active = 1`** joins, **`messageFromUnknown`** wiring, Python **`verify_fub_webhook_signature`** vs Worker **`verify.ts`**, MCP ImportError **`logging`** — **no regressions** flagged.
+- **Densest new themes:** CI/deploy ergonomics (**AUD-013**, **AUD-014**), Vitest major skew (**AUD-012**), toolchain drift vs majors (**AUD-015** + **AUD-008**), README **`npm test`** gap (**AUD-017**), MCP **`print`** straggler (**AUD-018**).
+- **Remediation plan:** [audit-remediation-plan-2026-05-01-round2.md](audit-remediation-plan-2026-05-01-round2.md).
+
 ## Reflection (2026-05-01 — phased AUD-001–011 rollout complete)
 
 - **Sequence:** **A** `a7d7cd1` (memory-bank ledger) → **B** `7fbf0b0` Worker **`b3bff3ac-691e-476b-b5e3-5f1d27cd75cf`** (AUD-004 qa-summary **`active = 1`**) → **C** `6659ad8` Worker **`8826c58a-f0c0-4efc-9963-d9c3a272d6ce`** (AUD-005 **`messageFromUnknown`**, AUD-010 funnel JSDoc) → **D** `71a897c` Pages **`5acd13b9`** (AUD-007 **`VITE_FUB_APP_BASE`**) → **E** `fa2ac5a` SDK (AUD-002/003/006/011, no PyPI) → **F** `edb05b2` CI + README (AUD-001/009) → **G** closeout commit.

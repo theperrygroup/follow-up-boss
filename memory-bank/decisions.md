@@ -11,6 +11,12 @@
 
 ---
 
+### 2026-05-01: Round-2 audit — CI/deploy gates are optional until BUILD
+**Decided:** The round-2 sweep recorded **AUD-014** (`deploy-fub-isa-api.yml` does not depend on **`ci.yml`**) as a **P3** ergonomics / safety gap, not an emergency revert of production. Fixing it requires a deliberate workflow edit — tracked in [audit-remediation-plan-2026-05-01-round2.md](audit-remediation-plan-2026-05-01-round2.md), not implied by adding **`ci.yml`** alone.
+**Reason:** Operators may still want hotfix deploys when Actions is red for unrelated reasons; coupling deploy to CI is a product/process choice.
+**Rejected alternatives:** Declaring production “unsafe” solely because workflows are decoupled — runtime gates (manual Wrangler, smoke) remain valid.
+**Do not suggest:** Removing **`ci.yml`** or **`deploy-fub-isa-api.yml`** without an ADR — both workflows serve different intents.
+
 ### 2026-05-01: AUD-008 — Vite Vitest deprecation warnings deferred
 **Decided:** Leave **`esbuild` / `oxc` deprecation warnings** emitted during **`npm --workspace apps/web run test`** unresolved until a coordinated **`vite`** + **`@vitejs/plugin-react`** toolchain bump on **`apps/web`** (see audit **AUD-008**).
 **Reason:** Fixing warnings requires upgrading the bundler/plugin pair; out of scope for the remediated AUD rollout and carries frontend regression risk unrelated to correctness fixes.
