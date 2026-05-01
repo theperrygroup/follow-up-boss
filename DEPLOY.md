@@ -135,6 +135,8 @@ the SPA bakes in:
 VITE_API_BASE_URL=https://fub-isa-api.<sub>.workers.dev
 ```
 
+Optional: set **`VITE_FUB_APP_BASE`** (e.g. `https://yourteam.followupboss.com`) so in-app “Open in FUB” links target the correct FUB web hostname. When unset, the SPA uses the same default host as before.
+
 Then build and deploy:
 
 ```bash
