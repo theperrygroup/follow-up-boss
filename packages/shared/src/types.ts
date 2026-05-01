@@ -104,6 +104,19 @@ export interface TeamPaceSeries {
   trendSlope: number | null;
 }
 
+/**
+ * Dormant until populated by a future roster/post assignment signal.
+ * When any row has `trigger_power_change === true` and `prior_condition === "POWER"`,
+ * the pace chart shows Power Change instead of graph-derived conditions.
+ */
+export interface PacePersonnelChange {
+  date: string;
+  old_name: string;
+  new_name: string;
+  prior_condition: "POWER";
+  trigger_power_change: boolean;
+}
+
 export interface PaceResponse {
   from: string;
   to: string;
@@ -122,6 +135,11 @@ export interface PaceResponse {
     stretchDailyTransfers: number;
     exceptionalDailyTransfers: number;
   };
+  /**
+   * Optional personnel transitions for Power Change (see `PacePersonnelChange`).
+   * Empty until wired to a live data source; API currently returns `[]`.
+   */
+  personnel_changes?: PacePersonnelChange[];
 }
 
 /**

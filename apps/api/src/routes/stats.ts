@@ -779,6 +779,7 @@ statsRoute.get("/pace", async (c) => {
     paceMetric: result.paceMetric,
     thresholdBandsApplicable,
     thresholds: result.settings.thresholds,
+    personnel_changes: [],
   };
 
   return c.json(payload);

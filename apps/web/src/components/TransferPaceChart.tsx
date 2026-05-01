@@ -15,15 +15,14 @@ import {
 import type { PaceResponse, PaceSeries } from "@fub-isa/shared/types";
 import type { DashboardThresholds } from "@fub-isa/shared/dashboard-config";
 import {
-  classifyPerformanceCondition,
+  assignPerformanceCondition,
   computeGroupedSixBucketTrend,
   computePerformanceScale,
   consecutiveDeclinesAtEnd,
-  isFlatForWeeks,
   type PerformanceCondition,
+  type PerformanceConfidence,
 } from "@fub-isa/shared";
 import type { PaceViewPresetId } from "../lib/paceViewPresets.js";
-import { MAX_CHART_WEEKS } from "../lib/paceViewPresets.js";
 import { formatBucket } from "../lib/dates.js";
 import { colorForIsa } from "./paceChartColors.js";
 
@@ -34,8 +33,10 @@ interface Props {
   loading: boolean;
   responsibleEmail: string | null;
   viewPreset: PaceViewPresetId;
-  /** When true, show trim CTA (range > 13 weeks). */
+  /** When true, show trim CTA (pace window wider than this preset’s allowed span). */
   rangeExceedsMaxWeeks: boolean;
+  /** Weeks used by the trim button for this view preset. */
+  maxTrimWeeks: number;
   onTrimRange?: () => void;
 }
 
@@ -52,54 +53,20 @@ interface ChartRow {
 }
 
 const METRIC_TITLE: Record<PaceResponse["paceMetric"], string> = {
-  successful: "Transfer Successful",
-  handoff: "ISA Handoff",
-};
-
-const CONDITION_LABEL: Record<PerformanceCondition, string> = {
-  danger: "Danger",
-  emergency: "Emergency",
-  normal: "Normal",
-  affluence: "Affluence",
-  power: "Power",
-  non_existence: "Non-existence",
+  successful: "Transfer volume",
+  handoff: "Handoff volume",
 };
 
 const CONDITION_CLASS: Record<PerformanceCondition, string> = {
+  insufficient_data: "bg-slate-600 text-white",
+  non_existence: "bg-slate-600 text-white",
   danger: "bg-red-600 text-white",
   emergency: "bg-orange-700 text-white",
   normal: "bg-emerald-600 text-white",
   affluence: "bg-blue-600 text-white",
   power: "bg-amber-500 text-slate-900",
-  non_existence: "bg-slate-600 text-white",
+  power_change: "bg-violet-600 text-white",
 };
-
-function conditionFromTrend(args: {
-  deltaPct: number;
-  teamTotals: number[];
-  granularity: PaceResponse["granularity"];
-}): PerformanceCondition {
-  const flatBuckets = args.granularity === "hour" ? 24 * 14 : 14;
-  const seriesTail = args.teamTotals.map((v) =>
-    Number.isFinite(v) ? v : null,
-  ) as (number | null)[];
-  const flatWeeks = isFlatForWeeks({
-    series: seriesTail,
-    weeksAsBuckets: Math.min(flatBuckets, Math.max(2, seriesTail.length - 1)),
-    epsilon: 1e-3,
-  });
-  const maxT = Math.max(
-    ...args.teamTotals.filter((x) => Number.isFinite(x)),
-    0,
-  );
-  const newerApprox = args.teamTotals[args.teamTotals.length - 2] ?? 0;
-  const atHigh = newerApprox >= maxT && maxT > 0;
-
-  return classifyPerformanceCondition(args.deltaPct, {
-    flatForTwoPlusWeeks: flatWeeks,
-    atHistoricalHigh: atHigh,
-  });
-}
 
 /**
  * ISA Live Transfer Pace — daily pace on Y; optional threshold bands (successful only);
@@ -111,6 +78,7 @@ export function TransferPaceChart({
   responsibleEmail,
   viewPreset,
   rangeExceedsMaxWeeks,
+  maxTrimWeeks,
   onTrimRange,
 }: Props) {
   const transformed = useMemo(() => (data ? transform(data) : null), [data]);
@@ -134,11 +102,15 @@ export function TransferPaceChart({
     yMax,
     scaleNote,
     condition,
+    confidence,
     deltaPct,
     dangerousGraph,
     trendSolidStroke,
     trendProjStroke,
     trendDash,
+    badgeLabel,
+    badgeSuffix,
+    showTrendLine,
   } = transformed;
   const {
     thresholds,
@@ -157,7 +129,7 @@ export function TransferPaceChart({
   const isaLines = series.flatMap((s) => {
     const color = colorForIsa(s.isa_user_id);
     const label = s.isa_name ?? `User #${s.isa_user_id}`;
-    const declining = deltaPct < -2;
+    const declining = deltaPct < -2 && showTrendLine;
     const lineHue = declining ? "#ef4444" : "#22c55e";
     const out: ReactElement[] = [
       <Line
@@ -204,8 +176,8 @@ export function TransferPaceChart({
       {rangeExceedsMaxWeeks && (
         <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-amber-800 bg-amber-950/50 px-3 py-2 text-xs text-amber-100">
           <span>
-            Range is wider than {MAX_CHART_WEEKS} weeks — chart readability may suffer; consider
-            narrowing or paginating.
+            Pace window is wider than {maxTrimWeeks} week{maxTrimWeeks === 1 ? "" : "s"} for this
+            preset — chart readability may suffer.
           </span>
           {onTrimRange ? (
             <button
@@ -213,7 +185,7 @@ export function TransferPaceChart({
               onClick={onTrimRange}
               className="rounded border border-amber-600 px-2 py-0.5 text-[11px] font-medium text-amber-100 hover:bg-amber-900/80"
             >
-              Trim to last {MAX_CHART_WEEKS} weeks
+              Trim to last {maxTrimWeeks} weeks
             </button>
           ) : null}
         </div>
@@ -222,7 +194,7 @@ export function TransferPaceChart({
       <div className="relative mb-2">
         <div className="flex flex-col gap-1 pr-36">
           <h3 className="text-sm font-semibold text-slate-100">
-            {METRIC_TITLE[paceMetric]} — ISA performance
+            {METRIC_TITLE[paceMetric]} — ISA performance (team median)
           </h3>
           <p className="text-xs font-bold text-slate-300">Responsible: {owner}</p>
           <p className="text-xs text-slate-500">
@@ -235,13 +207,20 @@ export function TransferPaceChart({
           <p className="text-[11px] text-slate-500">{scaleNote}</p>
         </div>
         <div
-          className={`absolute right-0 top-0 rounded px-2 py-1 text-[10px] font-semibold uppercase tracking-wide ${CONDITION_CLASS[condition]}`}
+          className={`absolute right-0 top-0 max-w-[min(100%,14rem)] rounded px-2 py-1 text-[10px] font-semibold leading-snug ${CONDITION_CLASS[condition]}`}
         >
-          {CONDITION_LABEL[condition]}
-          <span className="ml-1 normal-case opacity-90">
-            (Δ {deltaPct >= 0 ? "+" : ""}
-            {deltaPct.toFixed(1)}%)
+          <span className="font-semibold tracking-tight">
+            {badgeLabel}
+            {badgeSuffix}
           </span>
+          {condition !== "insufficient_data" &&
+          condition !== "power_change" &&
+          !(condition === "non_existence" && confidence === "new") ? (
+            <span className="ml-1 block font-mono text-[9px] font-normal normal-case opacity-90">
+              (Δ grouped trend {deltaPct >= 0 ? "+" : ""}
+              {deltaPct.toFixed(1)}%)
+            </span>
+          ) : null}
         </div>
       </div>
 
@@ -314,28 +293,32 @@ export function TransferPaceChart({
 
           {isaLines}
 
-          <Line
-            type="linear"
-            dataKey="vizTrendSolid"
-            stroke={trendSolidStroke}
-            strokeWidth={emphasizeTrend ? 4 : 2.5}
-            dot={false}
-            name="6-bucket visual trend"
-            isAnimationActive={false}
-            connectNulls
-            strokeDasharray={trendDash}
-          />
-          <Line
-            type="linear"
-            dataKey="vizTrendProj"
-            stroke={trendProjStroke}
-            strokeWidth={emphasizeTrend ? 3 : 2}
-            dot={false}
-            name="Trend projection"
-            isAnimationActive={false}
-            connectNulls
-            strokeDasharray="6 4"
-          />
+          {showTrendLine ? (
+            <Line
+              type="linear"
+              dataKey="vizTrendSolid"
+              stroke={trendSolidStroke}
+              strokeWidth={emphasizeTrend ? 4 : 2.5}
+              dot={false}
+              name="6-bucket visual trend"
+              isAnimationActive={false}
+              connectNulls
+              strokeDasharray={trendDash}
+            />
+          ) : null}
+          {showTrendLine ? (
+            <Line
+              type="linear"
+              dataKey="vizTrendProj"
+              stroke={trendProjStroke}
+              strokeWidth={emphasizeTrend ? 3 : 2}
+              dot={false}
+              name="Trend projection"
+              isAnimationActive={false}
+              connectNulls
+              strokeDasharray="6 4"
+            />
+          ) : null}
 
           <Line
             type="monotone"
@@ -411,8 +394,9 @@ export function TransferPaceChart({
         </ComposedChart>
       </ResponsiveContainer>
       <p className="mt-1 text-[10px] text-slate-600">
-        Visual trend uses the last six completed buckets (excluding the trailing bucket) on summed
-        smoothed ISA pace; projection extends ~two weeks in bucket space.
+        Condition badge uses team median vs Y-scale for relative slope; grouped trend (when shown)
+        uses the last six completed buckets on summed smoothed ISA pace (excluding the trailing
+        bucket). Flat week-over-week reads as Emergency, not Normal.
       </p>
     </div>
   );
@@ -554,11 +538,15 @@ function transform(data: PaceResponse): {
   yMax: number;
   scaleNote: string;
   condition: PerformanceCondition;
+  confidence: PerformanceConfidence;
   deltaPct: number;
   dangerousGraph: boolean;
   trendSolidStroke: string;
   trendProjStroke: string;
   trendDash?: string;
+  badgeLabel: string;
+  badgeSuffix: string;
+  showTrendLine: boolean;
 } {
   const rowsBase: ChartRow[] = data.buckets.map((bucket, i) => {
     const p25 = data.team.p25[i] ?? null;
@@ -592,74 +580,19 @@ function transform(data: PaceResponse): {
     teamTotals.push(sum);
   }
 
-  const projBuckets = data.granularity === "hour" ? 24 * 14 : 14;
-  const trend = computeGroupedSixBucketTrend(
-    {
-      series: teamTotals.map((v) => (v > 0 ? v : null)),
-      excludeTrailingBuckets: 1,
-    },
-    projBuckets,
-  );
-
-  const rows = rowsBase.map((r) => ({ ...r }));
-  if (trend.segment) {
-    let i0 = Math.max(0, Math.min(n - 1, Math.round(trend.segment.x0)));
-    let i1 = Math.max(0, Math.min(n - 1, Math.round(trend.segment.x1)));
-    let yA = trend.segment.y0;
-    let yB = trend.segment.y1;
-    if (i0 > i1) {
-      [i0, i1] = [i1, i0];
-      [yA, yB] = [yB, yA];
-    }
-    rows[i0]!.vizTrendSolid = yA;
-    rows[i1]!.vizTrendSolid = yB;
-  }
-  if (trend.projection) {
-    let j0 = Math.max(0, Math.min(n - 1, Math.round(trend.projection.x0)));
-    let j1 = Math.max(0, Math.min(n - 1, Math.round(trend.projection.x1)));
-    let pA = trend.projection.y0;
-    let pB = trend.projection.y1;
-    if (j0 > j1) {
-      [j0, j1] = [j1, j0];
-      [pA, pB] = [pB, pA];
-    }
-    rows[j0]!.vizTrendProj = pA;
-    rows[j1]!.vizTrendProj = pB;
-  }
-
   const medianForDecline = data.team.median.map((v) =>
     v != null && Number.isFinite(v) ? v : null,
   );
   const dangerousGraph = consecutiveDeclinesAtEnd(medianForDecline) >= 3;
 
-  const deltaPct = trend.deltaPct;
-  let trendSolidStroke = "#0f172a";
-  let trendProjStroke = "#0f172a";
-  let trendDash: string | undefined;
-  if (Math.abs(deltaPct) < 2) {
-    trendSolidStroke = "#94a3b8";
-    trendProjStroke = "#94a3b8";
-    trendDash = "4 4";
-  } else if (deltaPct < 0) {
-    trendSolidStroke = "#dc2626";
-    trendProjStroke = "#dc2626";
-  }
-
-  const condition = conditionFromTrend({
-    deltaPct,
-    teamTotals,
-    granularity: data.granularity,
-  });
-
   const numericForScale: number[] = [];
-  for (const r of rows) {
+  for (const r of rowsBase) {
     for (const k of Object.keys(r)) {
       if (
         k.startsWith("raw:") ||
         k.startsWith("smoothed:") ||
         k === "teamMedian" ||
-        k === "vizTrendSolid" ||
-        k === "vizTrendProj"
+        k === "teamTrend"
       ) {
         const v = r[k];
         if (typeof v === "number" && Number.isFinite(v)) numericForScale.push(v);
@@ -683,17 +616,81 @@ function transform(data: PaceResponse): {
     if (yMin > 0 && numericForScale.every((x) => x >= 0)) yMin = 0;
   }
 
+  const projBuckets = data.granularity === "hour" ? 24 * 14 : 14;
+  const performance = assignPerformanceCondition({
+    teamMedian: data.team.median,
+    excludeTrailingBuckets: 1,
+    scaleFloor: scale.floor,
+    scaleCeiling: scale.ceiling,
+    teamTotalsForTrend: teamTotals,
+    projectionBuckets: projBuckets,
+    personnelChanges: data.personnel_changes ?? [],
+  });
+
+  const trend = computeGroupedSixBucketTrend(
+    {
+      series: teamTotals.map((v) => (v > 0 ? v : null)),
+      excludeTrailingBuckets: 1,
+    },
+    projBuckets,
+  );
+
+  const rows = rowsBase.map((r) => ({ ...r }));
+  if (performance.showTrendLine) {
+    if (trend.segment) {
+      let i0 = Math.max(0, Math.min(n - 1, Math.round(trend.segment.x0)));
+      let i1 = Math.max(0, Math.min(n - 1, Math.round(trend.segment.x1)));
+      let yA = trend.segment.y0;
+      let yB = trend.segment.y1;
+      if (i0 > i1) {
+        [i0, i1] = [i1, i0];
+        [yA, yB] = [yB, yA];
+      }
+      rows[i0]!.vizTrendSolid = yA;
+      rows[i1]!.vizTrendSolid = yB;
+    }
+    if (trend.projection) {
+      let j0 = Math.max(0, Math.min(n - 1, Math.round(trend.projection.x0)));
+      let j1 = Math.max(0, Math.min(n - 1, Math.round(trend.projection.x1)));
+      let pA = trend.projection.y0;
+      let pB = trend.projection.y1;
+      if (j0 > j1) {
+        [j0, j1] = [j1, j0];
+        [pA, pB] = [pB, pA];
+      }
+      rows[j0]!.vizTrendProj = pA;
+      rows[j1]!.vizTrendProj = pB;
+    }
+  }
+
+  const deltaPct = performance.deltaPct;
+  let trendSolidStroke = "#0f172a";
+  let trendProjStroke = "#0f172a";
+  let trendDash: string | undefined;
+  if (Math.abs(deltaPct) < 2) {
+    trendSolidStroke = "#94a3b8";
+    trendProjStroke = "#94a3b8";
+    trendDash = "4 4";
+  } else if (deltaPct < 0) {
+    trendSolidStroke = "#dc2626";
+    trendProjStroke = "#dc2626";
+  }
+
   return {
     rows,
     series: data.series,
     yMin,
     yMax,
     scaleNote: scale.divisionLabel,
-    condition,
+    condition: performance.condition,
+    confidence: performance.confidence,
     deltaPct,
     dangerousGraph,
     trendSolidStroke,
     trendProjStroke,
     trendDash,
+    badgeLabel: performance.badgeLabel,
+    badgeSuffix: performance.badgeSuffix,
+    showTrendLine: performance.showTrendLine,
   };
 }

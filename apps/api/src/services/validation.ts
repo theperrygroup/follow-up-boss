@@ -51,6 +51,9 @@ export async function buildValidationReport(
       caveats: [
         "Empty buckets (no observations) render as gaps, never zeros, because we cannot infer 'ISA was active and produced 0' from first-occurrence tag_event_log rows alone.",
         "Team P25/P75 is computed across the visible ISA set, not the historical universe.",
+        "The pace chart date window and granularity are chosen in the SPA (view preset) and sent to `GET /api/stats/pace` independently of the KPI / leaderboard / heatmap range in the header — those surfaces still share the RangeControls window.",
+        "View presets use **daily** buckets for all roles (hourly multi-week windows are intentionally not requested to limit D1/API load).",
+        "Performance badge uses `assignPerformanceCondition` in `@fub-isa/shared`: data-sufficiency gates on team median, relative slope vs Y-scale range, optional Power at 8+ buckets, and optional `personnel_changes` for Power Change (API currently returns `personnel_changes: []` until a roster signal is wired).",
       ],
     },
     {

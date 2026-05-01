@@ -1,19 +1,39 @@
 /**
  * Pure helpers for ISA performance pace chart (Y scaling, visual trend, badges).
- * Spec: grouped 6-point trend, performance condition from delta%, consecutive declines.
+ * Condition assignment uses data-sufficiency gates, relative slope vs Y-scale range,
+ * grouped 6-bucket trend, and optional personnel-driven Power Change.
  */
+
+import type { PacePersonnelChange } from "./types.js";
 
 export const CLEAN_SCALE_UNITS = [
   1, 2, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000,
 ] as const;
 
 export type PerformanceCondition =
+  | "insufficient_data"
+  | "non_existence"
   | "danger"
   | "emergency"
   | "normal"
   | "affluence"
   | "power"
-  | "non_existence";
+  | "power_change";
+
+export type PerformanceConfidence = "none" | "new" | "unconfirmed" | "standard" | "confirmed";
+
+export interface AssignPerformanceConditionResult {
+  condition: PerformanceCondition;
+  confidence: PerformanceConfidence;
+  /** When false, hide grouped trend + projection overlays. */
+  showTrendLine: boolean;
+  /** Primary badge text (condition name or data gate). */
+  badgeLabel: string;
+  /** Appended after badgeLabel (e.g. unconfirmed disclaimer). */
+  badgeSuffix: string;
+  /** Grouped 6-bucket trend delta % (0 when not computable). */
+  deltaPct: number;
+}
 
 export interface ComputeScaleInput {
   /** Recent values (e.g. last ~6 months of bucket totals); NaN/null skipped. */
@@ -194,24 +214,234 @@ export function isFlatForWeeks(input: FlatWeeksInput): boolean {
   return true;
 }
 
-/**
- * Performance badge from grouped trend delta; optional flat-weeks → non_existence.
- */
-export function classifyPerformanceCondition(
-  deltaPct: number,
-  options: {
-    flatForTwoPlusWeeks?: boolean;
-    atHistoricalHigh?: boolean;
-  } = {},
-): PerformanceCondition {
-  if (options.flatForTwoPlusWeeks) return "non_existence";
+const RANGE_EPS = 1e-9;
 
-  if (deltaPct < -5) return "danger";
-  if (deltaPct < 0) return "emergency";
-  if (deltaPct < 5) return "normal";
-  if (deltaPct < 20) return "affluence";
-  if (options.atHistoricalHigh) return "power";
+/** Map relative slope (delta / Y-scale range) to graph-derived conditions. */
+export function relativeSlopeToCondition(
+  relativeSlope: number,
+): Exclude<PerformanceCondition, "insufficient_data" | "power" | "power_change"> {
+  if (!Number.isFinite(relativeSlope)) return "emergency";
+  if (relativeSlope < -0.15) return "non_existence";
+  if (relativeSlope < -0.03) return "danger";
+  if (relativeSlope < 0.001) return "emergency";
+  if (relativeSlope <= 0.05) return "normal";
   return "affluence";
+}
+
+function computeRelativeSlope(
+  thisWeek: number,
+  lastWeek: number,
+  scaleFloor: number,
+  scaleCeiling: number,
+): number {
+  const range = Math.max(scaleCeiling - scaleFloor, RANGE_EPS);
+  return (thisWeek - lastWeek) / range;
+}
+
+function lastFiniteMedianValues(
+  teamMedian: ReadonlyArray<number | null>,
+  endExclusive: number,
+): { n: number; thisWeek: number; lastWeek: number } | null {
+  const finite: number[] = [];
+  for (let i = 0; i < endExclusive; i++) {
+    const v = teamMedian[i];
+    if (v != null && Number.isFinite(v)) finite.push(v);
+  }
+  const n = finite.length;
+  if (n < 2) return { n, thisWeek: NaN, lastWeek: NaN };
+  return {
+    n,
+    thisWeek: finite[n - 1]!,
+    lastWeek: finite[n - 2]!,
+  };
+}
+
+/** Last `count` bucket slots (excluding trailing incomplete) all finite and ≥ threshold. */
+function sustainedHighTail(
+  teamMedian: ReadonlyArray<number | null>,
+  endExclusive: number,
+  count: number,
+  minValue: number,
+): boolean {
+  const start = Math.max(0, endExclusive - count);
+  const slice = teamMedian.slice(start, endExclusive);
+  if (slice.length < count) return false;
+  for (const v of slice) {
+    if (v == null || !Number.isFinite(v)) return false;
+    if (v < minValue) return false;
+  }
+  return true;
+}
+
+export interface AssignPerformanceConditionInput {
+  /** Team median per bucket (same length as pace response). */
+  teamMedian: ReadonlyArray<number | null>;
+  /** Exclude trailing incomplete bucket(s). Default 1. */
+  excludeTrailingBuckets?: number;
+  /** Y domain from {@link computePerformanceScale} (relative slope denominator). */
+  scaleFloor: number;
+  scaleCeiling: number;
+  /** Series for grouped 6-bucket trend (typically summed smoothed pace). */
+  teamTotalsForTrend: ReadonlyArray<number | null>;
+  projectionBuckets: number;
+  personnelChanges?: ReadonlyArray<PacePersonnelChange> | null;
+}
+
+/**
+ * Data sufficiency gates + relative slope + 6-bucket trend + Power (8+ points).
+ * Power Change only when `personnel_changes` includes `trigger_power_change` + prior POWER.
+ */
+export function assignPerformanceCondition(
+  input: AssignPerformanceConditionInput,
+): AssignPerformanceConditionResult {
+  const exclude = input.excludeTrailingBuckets ?? 1;
+  const end = Math.max(0, input.teamMedian.length - exclude);
+
+  const personnel = input.personnelChanges ?? [];
+  for (const p of personnel) {
+    if (p.trigger_power_change === true && p.prior_condition === "POWER") {
+      return {
+        condition: "power_change",
+        confidence: "confirmed",
+        showTrendLine: true,
+        badgeLabel: "Power Change",
+        badgeSuffix: "",
+        deltaPct: 0,
+      };
+    }
+  }
+
+  let finiteCount = 0;
+  for (let i = 0; i < end; i++) {
+    const v = input.teamMedian[i];
+    if (v != null && Number.isFinite(v)) finiteCount++;
+  }
+
+  if (finiteCount < 1) {
+    return {
+      condition: "insufficient_data",
+      confidence: "none",
+      showTrendLine: false,
+      badgeLabel: "No Data Yet",
+      badgeSuffix: "",
+      deltaPct: 0,
+    };
+  }
+
+  if (finiteCount === 1) {
+    return {
+      condition: "non_existence",
+      confidence: "new",
+      showTrendLine: false,
+      badgeLabel: "Non-Existence (New)",
+      badgeSuffix: "",
+      deltaPct: 0,
+    };
+  }
+
+  const lastTwo = lastFiniteMedianValues(input.teamMedian, end);
+  if (!lastTwo || lastTwo.n < 2 || !Number.isFinite(lastTwo.thisWeek) || !Number.isFinite(lastTwo.lastWeek)) {
+    return {
+      condition: "insufficient_data",
+      confidence: "none",
+      showTrendLine: false,
+      badgeLabel: "No Data Yet",
+      badgeSuffix: "",
+      deltaPct: 0,
+    };
+  }
+
+  const rel = computeRelativeSlope(
+    lastTwo.thisWeek,
+    lastTwo.lastWeek,
+    input.scaleFloor,
+    input.scaleCeiling,
+  );
+  const slopeCondition = relativeSlopeToCondition(rel);
+
+  const trend = computeGroupedSixBucketTrend(
+    {
+      series: input.teamTotalsForTrend.map((v) =>
+        v != null && Number.isFinite(v) && v > 0 ? v : null,
+      ),
+      excludeTrailingBuckets: exclude,
+    },
+    input.projectionBuckets,
+  );
+  const deltaPct = trend.deltaPct;
+  const histMax = input.scaleCeiling;
+
+  if (lastTwo.n < 3) {
+    const label = baseConditionLabel(slopeCondition);
+    return {
+      condition: slopeCondition,
+      confidence: "unconfirmed",
+      showTrendLine: false,
+      badgeLabel: label,
+      badgeSuffix: " (Unconfirmed — need more data)",
+      deltaPct,
+    };
+  }
+
+  if (lastTwo.n < 6) {
+    const label = baseConditionLabel(slopeCondition);
+    return {
+      condition: slopeCondition,
+      confidence: "standard",
+      showTrendLine: false,
+      badgeLabel: label,
+      badgeSuffix: "",
+      deltaPct,
+    };
+  }
+
+  const olderAvg = trend.olderAvg;
+  const trendFrac =
+    olderAvg === 0 ? (trend.newerAvg === 0 ? 0 : 1) : (trend.newerAvg - olderAvg) / olderAvg;
+
+  if (lastTwo.n >= 8) {
+    const sustained = sustainedHighTail(input.teamMedian, end, 4, 0.85 * histMax);
+    const trendFlatish = Math.abs(trendFrac) < 0.05;
+    if (sustained && trendFlatish) {
+      return {
+        condition: "power",
+        confidence: "confirmed",
+        showTrendLine: true,
+        badgeLabel: "Power",
+        badgeSuffix: "",
+        deltaPct,
+      };
+    }
+  }
+
+  const label = baseConditionLabel(slopeCondition);
+  return {
+    condition: slopeCondition,
+    confidence: "confirmed",
+    showTrendLine: true,
+    badgeLabel: label,
+    badgeSuffix: "",
+    deltaPct,
+  };
+}
+
+function baseConditionLabel(
+  c: Exclude<PerformanceCondition, "insufficient_data" | "power" | "power_change">,
+): string {
+  switch (c) {
+    case "non_existence":
+      return "Non-Existence";
+    case "danger":
+      return "Danger";
+    case "emergency":
+      return "Emergency";
+    case "normal":
+      return "Normal";
+    case "affluence":
+      return "Affluence";
+    default:
+      return c;
+  }
 }
 
 /**

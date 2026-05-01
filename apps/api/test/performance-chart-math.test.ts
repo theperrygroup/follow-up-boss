@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  classifyPerformanceCondition,
+  assignPerformanceCondition,
   computeGroupedSixBucketTrend,
   computePerformanceScale,
   consecutiveDeclinesAtEnd,
   isFlatForWeeks,
+  relativeSlopeToCondition,
 } from "@fub-isa/shared";
 
 describe("computePerformanceScale", () => {
@@ -50,17 +51,109 @@ describe("computeGroupedSixBucketTrend", () => {
   });
 });
 
-describe("classifyPerformanceCondition", () => {
-  it("maps delta bands", () => {
-    expect(classifyPerformanceCondition(-10)).toBe("danger");
-    expect(classifyPerformanceCondition(-2)).toBe("emergency");
-    expect(classifyPerformanceCondition(2)).toBe("normal");
-    expect(classifyPerformanceCondition(10)).toBe("affluence");
-    expect(classifyPerformanceCondition(25, { atHistoricalHigh: true })).toBe("power");
-    expect(classifyPerformanceCondition(25, { atHistoricalHigh: false })).toBe("affluence");
-    expect(
-      classifyPerformanceCondition(0, { flatForTwoPlusWeeks: true }),
-    ).toBe("non_existence");
+describe("relativeSlopeToCondition", () => {
+  it("maps relative slope bands (flat → emergency, not normal)", () => {
+    expect(relativeSlopeToCondition(-0.2)).toBe("non_existence");
+    expect(relativeSlopeToCondition(-0.1)).toBe("danger");
+    expect(relativeSlopeToCondition(-0.02)).toBe("emergency");
+    expect(relativeSlopeToCondition(0)).toBe("emergency");
+    expect(relativeSlopeToCondition(0.0005)).toBe("emergency");
+    expect(relativeSlopeToCondition(0.02)).toBe("normal");
+    expect(relativeSlopeToCondition(0.08)).toBe("affluence");
+  });
+});
+
+function assign(
+  teamMedian: (number | null)[],
+  teamTotals: number[],
+  scaleFloor: number,
+  scaleCeiling: number,
+  personnel?: Parameters<typeof assignPerformanceCondition>[0]["personnelChanges"],
+) {
+  return assignPerformanceCondition({
+    teamMedian,
+    excludeTrailingBuckets: 1,
+    scaleFloor,
+    scaleCeiling,
+    teamTotalsForTrend: teamTotals,
+    projectionBuckets: 14,
+    personnelChanges: personnel ?? [],
+  });
+}
+
+describe("assignPerformanceCondition", () => {
+  it("returns insufficient_data when no completed median points", () => {
+    const r = assign(
+      [null, null, null],
+      [0, 0, 0],
+      0,
+      10,
+    );
+    expect(r.condition).toBe("insufficient_data");
+    expect(r.showTrendLine).toBe(false);
+    expect(r.badgeLabel).toBe("No Data Yet");
+  });
+
+  it("returns non_existence (new) for a single finite median", () => {
+    const r = assign([5, null, null], [1, 0, 0], 0, 10);
+    expect(r.condition).toBe("non_existence");
+    expect(r.confidence).toBe("new");
+    expect(r.showTrendLine).toBe(false);
+  });
+
+  it("returns unconfirmed with suffix for two points", () => {
+    const r = assign([1, 2, null], [1, 2, 0], 0, 10);
+    expect(r.confidence).toBe("unconfirmed");
+    expect(r.badgeSuffix).toContain("Unconfirmed");
+    expect(r.showTrendLine).toBe(false);
+  });
+
+  it("returns standard without trend overlay for 3–5 points", () => {
+    const r = assign([1, 2, 3, null, null], [1, 2, 3, 0, 0], 0, 10);
+    expect(r.confidence).toBe("standard");
+    expect(r.showTrendLine).toBe(false);
+  });
+
+  it("returns power when sustained high + flat grouped trend (8+ points)", () => {
+    const hi = 100;
+    // Fixed Y-scale so 0.85*ceiling clears the high plateau; last two differ enough to avoid flat→emergency.
+    const med = [10, 10, 10, hi, hi, hi, hi, hi, 99, 101, null];
+    const totals = med.map((v) => (v ?? 0) * 2);
+    const r = assign(med, totals, 0, 110);
+    expect(r.condition).toBe("power");
+    expect(r.showTrendLine).toBe(true);
+  });
+
+  it("returns power_change when personnel gate fires", () => {
+    const med = Array.from({ length: 10 }, (_, i) => (i < 9 ? 5 : null));
+    const totals = med.map((v) => v ?? 0);
+    const r = assign(med, totals, 0, 20, [
+      {
+        date: "2026-02-06",
+        old_name: "Jane Smith",
+        new_name: "Bob Jones",
+        prior_condition: "POWER",
+        trigger_power_change: true,
+      },
+    ]);
+    expect(r.condition).toBe("power_change");
+    expect(r.badgeLabel).toBe("Power Change");
+  });
+
+  it("ignores personnel row when trigger_power_change is false", () => {
+    const med = [1, 2, 3, 4, 5, 6, 7, null];
+    const totals = [1, 2, 3, 4, 5, 6, 7, 0];
+    const scale = computePerformanceScale({ values: med.filter((x): x is number => x != null) });
+    const r = assign(med, totals, scale.floor, scale.ceiling, [
+      {
+        date: "2026-02-06",
+        old_name: "A",
+        new_name: "B",
+        prior_condition: "POWER",
+        trigger_power_change: false,
+      },
+    ]);
+    expect(r.condition).not.toBe("power_change");
   });
 });
 

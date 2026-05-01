@@ -24,7 +24,7 @@ import { ManageIsasModal } from "../components/ManageIsasModal.js";
 import { BackfillTransferEventsButton } from "../components/BackfillTransferEventsButton.js";
 import { ReconcileButton } from "../components/ReconcileButton.js";
 import { TransferTable } from "../components/TransferTable.js";
-import { RangeControls, type RangeState } from "../components/RangeControls.js";
+import { RangeControls, defaultRange, type RangeState } from "../components/RangeControls.js";
 import { HourlyHeatmap } from "../components/HourlyHeatmap.js";
 import { TransferHandoffFunnel } from "../components/TransferHandoffFunnel.js";
 import { SettingsModal } from "../components/SettingsModal.js";
@@ -33,14 +33,15 @@ import { ValidationPanel } from "../components/ValidationPanel.js";
 import { downloadKpiDefinitionsFile } from "../lib/kpiDefinitionsExport.js";
 import { inputValueToIso, localToInputValue } from "../lib/dates.js";
 import {
-  initialDashboardRangeFromStorage,
   initialPaceViewPresetFromStorage,
-  MAX_CHART_WEEKS,
+  initialPaceWindowFromStorage,
+  maxWeeksForPreset,
   PACE_VIEW_PRESET_LABELS,
-  rangeFromPacePreset,
+  paceWindowFromPreset,
   rangeSpanWeeks,
   storePaceViewPreset,
   type PaceViewPresetId,
+  type PaceWindow,
 } from "../lib/paceViewPresets.js";
 
 const TransferPaceChart = lazy(() =>
@@ -74,7 +75,8 @@ function kpiTagHitsTotal(summary: KpiSummary): number {
 }
 
 export function Dashboard() {
-  const [range, setRange] = useState<RangeState>(() => initialDashboardRangeFromStorage());
+  const [range, setRange] = useState<RangeState>(() => defaultRange());
+  const [paceWindow, setPaceWindow] = useState<PaceWindow>(() => initialPaceWindowFromStorage());
   const [paceMetric, setPaceMetric] = useState<PaceChartMetric>("successful");
   const [paceViewPresetId, setPaceViewPresetId] = useState<PaceViewPresetId>(() =>
     initialPaceViewPresetFromStorage(),
@@ -94,6 +96,7 @@ export function Dashboard() {
     null,
   );
   const [loading, setLoading] = useState<boolean>(true);
+  const [paceLoading, setPaceLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
@@ -121,6 +124,7 @@ export function Dashboard() {
   }, [loadActiveIsas]);
 
   const isaIdsKey = range.isaIds.join(",");
+
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -129,7 +133,6 @@ export function Dashboard() {
 
     const endpointKeys = [
       "summary",
-      "pace",
       "leaderboard",
       "transferEvents",
       "qaSummary",
@@ -138,13 +141,6 @@ export function Dashboard() {
 
     const promises = [
       api.summary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
-      api.pace({
-        from: range.fromIso,
-        to: range.toIso,
-        granularity: range.granularity,
-        isaIds: range.isaIds,
-        metric: paceMetric,
-      }),
       api.leaderboard(range.fromIso, range.toIso, {
         isaIds: range.isaIds,
         granularity: range.granularity,
@@ -175,11 +171,10 @@ export function Dashboard() {
         return;
       }
 
-      const [s, p, lb, det, qa, recon] = settled.map(
+      const [s, lb, det, qa, recon] = settled.map(
         (r) => (r as PromiseFulfilledResult<unknown>).value,
       ) as [
         KpiSummary,
-        PaceResponse,
         Awaited<ReturnType<typeof api.leaderboard>>,
         Awaited<ReturnType<typeof api.transferEvents>>,
         QaSummaryResponse,
@@ -187,7 +182,6 @@ export function Dashboard() {
       ];
 
       setSummary(s);
-      setPace(p);
       setLeaderboard(lb.rows);
       setAgentLeaderboard(lb.agent_rows);
       setAgentLeaderboardDiag(lb.agent_leaderboard_diagnostics ?? null);
@@ -200,17 +194,73 @@ export function Dashboard() {
     return () => {
       cancelled = true;
     };
-  }, [range.fromIso, range.toIso, range.granularity, isaIdsKey, paceMetric]);
+  }, [range.fromIso, range.toIso, range.granularity, isaIdsKey]);
+
+  const paceWindowKey = `${paceWindow.fromIso}|${paceWindow.toIso}|${paceWindow.granularity}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    setPaceLoading(true);
+
+    void api
+      .pace({
+        from: paceWindow.fromIso,
+        to: paceWindow.toIso,
+        granularity: paceWindow.granularity,
+        isaIds: range.isaIds,
+        metric: paceMetric,
+      })
+      .then((p) => {
+        if (cancelled) return;
+        setPace(p);
+        setPaceLoading(false);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError((prev) =>
+          prev ? `${prev}; pace: ${getErrorMessage(err)}` : `pace: ${getErrorMessage(err)}`,
+        );
+        setPace(null);
+        setPaceLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [paceWindowKey, paceMetric, isaIdsKey]);
 
   const trimPaceRangeToMaxWeeks = useCallback(() => {
-    setRange((r) => {
-      const to = new Date(r.toIso);
+    const maxWeeks = maxWeeksForPreset(paceViewPresetId);
+    setPaceWindow((w) => {
+      const to = new Date(w.toIso);
       const from = new Date(to);
-      from.setDate(from.getDate() - MAX_CHART_WEEKS * 7 + 1);
+      from.setDate(from.getDate() - maxWeeks * 7 + 1);
       from.setHours(0, 0, 0, 0);
-      return { ...r, fromIso: from.toISOString() };
+      return { ...w, fromIso: from.toISOString(), toIso: w.toIso };
     });
-  }, []);
+  }, [paceViewPresetId]);
+
+  const paceWindowWeeks = useMemo(
+    () => rangeSpanWeeks(paceWindow.fromIso, paceWindow.toIso),
+    [paceWindow.fromIso, paceWindow.toIso],
+  );
+
+  const paceRangeExceedsPresetMax = useMemo(
+    () => paceWindowWeeks > maxWeeksForPreset(paceViewPresetId) + 0.5,
+    [paceWindowWeeks, paceViewPresetId],
+  );
+
+  const paceSectionSubtitle = useMemo(() => {
+    const g = paceWindow.granularity === "hour" ? "Hourly" : "Daily";
+    const windowLabel = `${new Date(paceWindow.fromIso).toLocaleString()} → ${new Date(paceWindow.toIso).toLocaleString()}`;
+    if (paceMetric === "handoff") {
+      return `${g} buckets from handoff (ISA-HANDOFF) first-occurrence log — ${windowLabel}. ISA leaderboard below uses the KPI date range${range.isaIds.length ? " (selected ISAs)" : ""} and successful-transfer semantics.`;
+    }
+    return `${g} pace for this chart window only — ${windowLabel}. KPI tiles above use the range in the header.`;
+  }, [paceMetric, paceWindow, range.isaIds.length]);
+
+  const paceChartTitle =
+    paceMetric === "handoff" ? "ISA Live Handoff Volume Pace" : "ISA Live Transfer Volume Pace";
 
   const refreshTransferQaSlice = useCallback(async () => {
     try {
@@ -419,19 +469,7 @@ export function Dashboard() {
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-4">
-          <SectionTitle
-            subtitle={
-              paceMetric === "handoff"
-                ? `Handoff (ISA-HANDOFF) first-occurrence pace — ${
-                    range.granularity === "hour" ? "Hourly" : "Daily"
-                  } buckets, normalized to events per day. ISA leaderboard below stays Transfer Successful.`
-                : `${summary?.successful ?? 0} successful transfers in range — ${
-                    range.granularity === "hour" ? "Hourly" : "Daily"
-                  } pace, normalized to transfers per day`
-            }
-          >
-            ISA Live Transfer Pace
-          </SectionTitle>
+          <SectionTitle subtitle={paceSectionSubtitle}>{paceChartTitle}</SectionTitle>
           <div className="flex flex-wrap items-center gap-3 text-xs">
             <label className="flex items-center gap-2 text-slate-400">
               <span className="text-slate-500">Metric</span>
@@ -452,7 +490,7 @@ export function Dashboard() {
                   const id = e.target.value as PaceViewPresetId;
                   setPaceViewPresetId(id);
                   storePaceViewPreset(id);
-                  setRange((r) => rangeFromPacePreset(id, r.isaIds));
+                  setPaceWindow(paceWindowFromPreset(id));
                 }}
                 className="max-w-[220px] rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
               >
@@ -467,10 +505,11 @@ export function Dashboard() {
           <Suspense fallback={ChartFallback}>
             <TransferPaceChart
               data={pace}
-              loading={loading && !pace}
+              loading={paceLoading}
               responsibleEmail={auth?.email ?? null}
               viewPreset={paceViewPresetId}
-              rangeExceedsMaxWeeks={rangeSpanWeeks(range.fromIso, range.toIso) > MAX_CHART_WEEKS}
+              rangeExceedsMaxWeeks={paceRangeExceedsPresetMax}
+              maxTrimWeeks={maxWeeksForPreset(paceViewPresetId)}
               onTrimRange={trimPaceRangeToMaxWeeks}
             />
           </Suspense>
