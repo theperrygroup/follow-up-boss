@@ -2,6 +2,11 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-01 — `AUTH_USERS_JSON` full overwrite, three accounts)
+
+- **Done:** Replaced Worker secret **`AUTH_USERS_JSON`** on **`fub-isa-api`** via **`printf '%s' '<json>' | npx wrangler secret put AUTH_USERS_JSON`** from **`apps/api`** (Wrangler **3.114.17**). Array is exactly three records: **`john@theperry.group`**, **`john.barry@theperry.group`**, **`isa-auditor@theperry.group`** (PBKDF2 hashes operator-supplied). Prior roster intentionally overwritten.
+- **Smoke (automated):** **`POST /api/auth/login`** on **`https://isa-web.theperry.group`** with a deliberate wrong password → **401** `{"error":"invalid_credentials"}` for **each** email (confirms login path + user list loaded); **`GET /api/auth/me`** without cookie → **401**; **`GET /`** → **200**. Plaintext password success not exercised here (no secrets in agent env).
+
 ## Reflection (2026-05-01 — GitHub Actions `deploy-fub-isa-api`)
 
 - **CI workflow:** [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) — top-level **`FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true`** (addresses GitHub’s Node 20 action-runtime deprecation notice), **`node-version: "22"`** for `actions/setup-node`, and a **Require Cloudflare API token** step that fails fast with a clear `::error` when **`secrets.CLOUDFLARE_API_TOKEN`** is unset (forks do not inherit upstream secrets). **Local check this session:** `npm ci` → exit **0**; typical fork **`exit 1`** on deploy is still **empty/missing token** until the secret is added on the fork or CI is disabled in favor of manual Wrangler.

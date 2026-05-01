@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **`AUTH_USERS_JSON` overwrite — three accounts (2026-05-01):** Full replace via `printf '%s' '…' | npx wrangler secret put AUTH_USERS_JSON` from `apps/api`; **`john@theperry.group`**, **`john.barry@theperry.group`**, **`isa-auditor@theperry.group`**. Prod smoke: wrong-password **`POST /api/auth/login`** → **401** per email; **`/`** **200**. [activeContext.md](memory-bank/activeContext.md).
+
 - [x] **Cloudflare Pages deploy — Open in FUB SPA (2026-05-01):** SPA-only **`npm run build:web`** + **`npm run deploy:web`**; git **`7fe861f`**. Pages **`https://65352898.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. Smoke **`/`** 200 + bundle string **Open in FUB**. No Worker redeploy. [activeContext.md](memory-bank/activeContext.md).
 
 - [x] **REFLECT (2026-05-01):** Open in FUB + Pages deploy — completeness note, SPA-only test omission vs full Vitest, hardcoded FUB host + transcript limits, memory-bank Pages-tail contradiction resolved; commit **`63ac78e`**. [activeContext.md](memory-bank/activeContext.md).
