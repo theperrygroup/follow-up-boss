@@ -455,6 +455,7 @@ packages/shared   # Shared TypeScript types and tag enums
 npm install
 npm run typecheck
 npm test
+npm --workspace apps/web run test   # Vitest (SPA)
 npm run dev:api    # http://localhost:8787
 npm run dev:web    # http://localhost:5173
 ```
