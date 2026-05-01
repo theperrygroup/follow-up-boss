@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-01 — phased AUD-001–011 rollout complete)
+
+- **Sequence:** **A** `a7d7cd1` (memory-bank ledger) → **B** `7fbf0b0` Worker **`b3bff3ac-691e-476b-b5e3-5f1d27cd75cf`** (AUD-004 qa-summary **`active = 1`**) → **C** `6659ad8` Worker **`8826c58a-f0c0-4efc-9963-d9c3a272d6ce`** (AUD-005 **`messageFromUnknown`**, AUD-010 funnel JSDoc) → **D** `71a897c` Pages **`5acd13b9`** (AUD-007 **`VITE_FUB_APP_BASE`**) → **E** `fa2ac5a` SDK (AUD-002/003/006/011, no PyPI) → **F** `edb05b2` CI + README (AUD-001/009) → **G** closeout commit.
+- **Smoke:** **`fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **200**; `/api/*` on custom domain **401** without auth cookie (expected).
+- **Ledger:** [audit-2026-05-01.md](audit-2026-05-01.md) § **Closeout (post-rollout)**.
+
 ## Reflection (2026-05-01 — BUILD, audit remediation AUD-001–011)
 
 - **Shipped:** **AUD-002/003** pond test fix (`follow_up_boss.enhanced_people.time.time` patch + clearer pond assertion); **AUD-004** `computeQaSummary` **`isas.active = 1`** joins + Vitest assertion on SQL; **AUD-007** optional **`VITE_FUB_APP_BASE`** in [`apps/web/src/lib/fub.ts`](apps/web/src/lib/fub.ts), [`vite-env.d.ts`](apps/web/src/vite-env.d.ts), [`.env.example`](.env.example), [README.md](README.md), [DEPLOY.md](DEPLOY.md); **AUD-005** Worker [`messageFromUnknown`](apps/api/src/lib/errors.ts) wired in [`stats.ts`](apps/api/src/routes/stats.ts), [`ai.ts`](apps/api/src/routes/ai.ts), [`index.ts`](apps/api/src/index.ts); **AUD-006** [`verify_fub_webhook_signature`](follow_up_boss/webhook_utils.py) + [`tests/test_webhook_signature.py`](tests/test_webhook_signature.py) + package export; **AUD-009** [`.github/workflows/ci.yml`](.github/workflows/ci.yml); **AUD-010** funnel route docstring; **AUD-011** [`mcp_server.py`](follow_up_boss/mcp_server.py) ImportError path uses **`logging`**; **AUD-001** README pytest / **`pytest-cov`** note.

@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-01: AUD-008 — Vite Vitest deprecation warnings deferred
+**Decided:** Leave **`esbuild` / `oxc` deprecation warnings** emitted during **`npm --workspace apps/web run test`** unresolved until a coordinated **`vite`** + **`@vitejs/plugin-react`** toolchain bump on **`apps/web`** (see audit **AUD-008**).
+**Reason:** Fixing warnings requires upgrading the bundler/plugin pair; out of scope for the remediated AUD rollout and carries frontend regression risk unrelated to correctness fixes.
+**Rejected alternatives:** Pinning silent ignores in Vitest config without upgrading (masks future breakage); rewriting plugin internals locally.
+**Do not suggest:** Removing Vitest warnings by suppressing stderr globally.
+
+### 2026-05-01: PyPI publish deferred after SDK remediation batch
+**Decided:** The **`follow-up-boss`** package changes (**AUD-002**, **003**, **006**, **011**) ship in git (`fa2ac5a`) without an immediate **PyPI** version bump or upload this session.
+**Reason:** Operator asked for phased git/deploy rollout first; PyPI release cadence is a separate ship train (changelog, version, twine/trusted publishing).
+**Rejected alternatives:** Blocking the dashboard remediation on a Python release.
+**Do not suggest:** Publishing to PyPI without an explicit version bump + CHANGELOG entry in the same change set.
+
 ### 2026-05-01: Audit remediation — QA summary scoped to active ISAs
 **Decided:** [`computeQaSummary`](apps/api/src/services/qa-summary.ts) **`INNER JOIN isas`** clauses now require **`active = 1`**, matching the 2026-04-27 KPI / leaderboard validity gate (inactive auto-upserts stay off QA rollup).
 **Reason:** Audit **AUD-004** — prior join admitted any `isas` row tied to `te.isa_user_id`, diverging from receiving-agent leaderboard / pace semantics.

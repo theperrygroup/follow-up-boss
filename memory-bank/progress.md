@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **Phased rollout AUD-001–011 (2026-05-01):** Seven commits on `main` — memory-bank ledger (`a7d7cd1`) → qa-summary active ISA (`7fbf0b0`, Worker `b3bff3ac-…`) → Worker errors + funnel JSDoc (`6659ad8`, Worker `8826c58a-…`) → **`VITE_FUB_APP_BASE`** (`71a897c`, Pages `5acd13b9`) → Python SDK batch (`fa2ac5a`) → CI + README (`edb05b2`) → closeout docs. Vitest **294** + **8**; **`pytest` 186**. PyPI publish **deferred** (see [decisions.md](memory-bank/decisions.md)). Full matrix in [audit-2026-05-01.md](memory-bank/audit-2026-05-01.md) § Closeout.
+
 - [x] **BUILD — Audit remediation AUD-001–011 (2026-05-01):** Implemented [audit-remediation-plan-2026-05-01.md](memory-bank/audit-remediation-plan-2026-05-01.md): pond test + QA summary **`active = 1`** joins, **`VITE_FUB_APP_BASE`**, Worker **`messageFromUnknown`**, Python **`verify_fub_webhook_signature`**, **`ci.yml`**, README pytest note, funnel docstring, MCP ImportError logging. Vitest **294** + **8**; **`pytest` 186** passed (dev extras). [activeContext.md](memory-bank/activeContext.md).
 
 - [x] **Full codebase debug sweep + audit ledger (2026-05-01):** Read-only phased audit per [.cursor/plans/full_codebase_debug_sweep_d4ca6176.plan.md](.cursor/plans/full_codebase_debug_sweep_d4ca6176.plan.md). Ledger [audit-2026-05-01.md](memory-bank/audit-2026-05-01.md); remediation plan [audit-remediation-plan-2026-05-01.md](memory-bank/audit-remediation-plan-2026-05-01.md). **Follow-up:** BUILD remediation landed same calendar day (see Done item above).
