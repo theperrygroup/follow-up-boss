@@ -6,13 +6,60 @@ payloads from Follow Up Boss, including extracting person IDs from various
 payload formats and fetching related resources.
 """
 
+import base64
+import hashlib
+import hmac
 import logging
+import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 
 from .client import FollowUpBossApiClient
 
 logger = logging.getLogger(__name__)
+
+_HEX_SIGNATURE_RE = re.compile(r"^[0-9a-fA-F]+$")
+
+
+def verify_fub_webhook_signature(
+    raw_body: str,
+    signature_header: Optional[str],
+    x_system_key: str,
+) -> bool:
+    """
+    Verify a Follow Up Boss webhook signature (X-System-Key signing model).
+
+    Per https://docs.followupboss.com/reference/webhooks-guide, FUB computes::
+
+        HMAC-SHA256(key = X-System-Key, message = base64(raw_json_body))
+
+    and sends the digest as lowercase hex in the ``FUB-Signature`` header.
+    This matches the ISA dashboard Worker implementation
+    (``apps/api/src/webhooks/verify.ts``).
+
+    Args:
+        raw_body: Raw JSON body string exactly as received (before parsing).
+        signature_header: Value of the ``FUB-Signature`` header (hex).
+        x_system_key: Same X-System-Key used for outbound API calls.
+
+    Returns:
+        True if the signature is valid, False otherwise.
+    """
+    if not signature_header or not x_system_key:
+        return False
+    trimmed = signature_header.strip()
+    if len(trimmed) % 2 != 0 or not _HEX_SIGNATURE_RE.fullmatch(trimmed):
+        return False
+    try:
+        b64_payload = base64.b64encode(raw_body.encode("utf-8")).decode("ascii")
+        expected = hmac.new(
+            x_system_key.encode("utf-8"),
+            b64_payload.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+    except Exception:
+        return False
+    return hmac.compare_digest(expected.lower(), trimmed.lower())
 
 
 def get_event_name(payload: Any) -> str:

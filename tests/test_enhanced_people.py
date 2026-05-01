@@ -144,13 +144,15 @@ class TestEnhancedPeopleGetByPond:
                 (p for p in mock_all_people if p["id"] == person_id), None
             ),
         ):
-            with patch("time.time", side_effect=[1000.0, 1003.0]):  # 3 second duration
+            # Avoid finite side_effect: logging calls time.time() during logger.warning.
+            with patch("follow_up_boss.enhanced_people.time.time", return_value=1000.0):
                 results = enhanced_people.get_by_pond(134, limit=50)
 
         # Should return only people from pond 134
         assert len(results) == 2
         assert all(
-            134 in [p.get("id") for p in person.get("ponds", [])] for person in results
+            any(pond.get("id") == 134 for pond in person.get("ponds", []))
+            for person in results
         )
 
     def test_get_pond_members_comprehensive(self, mock_robust_client):

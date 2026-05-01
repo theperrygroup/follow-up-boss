@@ -65,6 +65,7 @@ from .webhook_utils import (
     extract_person_id_from_payload,
     get_event_name,
     get_resource_by_collection,
+    verify_fub_webhook_signature,
 )
 from .webhooks import Webhooks
 
@@ -130,4 +131,5 @@ __all__ = [
     "extract_person_id_from_payload",
     "get_event_name",
     "get_resource_by_collection",
+    "verify_fub_webhook_signature",
 ]

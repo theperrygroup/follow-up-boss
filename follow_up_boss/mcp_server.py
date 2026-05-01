@@ -7,18 +7,23 @@ that can be used by AI assistants.
 
 import asyncio
 import json
+import logging
 import os
 import sys
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
+
+logger = logging.getLogger(__name__)
 
 # Try to import MCP dependencies
 try:
     from mcp.server.fastmcp import FastMCP
     from pydantic import BaseModel, Field
 except ImportError:
-    print(
-        "MCP dependencies not installed. Please run: pip install fastmcp pydantic uvloop"
+    logger.error(
+        "MCP optional dependencies are not installed. "
+        'Install with: pip install "follow-up-boss[mcp]" '
+        "(or pip install fastmcp pydantic uvloop)"
     )
     sys.exit(1)
 
