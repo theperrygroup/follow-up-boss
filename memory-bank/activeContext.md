@@ -2,6 +2,13 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-01 — Cloudflare deploy: API + Pages)
+
+- **D1:** **`migrate:remote`** — no pending migrations; **`d1_migrations`** lists **`0001`**…**`0012_isa_outbound_messages.sql`** applied on **`fub-isa`**.
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`5f21afc4-281a-4196-9e94-26514f9a9069`** (`https://fub-isa-api.tpg-cloudflare.workers.dev`, route **`isa-web.theperry.group/api/*`**).
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://cd647961.fub-isa-web.pages.dev`** (production custom domain **`https://isa-web.theperry.group`** unchanged).
+- **Smoke:** **`GET /healthz`** Workers URL **200**; **`/`** on **`isa-web.theperry.group`** and **`*.pages.dev`** **200**. **`register:webhooks`** not re-run (Workers webhook URL unchanged).
+
 ## Reflection (2026-05-01 — pace chart zero as zero, daily only)
 
 - **Shipped:** [`computeIsaPace`](apps/api/src/services/pace.ts) splits **math** (`count===0 -> null`, drives OLS `trend` + team median/P25/P75) vs **display** (`raw` / `smoothed`). **Daily** per-ISA lines plot **0** on empty buckets; **hourly** keeps gaps on zeros. [`stats.ts`](apps/api/src/routes/stats.ts) `/pace` docstring; [`validation.ts`](apps/api/src/services/validation.ts) + [validation-report.md](memory-bank/validation-report.md) `pace_chart` + conflict log; Vitest in [`stats-pace-metric.test.ts`](apps/api/test/stats-pace-metric.test.ts). ADR [decisions.md](memory-bank/decisions.md).
