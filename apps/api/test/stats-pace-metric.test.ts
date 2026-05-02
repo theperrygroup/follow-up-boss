@@ -228,4 +228,57 @@ describe("computeIsaPace paceMetric", () => {
     }
     expect(bucketHits).toBe(2);
   });
+
+  it("daily granularity: zero-count buckets plot as 0 on raw; team median still uses math nulls", async () => {
+    const env = makeEnv({
+      tagEvents: [
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          isa_name: "A",
+          occurred_at: "2026-04-26T12:00:00Z",
+        },
+      ],
+    });
+    const from = "2026-04-25T00:00:00.000Z";
+    const to = "2026-04-28T00:00:00.000Z";
+    const pace = await computeIsaPace(env, {
+      fromIso: from,
+      toIso: to,
+      granularity: "day",
+      paceMetric: "successful",
+    });
+    const row = pace.series.find((s) => s.isa_user_id === 10);
+    expect(row).toBeDefined();
+    expect(row!.raw.some((v) => v === 0)).toBe(true);
+    expect(row!.raw.filter((v) => v === 1)).toHaveLength(1);
+    expect(pace.team.median.some((v) => v === null)).toBe(true);
+    expect(pace.team.median.filter((v) => v === 1)).toHaveLength(1);
+  });
+
+  it("hourly granularity: zero buckets stay null on raw (gaps preserved)", async () => {
+    const env = makeEnv({
+      tagEvents: [
+        {
+          tag: "ISA_TRANSFER_SUCCESSFUL",
+          fub_person_id: 1,
+          isa_user_id: 10,
+          isa_name: "A",
+          occurred_at: "2026-04-26T12:00:00Z",
+        },
+      ],
+    });
+    const pace = await computeIsaPace(env, {
+      fromIso: "2026-04-26T00:00:00.000Z",
+      toIso: "2026-04-27T00:00:00.000Z",
+      granularity: "hour",
+      paceMetric: "successful",
+    });
+    const row = pace.series.find((s) => s.isa_user_id === 10);
+    expect(row).toBeDefined();
+    expect(row!.raw.some((v) => v === null)).toBe(true);
+    expect(row!.raw.some((v) => typeof v === "number" && v > 0)).toBe(true);
+    expect(row!.raw.some((v) => v === 0)).toBe(false);
+  });
 });

@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-01: Pace chart — daily per-ISA lines plot zero as zero (display vs math split)
+
+**Decided:** In [`computeIsaPace`](apps/api/src/services/pace.ts), maintain two normalized series per ISA: a **math** series (`count === 0 -> null`, unchanged) for OLS `trend`, `trendSlope`, and team **median / P25 / P75 / team trend**; and a **display** series for per-ISA **`raw`** and **`smoothed`**. On **`granularity === "day"`**, display uses real zeros for empty buckets so the chart shows a line on the floor. On **`granularity === "hour"`**, display equals math (gaps on zeros) so off-hours do not flatten the chart.
+
+**Reason:** Operators read “no segment” as ambiguous; a visible **0** on the daily ISA Live Transfer Volume Pace chart matches the “zero successful that day” mental model without reintroducing the old bug where OLS and team percentiles collapsed toward zero when every idle bucket was numeric zero.
+
+**Rejected alternatives:** Plotting zeros for hourly buckets (too noisy); moving team median to the display matrix (would collapse the P25–P75 band when most ISAs idle most days).
+
+**Do not suggest:** Removing the math series — trend and team corridor must keep null-on-zero semantics.
+
+---
+
 ### 2026-05-01: ISA Communication Volume — D1 + webhooks + end-anchored window
 
 **Decided:** Add **`isa_outbound_messages`** (`email` \| `sms`, `fub_resource_id`, `isa_user_id`, `occurred_at`, `raw_json`) fed only by FUB webhooks **`emailsCreated`** and **`textMessagesCreated`** (outbound-only after `GET /events/{id}` / `GET /textMessages/{id}`). Calls stay in **`calls`**; dashboard counts outbound calls via **`json_extract(raw_json,'$.userId')`** joined to **`isas.active = 1`**, **`is_incoming = 0`**. **`GET /api/stats/communication-volume`** uses **`communicationWindowBounds(toIso, period, APP_TZ)`** — **day** = one local calendar day containing **`toIso`**; **week** = seven local days ending on that anchor — independent of dashboard **`from`**. Gauge caps from **`communicationTargets`** (daily; ×7 when `period=week`); **`0`** means use max visible count per metric.

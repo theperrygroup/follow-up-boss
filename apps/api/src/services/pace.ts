@@ -5,7 +5,11 @@
  * of the dashboard's "single source of truth" promise: every view
  * that surfaces a daily-pace number, sparkline, or trend slope is
  * computed from the same SQL, the same DST-safe bucketing, the same
- * normalization helpers, and the same OLS fit.
+ * normalization helpers, and the same OLS fit on the **math** series
+ * (null when count is 0). For **daily** granularity only, per-ISA `raw` and
+ * `smoothed` use a **display** series where 0 counts plot as 0 so the chart
+ * shows a continuous line at the floor; team median / P25 / P75 and OLS
+ * trend still use the math series so the team band does not collapse.
  */
 
 import type { Env } from "../env.js";
@@ -118,30 +122,58 @@ export async function computeIsaPace(
   }
 
   const xs = buckets.map((_, i) => i);
-  const series: PaceSeries[] = [];
+
+  type PaceBuildRow = {
+    isa_user_id: number;
+    isa_name: string | null;
+    /** Null on zero counts — drives OLS trend + team percentiles (unchanged semantics). */
+    mathPace: Numlike[];
+    raw: Numlike[];
+    smoothed: Numlike[];
+    trend: Numlike[];
+    trendSlope: number | null;
+  };
+
+  const pending: PaceBuildRow[] = [];
   for (const [isaId, { name, counts }] of isas) {
-    const rawPace: Numlike[] = counts.map((c) => (c === 0 ? null : c));
-    const pacePerBucket = countsToDailyPace(rawPace, granularity);
-    const smoothed = rollingMean(pacePerBucket, smoothingWindow);
-    const trend = olsTrend(xs, pacePerBucket);
-    series.push({
+    const mathPace: Numlike[] = countsToDailyPace(
+      counts.map((c) => (c === 0 ? null : c)),
+      granularity,
+    );
+    const displayPace: Numlike[] =
+      granularity === "day"
+        ? countsToDailyPace(counts, "day")
+        : mathPace;
+    const smoothed = rollingMean(displayPace, smoothingWindow);
+    const trendFit = olsTrend(xs, mathPace);
+    pending.push({
       isa_user_id: isaId,
       isa_name: name,
-      raw: pacePerBucket,
+      mathPace,
+      raw: displayPace,
       smoothed,
-      trend: trendSeries(trend, buckets.length, xs),
-      trendSlope: trend?.slope ?? null,
+      trend: trendSeries(trendFit, buckets.length, xs),
+      trendSlope: trendFit?.slope ?? null,
     });
   }
 
-  series.sort((a, b) => {
+  pending.sort((a, b) => {
     const an = a.isa_name ?? "";
     const bn = b.isa_name ?? "";
     if (an !== bn) return an < bn ? -1 : 1;
     return a.isa_user_id - b.isa_user_id;
   });
 
-  const seriesMatrix = series.map((s) => s.raw);
+  const series: PaceSeries[] = pending.map((p) => ({
+    isa_user_id: p.isa_user_id,
+    isa_name: p.isa_name,
+    raw: p.raw,
+    smoothed: p.smoothed,
+    trend: p.trend,
+    trendSlope: p.trendSlope,
+  }));
+
+  const seriesMatrix = pending.map((p) => p.mathPace);
   const median = percentileAcross(seriesMatrix, 0.5);
   const p25 = percentileAcross(seriesMatrix, 0.25);
   const p75 = percentileAcross(seriesMatrix, 0.75);

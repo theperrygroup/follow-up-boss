@@ -47,9 +47,9 @@ export async function buildValidationReport(
       shows:
         "Per-ISA raw, smoothed, and OLS-fit trend lines. Team median and P25-P75 band. Performance bands (red/yellow/green) keyed off the configured thresholds.",
       formula:
-        "raw_pace[i] = count[i] * (24 / hours_per_bucket) when granularity=hour, count[i] when granularity=day. smoothed[i] = trailing rolling mean over `rollingAverageWindows.{hour|day}`. trend[i] = OLS slope*i + intercept fit on raw_pace ignoring nulls.",
+        "Per-ISA display raw: normalized count (same `countsToDailyPace` as before); daily buckets plot 0 when count=0, hourly buckets use null when count=0. smoothed = rolling mean of display series. trend = OLS on a parallel math series (count=0 -> null) so slope ignores idle buckets. Team median/P25/P75 use the math matrix.",
       caveats: [
-        "Empty buckets (no observations) render as gaps, never zeros, because we cannot infer 'ISA was active and produced 0' from first-occurrence tag_event_log rows alone.",
+        "Daily per-ISA lines sit at 0 on idle days; hourly per-ISA lines still gap on zero-count hours. Team band and OLS trend still skip zero-count buckets (math series).",
         "Team P25/P75 is computed across the visible ISA set, not the historical universe.",
         "The pace chart date window and granularity are chosen in the SPA (view preset) and sent to `GET /api/stats/pace` independently of the KPI / leaderboard / heatmap range in the header — those surfaces still share the RangeControls window.",
         "View presets use **daily** buckets for all roles (hourly multi-week windows are intentionally not requested to limit D1/API load).",
@@ -175,9 +175,9 @@ export async function buildValidationReport(
     },
     {
       conflict:
-        "Empty buckets being rendered as zero misled the trend line.",
+        "Empty buckets: pure zeros misled trend; pure gaps confused operators who want a visible floor on daily views.",
       resolution:
-        "We render no observation as `null` (a gap), never zero. `rollingMean`, `olsTrend`, and `percentileAcross` skip nulls, and Recharts renders gaps via `connectNulls={false}`.",
+        "`computeIsaPace` splits display vs math: daily per-ISA raw/smoothed plot 0 when count=0; hourly per-ISA still gaps on zeros. OLS trend and team median/P25/P75 stay on the math series (null on zeros). Recharts still uses `connectNulls={false}`.",
     },
   ];
 

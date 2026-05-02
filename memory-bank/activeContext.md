@@ -2,6 +2,29 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-01 — pace chart zero as zero, daily only)
+
+- **Shipped:** [`computeIsaPace`](apps/api/src/services/pace.ts) splits **math** (`count===0 -> null`, drives OLS `trend` + team median/P25/P75) vs **display** (`raw` / `smoothed`). **Daily** per-ISA lines plot **0** on empty buckets; **hourly** keeps gaps on zeros. [`stats.ts`](apps/api/src/routes/stats.ts) `/pace` docstring; [`validation.ts`](apps/api/src/services/validation.ts) + [validation-report.md](memory-bank/validation-report.md) `pace_chart` + conflict log; Vitest in [`stats-pace-metric.test.ts`](apps/api/test/stats-pace-metric.test.ts). ADR [decisions.md](memory-bank/decisions.md).
+- **Deploy:** **`deploy:api`** only (no D1, no Pages). Operator: run **`npm run deploy:api`** from repo root when ready.
+
+## Reflection (2026-05-01 — ISA Communication Volume live clock)
+
+- **Fix:** [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) — **“Last updated: Ns ago”** uses **`now`** state (updated every 1s via `setInterval`) and **`secsAgo` from `now - lastOkAt`**, replacing **`tick` + `void tick`** (dead render read).
+
+## Reflection (2026-05-01 — REFLECT, ISA Communication Volume follow-ups)
+
+- **Current UX:** [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) — collapse is **user-controlled** (header toggle); **`sessionStorage`** key **`hephaestus_comm_volume_collapsed`** means **each new browser tab/session opens expanded** unless the user collapses in that tab — not “collapsed all the time.” When collapsed, **errors**, **Day/Week team totals**, loading text, and **expand hints** still render (~386–414) so the block does not look empty.
+- **Tests:** `apps/web` Vitest **11** ([`IsaCommunicationVolume.test.tsx`](apps/web/src/components/IsaCommunicationVolume.test.tsx) + existing funnel tests).
+- **Production drift:** If **`isa-web`** predates this SPA commit, run **`deploy:web`** so operators see the collapsed-band behavior.
+- **Optional (not implemented):** Cross-session collapse preference via **`localStorage`** + **new key** (e.g. **`hephaestus_comm_volume_collapsed_v2`**, **`removeItem` when expanded**) avoids legacy **`localStorage`** **`=1`** trapping users collapsed forever.
+- **Still deferred:** Historical email/SMS backfill — [`progress.md`](memory-bank/progress.md) Deferred.
+
+## Reflection (2026-05-01 — ISA Communication Volume collapsed UX)
+
+- **Problem:** Gauges and errors lived only inside **`!collapsed`**, so a persisted collapsed header looked like a missing feature; API errors were invisible when collapsed.
+- **Fix:** [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) — when **collapsed**, show **rose error banner** if fetch failed; **Day/Week team totals** line + “Click to expand for per-ISA gauges” when data OK; **loading** line + hint **“Click the header…”** when no data or error. Collapse preference moved from **`localStorage`** to **`sessionStorage`** (**`hephaestus_comm_volume_collapsed`**) so each browser session starts **expanded**.
+- **Tests:** [`IsaCommunicationVolume.test.tsx`](apps/web/src/components/IsaCommunicationVolume.test.tsx) — expanded gauge labels; collapsed totals + collapsed error (`apps/web` Vitest **11**, was **8**).
+
 ## Reflection (2026-05-01 — REFLECT, ISA Communication Volume)
 
 - **Complete:** Feature shipped end-to-end — D1 **`isa_outbound_messages`**, webhook ingest ([`handlers-comms.ts`](apps/api/src/webhooks/handlers-comms.ts)), **`GET /api/stats/communication-volume`**, shared **`communicationTargets`** + Settings modal, [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) on the dashboard, Vitest coverage ([`communication-volume.test.ts`](apps/api/test/communication-volume.test.ts)). Production rollout logged in the section below (**Worker `a87a5fb6-…`**, webhooks **260/261**, Pages **`4dfa1641…`**).

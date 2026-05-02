@@ -7,13 +7,14 @@ import type {
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 
+/** Session-only so each visit starts expanded unless collapsed in-tab (plan: gauge discoverability). */
 const COLLAPSE_STORAGE_KEY = "hephaestus_comm_volume_collapsed";
 
 type MetricKey = "calls_made" | "emails_sent" | "sms_sent";
 
 function readCollapsed(): boolean {
   try {
-    return localStorage.getItem(COLLAPSE_STORAGE_KEY) === "1";
+    return sessionStorage.getItem(COLLAPSE_STORAGE_KEY) === "1";
   } catch {
     return false;
   }
@@ -21,7 +22,7 @@ function readCollapsed(): boolean {
 
 function writeCollapsed(v: boolean): void {
   try {
-    localStorage.setItem(COLLAPSE_STORAGE_KEY, v ? "1" : "0");
+    sessionStorage.setItem(COLLAPSE_STORAGE_KEY, v ? "1" : "0");
   } catch {
     /* ignore */
   }
@@ -234,7 +235,7 @@ export function IsaCommunicationVolume({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [lastOkAt, setLastOkAt] = useState<number | null>(null);
-  const [tick, setTick] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async () => {
@@ -263,8 +264,8 @@ export function IsaCommunicationVolume({
   }, [load]);
 
   useEffect(() => {
-    const tickIv = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(tickIv);
+    const clockIv = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(clockIv);
   }, []);
 
   useEffect(() => {
@@ -339,8 +340,7 @@ export function IsaCommunicationVolume({
   const featuredRow = singleId != null ? rows.find((r) => r.isa_user_id === singleId) : null;
 
   const secsAgo =
-    lastOkAt != null ? Math.max(0, Math.floor((Date.now() - lastOkAt) / 1000)) : null;
-  void tick;
+    lastOkAt != null ? Math.max(0, Math.floor((now - lastOkAt) / 1000)) : null;
 
   return (
     <section className="space-y-3">
@@ -381,6 +381,37 @@ export function IsaCommunicationVolume({
           )}
         </div>
       </div>
+
+      {collapsed && (
+        <div className="space-y-2">
+          {error && (
+            <div className="rounded-lg border border-rose-800/60 bg-rose-950/35 px-3 py-2 text-xs text-rose-200">
+              {error}
+            </div>
+          )}
+          {!error && data && (
+            <p className="text-xs leading-snug text-slate-400">
+              <span className="font-medium text-slate-300">
+                {period === "week" ? "Week" : "Day"} totals
+              </span>
+              <span className="tabular-nums text-slate-200">
+                {" "}
+                · Calls {totals.calls.toLocaleString()} · Emails {totals.emails.toLocaleString()} · SMS{" "}
+                {totals.sms.toLocaleString()}
+              </span>
+              <span className="text-slate-500"> · Click to expand for per-ISA gauges.</span>
+            </p>
+          )}
+          {!error && !data && loading && (
+            <p className="text-xs text-slate-500">Loading communication stats…</p>
+          )}
+          {(!data || error) && (
+            <p className="text-[11px] text-slate-600">
+              Click the header to show per-ISA radial gauges.
+            </p>
+          )}
+        </div>
+      )}
 
       {!collapsed && (
         <>

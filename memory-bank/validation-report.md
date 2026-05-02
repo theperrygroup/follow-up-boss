@@ -87,15 +87,11 @@ Each finding has an `id`, a `status` (`ok` / `watch` / `todo`), the
   and P25-P75 band. Performance bands (red/yellow/green) keyed off the
   configured thresholds.
 - **Formula.**
-  - `raw_pace[i] = count[i] * (24 / hours_per_bucket)` when
-    `granularity = "hour"`
-  - `raw_pace[i] = count[i]` when `granularity = "day"`
-  - `smoothed[i] = trailing rolling mean over rollingAverageWindows.{hour|day}`
-  - `trend[i] = OLS slope * i + intercept` fit on `raw_pace` ignoring nulls
+  - Per-ISA **display** `raw[i]` (what the chart draws): `count[i] * (24 / hours_per_bucket)` when `granularity = "hour"`; `count[i]` when `granularity = "day"`. On **daily** granularity, `count[i] === 0` is plotted as **0**. On **hourly** granularity, `count[i] === 0` is still **`null`** (gap) so off-hours do not flatten the chart.
+  - Per-ISA **math** series (not sent separately): same normalization but `count[i] === 0 -> null` for every granularity. **`trend`** is OLS on this math series (nulls skipped). **`smoothed`** is a trailing rolling mean of the **display** series so the smoothed line follows the visible floor on daily views.
+  - Team **median / P25 / P75** and **team trend** use the **math** matrix (null on zero-count buckets) so the team band stays “among ISAs that shipped that bucket,” not collapsed near zero when most ISAs idle.
 - **Caveats.**
-  - Empty buckets (no observations) render as **gaps**, never zeros,
-    because we cannot infer "ISA was active and produced 0" from
-    first-occurrence `tag_event_log` rows alone.
+  - A **0** on the daily per-ISA line means **no first-occurrence events in that bucket**, not missing telemetry (loading/error use skeletons or empty chart states).
   - Team P25/P75 is computed across the **visible ISA set**, not the
     historical universe.
 
@@ -270,14 +266,20 @@ panel.
   day** via `countsToDailyPace` before display, OLS, or rolling-mean
   smoothing. The y-axis unit is now stable across granularities.
 
-### Empty buckets being rendered as zero misled the trend line
+### Empty buckets: trend vs operator readability (evolved 2026-05-01)
 
-- **Conflict.** Buckets with no observations were rendered as `0`,
+- **Conflict (original).** Buckets with no observations were rendered as `0`,
   which (a) pulled the smoothing line down on idle hours and (b) made
   OLS think the ISA was "trending toward zero" during off-shift hours.
-- **Resolution.** No observation is rendered as `null` (a gap), never
-  zero. `rollingMean`, `olsTrend`, and `percentileAcross` skip nulls,
-  and Recharts renders gaps via `connectNulls={false}`.
+- **Resolution (2026-04-26).** A **math** series maps `count === 0 -> null`.
+  `rollingMean` / `olsTrend` / `percentileAcross` skip nulls; Recharts uses
+  `connectNulls={false}` so gaps read as “no shipment that bucket.”
+- **Resolution (2026-05-01, Hephaestus).** Split **display** vs **math** in
+  [`computeIsaPace`](apps/api/src/services/pace.ts): **daily** per-ISA `raw` and
+  `smoothed` use display values (**0** when count is 0). **Hourly** per-ISA
+  `raw`/`smoothed` still use the math series (gaps on zeros). OLS **trend** and
+  team **median / P25 / P75 / team trend** stay on the math series so idle
+  days/hours do not distort slope or the team corridor.
 
 ## How to refresh this report
 

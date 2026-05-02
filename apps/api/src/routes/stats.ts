@@ -766,14 +766,16 @@ statsRoute.get("/tags", (c) =>
  *     `metric` (`successful` → ISA_TRANSFER_SUCCESSFUL, `handoff` → ISA-HANDOFF)
  *     via `computeIsaPace` (**active ISAs only**),
  *     optionally restricted to `isaIds`, bucket each row in `APP_TZ` via `bucketKey()`.
- *  3. Enumerate the dense bucket list so a zero-observation bucket
- *     becomes a `null` slot in the chart instead of being silently
- *     dropped (charts must not interpolate missing data).
- *  4. For each ISA series, convert raw bucket counts → daily pace,
- *     compute a trailing rolling mean (`smoothed`), and fit an OLS
- *     trendline (`trend`) for leaderboard sparkline / slope (chart may hide trend).
+ *  3. Enumerate the dense bucket list so every bucket index exists (no silent
+ *     drops). **Daily** per-ISA `raw`/`smoothed` plot **0** when count is 0;
+ *     **hourly** per-ISA lines still use `null` on zero counts (gaps). OLS
+ *     `trend` and team median/P25/P75 use a parallel **math** series (`null`
+ *     on zeros) so slopes and the team band are not flattened by idle buckets.
+ *  4. For each ISA series, convert bucket counts → normalized pace, compute
+ *     trailing rolling mean (`smoothed` on display series), and fit OLS
+ *     (`trend` on math series) for leaderboard sparkline / slope (chart may hide trend).
  *  5. Compute cross-sectional team median / P25 / P75 across the ISAs
- *     visible in the response, plus a trendline of the team median (API field).
+ *     visible in the response (math matrix), plus a trendline of the team median (API field).
  *  6. Echo the threshold values from settings so the chart can render
  *     red/yellow/green bands without an extra round-trip.
  */
