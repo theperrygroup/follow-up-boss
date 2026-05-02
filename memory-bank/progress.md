@@ -4,7 +4,9 @@
 
 ## Done
 
-- [x] **REFLECT — Hephaestus chart + math integrity program (2026-05-02):** Closeout in [activeContext.md](memory-bank/activeContext.md) § **REFLECT, Hephaestus visualization + math integrity program**; [sessions.md](memory-bank/sessions.md). Operator **`deploy:web`** + optional manual QA still outstanding.
+- [x] **Cloudflare deploy — Hephaestus chart + viz train live (2026-05-02):** Git **`main`** **`94bbb65`** **`origin/main`**. **`migrate:remote`** — none pending. Worker **`fub-isa-api`** **`f9a0fc96-0564-4b05-8763-8e1c9c9fc65e`**; Pages **`3da82871`** **`fub-isa-web`** / **`isa-web.theperry.group`**. Pre-flight typecheck + API Vitest **303** + web Vitest **18**. Smoke **`/healthz`** + **`/`** **200**; **`/api/auth/me`** same-origin **401**. **`register:webhooks`** not re-run. [activeContext.md](memory-bank/activeContext.md) § **Cloudflare deploy: Hephaestus ISA dashboard live**; [sessions.md](memory-bank/sessions.md).
+
+- [x] **REFLECT — Hephaestus chart + math integrity program (2026-05-02):** Closeout in [activeContext.md](memory-bank/activeContext.md) § **REFLECT, Hephaestus visualization + math integrity program**; [sessions.md](memory-bank/sessions.md). Production deploy logged same day (see Done item above).
 
 - [x] **Math / statistical chart integrity (2026-05-02):** Plan [.cursor/plans/math_stats_chart_integrity_22cfe74c.plan.md](../.cursor/plans/math_stats_chart_integrity_22cfe74c.plan.md) — [`AgentReceiveLeaderboard.tsx`](apps/web/src/components/AgentReceiveLeaderboard.tsx) Share/Acceptance % one decimal + hover exact; [`validation.ts`](apps/api/src/services/validation.ts) pace **`chartDomain*`** + receiving-board caveat; [`AgentReceiveLeaderboard.test.tsx`](apps/web/src/components/AgentReceiveLeaderboard.test.tsx). **`npm run typecheck`**; web Vitest **18**; API **303**; pytest **186**. ADR [decisions.md](memory-bank/decisions.md). **Deploy:** **`deploy:web`**.
 

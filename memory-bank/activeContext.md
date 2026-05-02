@@ -2,11 +2,21 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-02 — Cloudflare deploy: Hephaestus ISA dashboard live)
+
+- **Git:** **`main`** **`94bbb65`** pushed **`origin/main`** (chart fidelity + DV audit + receiving-agent % parity + tests + memory bank).
+- **D1:** **`npm run migrate:remote`** — **No migrations to apply** (remote already through **0012**).
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`f9a0fc96-0564-4b05-8763-8e1c9c9fc65e`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** (zone **`theperry.group`**).
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://3da82871.fub-isa-web.pages.dev`**; production custom domain **`https://isa-web.theperry.group`** unchanged.
+- **Pre-flight:** **`npm install`**; **`npm run typecheck`**; **`npm run test`** (**apps/api** **303**); **`npm --workspace apps/web run test`** **18**.
+- **Smoke:** **`GET /healthz`** **200**; **`/`** on **`isa-web.theperry.group`** and **`3da82871.fub-isa-web.pages.dev`** **200**; **`GET https://isa-web.theperry.group/api/auth/me`** **401** (Worker reached on same-origin **`/api/*`**).
+- **Webhooks:** **`register:webhooks`** not re-run (Workers webhook URL unchanged).
+
 ## Reflection (2026-05-02 — REFLECT, Hephaestus visualization + math integrity program)
 
 - **Closed:** Dashboard viz audit **DV-001–DV-012**; chart fidelity items **CV-PACE-001/002/003**, **CV-HM-001/002**, **CV-LB-001**, **CV-TT-001**; math integrity **MATH-001** / **MATH-004** (receiving leaderboard % parity + [`validation.ts`](apps/api/src/services/validation.ts) `chartDomain*` / agent caveat). Plan files were **not** edited per workflow.
 - **Verification:** **`npm run typecheck`**; **`npm --workspace apps/web run test`** **18**; **`npm run test`** (**apps/api** **303**); **`python3 -m pytest -q --no-cov`** **186**.
-- **Operator:** **`deploy:web`** to ship SPA; optional manual chart spot-checks / axe / visual regression remain **out of repo**.
+- **Production:** Worker + Pages deployed **2026-05-02** — see § **Cloudflare deploy: Hephaestus ISA dashboard live** above. Optional manual chart spot-checks / axe / visual regression remain **out of repo**.
 - **Residual (accepted):** Line-chart pace **Y** may stay above zero without threshold bands (documented policy); grouped-trend anchor indices use **rounded** bucket positions (**MATH-003** deferred without repro); gauge arc still saturates above cap while numbers + **Above cap** carry truth (**CV-GAUGE-001**).
 - **Traceability:** ADRs [decisions.md](memory-bank/decisions.md) **2026-05-02**; Done [progress.md](memory-bank/progress.md); logs [sessions.md](memory-bank/sessions.md).
 

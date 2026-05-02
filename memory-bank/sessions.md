@@ -11,12 +11,18 @@
 
 ---
 
+### 2026-05-02 — BUILD (Cloudflare deploy: Hephaestus ISA dashboard live)
+**Built:** Shipped **`main`** **`94bbb65`** — Worker **`fub-isa-api`** version **`f9a0fc96-0564-4b05-8763-8e1c9c9fc65e`**; Pages **`https://3da82871.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. **`migrate:remote`** — no pending migrations.
+**Decisions made:** **`register:webhooks`** skipped (URL unchanged).
+**Verification:** **`npm install`**; **`npm run typecheck`**; **`npm run test`** (**303**); **`npm --workspace apps/web run test`** (**18**). Smoke **`/healthz`** **`/`** **200**; **`/api/auth/me`** **401**.
+**Next session starts with:** Optional manual chart QA on production; sync **`upstream`** if org fork needs the same commit.
+
 ### 2026-05-02 — REFLECT (Hephaestus visualization + math integrity program)
 **Built:** N/A — closeout only; implementation spans DV audit, chart fidelity (**CV-***), math integrity (**MATH-***), all logged in prior BUILD entries.
 **Decisions made:** No new ADRs; cross-reference [decisions.md](memory-bank/decisions.md) **2026-05-02** entries.
 **Verification:** **`npm run typecheck`**; **`apps/web` Vitest 18**; **`apps/api` Vitest 303**; **`python3 -m pytest -q --no-cov`** (operator re-run after final merge).
-**Incomplete / follow-ups:** **`deploy:web`**; optional manual chart scenarios per original audit plans.
-**Next session starts with:** Deploy Pages when ready; pick next product priority outside chart program.
+**Incomplete / follow-ups:** Production deploy completed same day (see BUILD entry above); optional manual chart scenarios per original audit plans.
+**Next session starts with:** Pick next product priority outside chart program; optional **`upstream`** sync.
 
 ### 2026-05-02 — BUILD (math / statistical chart integrity)
 **Built:** [`AgentReceiveLeaderboard.tsx`](apps/web/src/components/AgentReceiveLeaderboard.tsx) — **Share** / **Acceptance** percentages: one decimal + `title` two decimals (ISA leaderboard parity); [`validation.ts`](apps/api/src/services/validation.ts) — pace **`chartDomainFloor`/`chartDomainCeiling`** sentence + receiving leaderboard caveat; [`AgentReceiveLeaderboard.test.tsx`](apps/web/src/components/AgentReceiveLeaderboard.test.tsx).
