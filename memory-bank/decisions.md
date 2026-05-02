@@ -11,6 +11,40 @@
 
 ---
 
+### 2026-05-02: Receiving agent leaderboard — percentage display parity
+
+**Decided:** [`AgentReceiveLeaderboard.tsx`](apps/web/src/components/AgentReceiveLeaderboard.tsx) **Share** and **Acceptance** cells use **one decimal** (`toFixed(1)`) with **`title`** **`toFixed(2)`** exact label, matching [`Leaderboard.tsx`](apps/web/src/components/Leaderboard.tsx) **% of target**.
+
+**Reason:** Avoid rounding **99.6%** to **100%** (`Math.round`) at acceptance/share boundaries.
+
+**Rejected alternatives:** Extract shared formatter package (unnecessary for two call sites).
+
+---
+
+### 2026-05-02: Chart fidelity audit (CV-PACE / CV-HM / CV-LB / CV-TT)
+
+**Decided:** (1) **`assignPerformanceCondition`** accepts optional **`chartDomainFloor` / `chartDomainCeiling`**; relative slope uses that rendered Y range when passed so badge sensitivity matches **Recharts** `YAxis` domain (fixes zero-baseline stretch vs internal scale floor). (2) **`computeGroupedSixBucketTrend`** averages only **finite** values per older/newer half and requires **≥2 finite buckets per half**; missing buckets do **not** count as zero—otherwise segment/projection/`deltaPct` are suppressed. (3) Pace chart **Line**/**Area** series use **`linear`** interpolation (not **`monotone`**) to avoid spline overshoot. (4) Shared pace tooltip: sort **missing smoothed last** + one-line explanation. (5) Heatmap: on-screen note that **color scale max uses full 0–23**; column header **Σ 8–20** + title. (6) ISA leaderboard **% of target**: **one decimal** display + **`title` tooltip** with two decimals.
+
+**Reason:** Align perception and badge math; prevent sparse-window grouped trend from inventing zeros; reduce misleading curve artifacts; clarify heatmap totals vs displayed hours.
+
+**Rejected alternatives:** Moving all pace badge logic server-side (larger change); visible-only heatmap color scale without opt-in toggle (deferred).
+
+**Do not suggest:** Reverting **`chartDomain*`** wiring for successful metric + threshold bands — operators otherwise misread badge vs chart pixels.
+
+---
+
+### 2026-05-02: Dashboard data visualization audit (DV-001–DV-012)
+
+**Decided:** Ship UI-only fixes from the Hephaestus chart audit: remove dead **`TransferChart`** component file; rename funnel section title on [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx); pace chart — legend **off** by default with opt-in checkboxes for legend + **shared bucket tooltip**; per-ISA smoothed lines use **`colorForIsa`** with dash/opacity when chart-wide grouped trend is declining (`deltaPct < -2`), not red/green strokes; footnote that Recharts X-axis is **categorical** (equal spacing per bucket); funnel bars use **`max(4px, cohort%)`** width with tooltip stating exact cohort share; communication radial gauges show **“Above cap …”** when value exceeds target max; hourly heatmap uses **slate→sky** sequential fill instead of green-only; sparkline adds **`sr-only`** numeric summary; funnel warnings control uses **SVG** instead of emoji.
+
+**Reason:** Reduce misleading encoding, clutter, and a11y noise without changing API contracts or statistical pipelines (`pace.ts`, funnel services unchanged).
+
+**Rejected alternatives:** Recharts true time-scale refactor for pace (too large for this pass); server-side legend capping (API already respects `isaIds`).
+
+**Do not suggest:** Removing the categorical-axis footnote — operators otherwise misread uneven calendar gaps.
+
+---
+
 ### 2026-05-01: Pace chart — daily per-ISA lines plot zero as zero (display vs math split)
 
 **Decided:** In [`computeIsaPace`](apps/api/src/services/pace.ts), maintain two normalized series per ISA: a **math** series (`count === 0 -> null`, unchanged) for OLS `trend`, `trendSlope`, and team **median / P25 / P75 / team trend**; and a **display** series for per-ISA **`raw`** and **`smoothed`**. On **`granularity === "day"`**, display uses real zeros for empty buckets so the chart shows a line on the floor. On **`granularity === "hour"`**, display equals math (gaps on zeros) so off-hours do not flatten the chart.

@@ -17,14 +17,14 @@ interface Props {
   isaIds: number[];
 }
 
-const MIN_BAR_PCT = 1.5;
-
 /**
  * Transfer & handoff performance funnel.
  *
  * Replaces the legacy `QualityFunnel`. Renders a vertical SVG funnel
- * silhouette where each stage row is a centered bar whose **width** is
- * proportional to the cohort fraction (`count / cohort_total`). Each bar
+ * silhouette where each stage row is a centered bar whose **width** reflects
+ * the cohort fraction (`count / cohort_total`), with a **4px minimum** when
+ * `count > 0` so tiny stages stay clickable. Tooltip states the exact share.
+ * Each bar
  * is split into per-ISA color segments via `colorForIsa` so the manager
  * can read individual contributions at a glance, and (when `entryKind`
  * is `both`) each ISA segment is further sub-divided into a darker live
@@ -144,14 +144,28 @@ export function TransferHandoffFunnel({ fromIso, toIso, isaIds }: Props) {
           <button
             type="button"
             onClick={() => setShowWarnings(true)}
-            className={`rounded-full border px-2.5 py-1 text-xs font-medium ${
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium ${
               warnings.length === 0
                 ? "border-slate-700 bg-slate-800/60 text-slate-400"
                 : "border-rose-700 bg-rose-950/50 text-rose-200 hover:bg-rose-900/60"
             }`}
-            aria-label={`Open ${warnings.length} funnel warnings`}
+            aria-label={`Open funnel warnings (${warnings.length})`}
           >
-            ⚠ Warnings ({warnings.length})
+            <svg
+              aria-hidden
+              className="h-3.5 w-3.5 shrink-0 text-current"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth={2}
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"
+              />
+            </svg>
+            Warnings ({warnings.length})
           </button>
         </div>
       </header>
@@ -232,10 +246,10 @@ interface FunnelRowProps {
 
 function FunnelRow({ stage, cohortTotal, entryKind, onClick }: FunnelRowProps) {
   const ratio = cohortTotal > 0 ? stage.count / cohortTotal : 0;
-  const widthPct =
-    stage.count > 0
-      ? Math.min(100, Math.max(MIN_BAR_PCT, ratio * 100))
-      : 0;
+  const sharePct = ratio * 100;
+  /** Cohort-accurate share in tooltip; bar uses CSS min width when nonzero. */
+  const barWidthCss =
+    stage.count === 0 ? "0%" : `min(100%, max(4px, ${sharePct}%))`;
   const fromPrev =
     stage.rate_from_previous != null
       ? `${(stage.rate_from_previous * 100).toFixed(1)}%`
@@ -250,6 +264,9 @@ function FunnelRow({ stage, cohortTotal, entryKind, onClick }: FunnelRowProps) {
   const tooltipLines = [
     `${stage.ord}. ${stage.label}`,
     `Count: ${stage.count.toLocaleString()} (live ${stage.count_live} · handoff ${stage.count_handoff})`,
+    cohortTotal > 0
+      ? `Cohort share: ${sharePct.toFixed(2)}% (bar width ≥4px when count > 0 for visibility)`
+      : "Cohort share: —",
     `From previous stage: ${fromPrev}`,
     `From entry: ${fromTop}`,
     `Source: ${stage.source}`,
@@ -273,7 +290,7 @@ function FunnelRow({ stage, cohortTotal, entryKind, onClick }: FunnelRowProps) {
         {/* Centered bar to give a true funnel silhouette. */}
         <div
           className="relative mx-auto h-full overflow-hidden rounded transition-[width] duration-200 ease-out"
-          style={{ width: `${widthPct}%` }}
+          style={{ width: barWidthCss }}
         >
           <SegmentedBar segments={segments} entryKind={entryKind} />
           {stage.count === 0 && (

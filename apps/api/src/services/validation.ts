@@ -53,7 +53,7 @@ export async function buildValidationReport(
         "Team P25/P75 is computed across the visible ISA set, not the historical universe.",
         "The pace chart date window and granularity are chosen in the SPA (view preset) and sent to `GET /api/stats/pace` independently of the KPI / leaderboard / heatmap range in the header — those surfaces still share the RangeControls window.",
         "View presets use **daily** buckets for all roles (hourly multi-week windows are intentionally not requested to limit D1/API load).",
-        "Performance badge uses `assignPerformanceCondition` in `@fub-isa/shared`: data-sufficiency gates on team median, relative slope vs Y-scale range, optional Power at 8+ buckets, and optional `personnel_changes` for Power Change (API currently returns `personnel_changes: []` until a roster signal is wired).",
+        "Performance badge uses `assignPerformanceCondition` in `@fub-isa/shared`: data-sufficiency gates on team median, relative slope vs Y-scale range, optional Power at 8+ buckets, and optional `personnel_changes` for Power Change (API currently returns `personnel_changes: []` until a roster signal is wired). The SPA passes optional `chartDomainFloor` / `chartDomainCeiling` (rendered Recharts Y-axis domain) so relative-slope denominator matches on-screen pixels when the chart pins zero baseline.",
       ],
     },
     {
@@ -83,6 +83,7 @@ export async function buildValidationReport(
       caveats: [
         "Sparkline/acceptance come from canonical `transfer_events` only; inferred-only agents may show — until webhook resolution lands.",
         "Reconciliation footer remains ISA tag-log vs resolved TE; inferred leaderboard counts can exceed Agent-received until transfers resolve.",
+        "Share and Acceptance percentages render one decimal in the SPA with a hover title at two decimals (same convention as ISA leaderboard % of target).",
       ],
     },
     {

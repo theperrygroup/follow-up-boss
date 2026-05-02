@@ -44,9 +44,12 @@ export function TrendSparkline({
   const span = max - min === 0 ? 1 : max - min;
   const stepX = values.length > 1 ? width / (values.length - 1) : width;
   const lineColor = stroke ?? colorForDirection(direction);
+  const srSummary = `Sparkline: ${allNumeric.length} points, min ${min.toFixed(2)}, max ${max.toFixed(2)}, direction ${direction ?? "unknown"}.`;
 
   return (
-    <svg
+    <>
+      <span className="sr-only">{srSummary}</span>
+      <svg
       role="img"
       aria-label={`trend ${direction ?? "unknown"}`}
       width={width}
@@ -75,6 +78,7 @@ export function TrendSparkline({
         );
       })}
     </svg>
+    </>
   );
 }
 

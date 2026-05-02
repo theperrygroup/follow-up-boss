@@ -2,6 +2,43 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-02 — REFLECT, Hephaestus visualization + math integrity program)
+
+- **Closed:** Dashboard viz audit **DV-001–DV-012**; chart fidelity items **CV-PACE-001/002/003**, **CV-HM-001/002**, **CV-LB-001**, **CV-TT-001**; math integrity **MATH-001** / **MATH-004** (receiving leaderboard % parity + [`validation.ts`](apps/api/src/services/validation.ts) `chartDomain*` / agent caveat). Plan files were **not** edited per workflow.
+- **Verification:** **`npm run typecheck`**; **`npm --workspace apps/web run test`** **18**; **`npm run test`** (**apps/api** **303**); **`python3 -m pytest -q --no-cov`** **186**.
+- **Operator:** **`deploy:web`** to ship SPA; optional manual chart spot-checks / axe / visual regression remain **out of repo**.
+- **Residual (accepted):** Line-chart pace **Y** may stay above zero without threshold bands (documented policy); grouped-trend anchor indices use **rounded** bucket positions (**MATH-003** deferred without repro); gauge arc still saturates above cap while numbers + **Above cap** carry truth (**CV-GAUGE-001**).
+- **Traceability:** ADRs [decisions.md](memory-bank/decisions.md) **2026-05-02**; Done [progress.md](memory-bank/progress.md); logs [sessions.md](memory-bank/sessions.md).
+
+## Reflection (2026-05-02 — BUILD, math / statistical chart integrity)
+
+- **Shipped:** [`AgentReceiveLeaderboard.tsx`](apps/web/src/components/AgentReceiveLeaderboard.tsx) — **Share** / **Acceptance** **`pctDisplay`** + **`pctExactTitle`** (parity with ISA [`Leaderboard.tsx`](apps/web/src/components/Leaderboard.tsx)); [`validation.ts`](apps/api/src/services/validation.ts) pace caveat **`chartDomainFloor`/`chartDomainCeiling`** + agent leaderboard caveat; Vitest [`AgentReceiveLeaderboard.test.tsx`](apps/web/src/components/AgentReceiveLeaderboard.test.tsx).
+- **Verification:** **`npm run typecheck`**; **`npm --workspace apps/web run test`** **18**; **`npm run test`** (**apps/api** **303**); **`python3 -m pytest -q --no-cov`** **186** passed.
+- **Memory:** ADR [decisions.md](memory-bank/decisions.md); [progress.md](memory-bank/progress.md); [sessions.md](memory-bank/sessions.md).
+- **Deploy:** **`deploy:web`** when shipping SPA.
+
+## Reflection (2026-05-02 — BUILD, chart fidelity audit Phase 0–3)
+
+- **Shipped:** [`performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts) — **`chartDomainFloor`/`chartDomainCeiling`** for relative slope; **`computeGroupedSixBucketTrend`** sparse-safe halves (≥2 finite per side, no null-as-zero); [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx) passes rendered **`yMin`/`yMax`**, **linear** Line/Area, shared-tooltip sort + note; [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx) **24h color-scale** copy + **Σ 8–20** column; [`Leaderboard.tsx`](apps/web/src/components/Leaderboard.tsx) **% of target** one decimal + **`title`** precision.
+- **Verification:** **`npm run typecheck`**; **`npm --workspace apps/web run test`** **16**; **`npm run test`** (**apps/api** **303**); **`python3 -m pytest -q --no-cov`** **186** passed.
+- **Memory:** ADR [decisions.md](memory-bank/decisions.md) **2026-05-02** chart fidelity; [progress.md](memory-bank/progress.md).
+- **Deploy:** Operator **`deploy:web`** when shipping SPA (shared package ships with web bundle).
+
+## Reflection (2026-05-02 — BUILD, dashboard data visualization audit DV-001–DV-012)
+
+- **Shipped:** Removed unused **`TransferChart.tsx`**; **`Dashboard`** section **Transfer & handoff performance funnel** + subtitle; **`TransferPaceChart`** — optional **Show legend** / **Shared bucket tooltip** (defaults off), ISA smoothed lines use **`colorForIsa`** + [`paceChartLineStyle`](apps/web/src/lib/paceChartLineStyle.ts) dash/opacity when grouped trend declining (`deltaPct < -2`), footnote on categorical X-axis; **`TransferHandoffFunnel`** bar width **`max(4px, cohort%)`**, tooltip cohort share line, warnings button **SVG** + **`aria-label`**: `Open funnel warnings (N)`; **`IsaCommunicationVolume`** **Above cap** line when value > max; **`HourlyHeatmap`** slate→sky intensity + **0** in cells; **`TrendSparkline`** **`sr-only`** numeric blurb.
+- **Verification:** **`npm run typecheck`**; **`npm --workspace apps/web run test`** **16**; **`npm run test`** (**apps/api** **301**); **`pytest -q --no-cov`** green.
+- **Memory:** [decisions.md](memory-bank/decisions.md) ADR **2026-05-02**; [progress.md](memory-bank/progress.md) Done bullet.
+- **Deploy:** **`deploy:web`** only (no Worker / D1). Operator manual 10-scenario spot-check optional per audit plan.
+
+## Reflection (2026-05-02 — REFLECT, dashboard data visualization audit closeout)
+
+- **Completeness:** Plan waves **A–D** delivered; **DV-001–DV-012** resolved as coded (dead chart removal, funnel copy + SVG warnings + proportional bars with **4px** visibility floor + cohort-share tooltip, pace legend/tooltip toggles + **`colorForIsa`** smoothed strokes + decline dash/opacity + categorical-axis footnote, comm gauges **Above cap**, heatmap slate→sky + explicit **0**, sparkline **`sr-only`** summary). **`apps/web` Vitest 16**; **`npm run typecheck`**; **`apps/api` Vitest 301**; **`pytest`** green (re-verified **2026-05-02**).
+- **Plan deltas:** **DV-003** hybrid “chip-aware filter” not added as separate UI — **`GET /api/stats/pace`** already respects **`isaIds`**; **legend off by default** addresses overload when many ISAs are unfiltered.
+- **Deferred / operator:** **`deploy:web`** when shipping SPA; audit **10 manual chart scenarios**, axe/Lighthouse, visual regression — **not** automated here.
+- **Risks / watch:** **`TransferPaceChart`** still has no dedicated component test (integration risk is low given typecheck + smoke); shared tooltip sorts by smoothed with missing → **-1** (appears at bottom — acceptable).
+- **Artifacts:** ADR [decisions.md](memory-bank/decisions.md) **2026-05-02**; session [sessions.md](memory-bank/sessions.md).
+
 ## Reflection (2026-05-01 — Cloudflare deploy: API + Pages)
 
 - **D1:** **`migrate:remote`** — no pending migrations; **`d1_migrations`** lists **`0001`**…**`0012_isa_outbound_messages.sql`** applied on **`fub-isa`**.

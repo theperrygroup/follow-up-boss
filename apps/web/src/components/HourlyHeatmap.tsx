@@ -116,7 +116,9 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
         ). <span className="text-slate-400">All KPIs</span> sums events across all seven
         KPI tags (one lead can count toward multiple tags). Dashboard KPI tiles use a
         broader roster scope, so hourly totals can differ from tile counts when credits
-        involve inactive roster rows.
+        involve inactive roster rows. Cell <span className="text-slate-400">color intensity</span>{" "}
+        uses the busiest cell across <span className="text-slate-400">all 24 hours</span> (not
+        only the 8–20 columns shown), so peaks outside this window can mute visible contrast.
       </p>
 
       <div className="relative overflow-x-auto p-3">
@@ -155,8 +157,11 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
                       {h}
                     </th>
                   ))}
-                  <th className="px-2 py-1 text-right text-[10px] font-medium text-slate-400">
-                    Total
+                  <th
+                    className="px-2 py-1 text-right text-[10px] font-medium text-slate-400"
+                    title="Sum of counts for displayed hours only (8–20)."
+                  >
+                    Σ 8–20
                   </th>
                 </tr>
               </thead>
@@ -189,8 +194,10 @@ export function HourlyHeatmap({ fromIso, toIso, isaIds }: Props) {
                               color: textColor(intensity),
                             }}
                           >
-                            <span className="tabular-nums">
-                              {cell.count > 0 ? cell.count : ""}
+                            <span
+                              className={`tabular-nums ${cell.count === 0 ? "text-slate-600" : ""}`}
+                            >
+                              {cell.count}
                             </span>
                             <TrendTriangle
                               direction={cell.trend_direction}
@@ -253,14 +260,18 @@ function TrendTriangle({
   );
 }
 
+/** Slate → sky sequential ramp (DV-007): easier to read than green-only for many color-vision types. */
 function cellBg(intensity: number): string {
   if (intensity <= 0) return "#0f172a";
-  const alpha = Math.min(0.85, 0.1 + intensity * 0.75);
-  return `rgba(16, 185, 129, ${alpha.toFixed(2)})`;
+  const t = Math.min(1, 0.12 + intensity * 0.78);
+  const r = Math.round(15 + (14 - 15) * t);
+  const g = Math.round(23 + (165 - 23) * t);
+  const b = Math.round(42 + (233 - 42) * t);
+  return `rgb(${r},${g},${b})`;
 }
 
 function textColor(intensity: number): string {
-  return intensity > 0.55 ? "#0f172a" : "#e2e8f0";
+  return intensity > 0.48 ? "#f8fafc" : "#cbd5e1";
 }
 
 function tooltip(

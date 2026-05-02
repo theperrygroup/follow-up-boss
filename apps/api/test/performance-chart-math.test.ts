@@ -49,6 +49,18 @@ describe("computeGroupedSixBucketTrend", () => {
     expect(r.deltaPct).toBeGreaterThan(0);
     expect(r.projection).not.toBeNull();
   });
+
+  it("omits segment when a half has too many missing buckets (null ≠ zero)", () => {
+    // Last 6 buckets: older half mostly null; newer half solid — should not invent zeros for missing.
+    const series = [100, 100, 100, 100, null, null, null, null, 10, 10, 10, 10];
+    const r = computeGroupedSixBucketTrend(
+      { series, excludeTrailingBuckets: 0 },
+      7,
+    );
+    expect(r.segment).toBeNull();
+    expect(r.projection).toBeNull();
+    expect(r.deltaPct).toBe(0);
+  });
 });
 
 describe("relativeSlopeToCondition", () => {
@@ -69,12 +81,15 @@ function assign(
   scaleFloor: number,
   scaleCeiling: number,
   personnel?: Parameters<typeof assignPerformanceCondition>[0]["personnelChanges"],
+  chartDomain?: { floor: number; ceiling: number },
 ) {
   return assignPerformanceCondition({
     teamMedian,
     excludeTrailingBuckets: 1,
     scaleFloor,
     scaleCeiling,
+    chartDomainFloor: chartDomain?.floor,
+    chartDomainCeiling: chartDomain?.ceiling,
     teamTotalsForTrend: teamTotals,
     projectionBuckets: 14,
     personnelChanges: personnel ?? [],
@@ -138,6 +153,24 @@ describe("assignPerformanceCondition", () => {
     ]);
     expect(r.condition).toBe("power_change");
     expect(r.badgeLabel).toBe("Power Change");
+  });
+
+  it("uses chartDomain for relative slope when provided", () => {
+    const med = [100, 102, null];
+    const totals = [10, 10, 0];
+    const scale = computePerformanceScale({ values: [100, 102], numDivisions: 10 });
+    const rChart = assign(med, totals, scale.floor, scale.ceiling, [], {
+      floor: 0,
+      ceiling: 250,
+    });
+    const rScale = assign(med, totals, scale.floor, scale.ceiling);
+    const slopeConditionChart = relativeSlopeToCondition((102 - 100) / (250 - 0));
+    const slopeConditionScale = relativeSlopeToCondition(
+      (102 - 100) / Math.max(scale.ceiling - scale.floor, 1e-9),
+    );
+    expect(rChart.condition).toBe(slopeConditionChart);
+    expect(rScale.condition).toBe(slopeConditionScale);
+    expect(rChart.condition).not.toBe(rScale.condition);
   });
 
   it("ignores personnel row when trigger_power_change is false", () => {

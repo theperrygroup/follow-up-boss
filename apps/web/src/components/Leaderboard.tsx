@@ -45,7 +45,10 @@ export function Leaderboard({ rows, fromIso }: Props) {
             <th className="px-3 py-2 text-right" title="Successful / day in range">
               Pace/day
             </th>
-            <th className="px-3 py-2 text-right" title="Pace / target threshold">
+            <th
+              className="px-3 py-2 text-right"
+              title="Pace ÷ target threshold. Cell shows one decimal; hover for two decimals."
+            >
               % of target
             </th>
             <th className="px-3 py-2 text-left" title="OLS slope on smoothed pace">
@@ -84,10 +87,15 @@ export function Leaderboard({ rows, fromIso }: Props) {
                 </td>
                 <td
                   className={`px-3 py-2 text-right tabular-nums ${pctOfTargetClass}`}
+                  title={
+                    r.pct_of_target == null
+                      ? undefined
+                      : `${(r.pct_of_target * 100).toFixed(2)}% (exact)`
+                  }
                 >
                   {r.pct_of_target === null
                     ? <span className="text-slate-500">—</span>
-                    : `${Math.round(r.pct_of_target * 100)}%`}
+                    : `${(r.pct_of_target * 100).toFixed(1)}%`}
                 </td>
                 <td className="px-3 py-2">
                   <div className="flex items-center gap-2">

@@ -80,6 +80,7 @@ const RadialGauge = memo(function RadialGauge({
   tier: "leader" | "mid" | "low";
   showStar: boolean;
 }) {
+  const overCap = max > 0 && value > max;
   const pct = max > 0 ? Math.min(1, value / max) : 0;
   const r = 15;
   const c = 2 * Math.PI * r;
@@ -127,6 +128,11 @@ const RadialGauge = memo(function RadialGauge({
       <span className="text-[9px] uppercase tracking-wide text-slate-500">{label}</span>
       <span className="text-sm font-semibold tabular-nums text-slate-100 transition-all duration-300">
         {value.toLocaleString()}
+        {overCap ? (
+          <span className="mt-0.5 block text-center text-[9px] font-normal normal-case text-amber-400/95">
+            Above cap {max.toLocaleString()}
+          </span>
+        ) : null}
       </span>
     </div>
   );

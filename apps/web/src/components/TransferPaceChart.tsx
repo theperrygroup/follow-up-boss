@@ -1,4 +1,4 @@
-import { useMemo, type ReactElement } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import {
   Area,
   CartesianGrid,
@@ -24,6 +24,10 @@ import {
 } from "@fub-isa/shared";
 import type { PaceViewPresetId } from "../lib/paceViewPresets.js";
 import { formatBucket } from "../lib/dates.js";
+import {
+  paceSmoothedStrokeDash,
+  paceSmoothedStrokeOpacity,
+} from "../lib/paceChartLineStyle.js";
 import { colorForIsa } from "./paceChartColors.js";
 
 export { colorForIsa } from "./paceChartColors.js";
@@ -81,6 +85,8 @@ export function TransferPaceChart({
   maxTrimWeeks,
   onTrimRange,
 }: Props) {
+  const [showLegend, setShowLegend] = useState(false);
+  const [sharedTooltip, setSharedTooltip] = useState(false);
   const transformed = useMemo(() => (data ? transform(data) : null), [data]);
 
   if (loading || !data || !transformed) {
@@ -125,16 +131,15 @@ export function TransferPaceChart({
   const emphasizeTrend = viewPreset === "president";
   const rawOpacity = emphasizeTrend ? 0.12 : 0.4;
   const rawWidth = emphasizeTrend ? 0.75 : 1;
+  const chartDeclining = deltaPct < -2 && showTrendLine;
 
   const isaLines = series.flatMap((s) => {
     const color = colorForIsa(s.isa_user_id);
     const label = s.isa_name ?? `User #${s.isa_user_id}`;
-    const declining = deltaPct < -2 && showTrendLine;
-    const lineHue = declining ? "#ef4444" : "#22c55e";
     const out: ReactElement[] = [
       <Line
         key={`${s.isa_user_id}-raw`}
-        type="monotone"
+        type="linear"
         dataKey={`raw:${s.isa_user_id}`}
         stroke={color}
         strokeWidth={rawWidth}
@@ -146,11 +151,12 @@ export function TransferPaceChart({
       />,
       <Line
         key={`${s.isa_user_id}-smoothed`}
-        type="monotone"
+        type="linear"
         dataKey={`smoothed:${s.isa_user_id}`}
-        stroke={emphasizeTrend ? color : lineHue}
+        stroke={color}
         strokeWidth={emphasizeTrend ? 1.5 : 2.5}
-        strokeOpacity={emphasizeTrend ? 0.35 : 0.95}
+        strokeOpacity={paceSmoothedStrokeOpacity(chartDeclining, emphasizeTrend)}
+        strokeDasharray={paceSmoothedStrokeDash(chartDeclining, emphasizeTrend)}
         dot={false}
         name={`${label} · smoothed`}
         isAnimationActive={false}
@@ -205,6 +211,26 @@ export function TransferPaceChart({
               : null}
           </p>
           <p className="text-[11px] text-slate-500">{scaleNote}</p>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+              <input
+                type="checkbox"
+                className="rounded border-slate-600 bg-slate-900"
+                checked={showLegend}
+                onChange={(e) => setShowLegend(e.target.checked)}
+              />
+              Show legend
+            </label>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 select-none">
+              <input
+                type="checkbox"
+                className="rounded border-slate-600 bg-slate-900"
+                checked={sharedTooltip}
+                onChange={(e) => setSharedTooltip(e.target.checked)}
+              />
+              Shared bucket tooltip
+            </label>
+          </div>
         </div>
         <div
           className={`absolute right-0 top-0 max-w-[min(100%,14rem)] rounded px-2 py-1 text-[10px] font-semibold leading-snug ${CONDITION_CLASS[condition]}`}
@@ -281,7 +307,7 @@ export function TransferPaceChart({
           ) : null}
 
           <Area
-            type="monotone"
+            type="linear"
             dataKey="pBand"
             stroke="none"
             fill="#94a3b8"
@@ -321,7 +347,7 @@ export function TransferPaceChart({
           ) : null}
 
           <Line
-            type="monotone"
+            type="linear"
             dataKey="teamMedian"
             stroke="#fafafa"
             strokeWidth={emphasizeTrend ? 2 : 3}
@@ -376,21 +402,33 @@ export function TransferPaceChart({
           ) : null}
 
           <Tooltip
-            shared={false}
-            content={({ active, payload, label }) => (
-              <PaceTooltipContent
-                active={active}
-                payload={payload}
-                label={label}
-                rows={rows}
-                granularity={granularity}
-                thresholds={thresholds}
-                paceSeries={series}
-                thresholdBandsApplicable={thresholdBandsApplicable}
-              />
-            )}
+            shared={sharedTooltip}
+            content={({ active, payload, label }) =>
+              sharedTooltip ? (
+                <PaceSharedTooltipContent
+                  active={active}
+                  label={label}
+                  rows={rows}
+                  granularity={granularity}
+                  paceSeries={series}
+                  thresholds={thresholds}
+                  thresholdBandsApplicable={thresholdBandsApplicable}
+                />
+              ) : (
+                <PaceTooltipContent
+                  active={active}
+                  payload={payload}
+                  label={label}
+                  rows={rows}
+                  granularity={granularity}
+                  thresholds={thresholds}
+                  paceSeries={series}
+                  thresholdBandsApplicable={thresholdBandsApplicable}
+                />
+              )
+            }
           />
-          <Legend wrapperStyle={{ fontSize: 11 }} />
+          {showLegend ? <Legend wrapperStyle={{ fontSize: 11 }} /> : null}
         </ComposedChart>
       </ResponsiveContainer>
       <p className="mt-1 text-[10px] text-slate-600">
@@ -398,6 +436,86 @@ export function TransferPaceChart({
         uses the last six completed buckets on summed smoothed ISA pace (excluding the trailing
         bucket). Flat week-over-week reads as Emergency, not Normal.
       </p>
+      <p className="mt-1 text-[10px] text-slate-600">
+        Horizontal spacing is one slot per bucket label (categorical axis). Empty calendar periods
+        do not compress — bucket order is chronological but spacing does not represent elapsed time.
+      </p>
+    </div>
+  );
+}
+
+function PaceSharedTooltipContent({
+  active,
+  label,
+  rows,
+  granularity,
+  paceSeries,
+  thresholds,
+  thresholdBandsApplicable,
+}: {
+  active?: boolean;
+  label?: string | number;
+  rows: ChartRow[];
+  granularity: PaceResponse["granularity"];
+  paceSeries: PaceSeries[];
+  thresholds: DashboardThresholds;
+  thresholdBandsApplicable: boolean;
+}) {
+  if (!active || label == null) return null;
+  const bucket = String(label);
+  const row = rows.find((r) => r.bucket === bucket);
+  if (!row) return null;
+
+  const fmt = (v: unknown) =>
+    typeof v === "number" && !Number.isNaN(v) ? v.toFixed(2) : "—";
+
+  const sorted = [...paceSeries].sort((a, b) => {
+    const va = row[`smoothed:${a.isa_user_id}`] as number | null | undefined;
+    const vb = row[`smoothed:${b.isa_user_id}`] as number | null | undefined;
+    const fa = typeof va === "number" && !Number.isNaN(va);
+    const fb = typeof vb === "number" && !Number.isNaN(vb);
+    if (!fa && !fb) return 0;
+    if (!fa) return 1;
+    if (!fb) return -1;
+    return vb - va;
+  });
+
+  return (
+    <div className="max-h-72 max-w-sm overflow-auto rounded-lg border border-slate-600 bg-slate-950 px-3 py-2 text-xs text-slate-200 shadow-lg">
+      <p className="font-medium text-slate-300">{formatBucket(bucket, granularity)}</p>
+      <p className="text-[10px] text-slate-500">
+        Sorted by smoothed pace (high → low). Rows without smoothed data for this bucket appear at the end.
+      </p>
+      <p className="mt-1 text-slate-400">
+        Team median{" "}
+        <span className="font-mono text-slate-100">{fmt(row.teamMedian)}</span> / day
+      </p>
+      <ul className="mt-2 space-y-1.5 border-t border-slate-700 pt-2">
+        {sorted.map((s) => {
+          const rawVal = row[`raw:${s.isa_user_id}`] as number | null | undefined;
+          const smoothedVal = row[`smoothed:${s.isa_user_id}`] as number | null | undefined;
+          const gradeVal =
+            typeof smoothedVal === "number" && !Number.isNaN(smoothedVal)
+              ? smoothedVal
+              : typeof rawVal === "number" && !Number.isNaN(rawVal)
+                ? rawVal
+                : null;
+          const isaLabel = s.isa_name ?? `User #${s.isa_user_id}`;
+          return (
+            <li key={s.isa_user_id} className="leading-snug">
+              <span className="font-medium text-sky-200/95">{isaLabel}</span>
+              <span className="ml-1 font-mono text-slate-300">
+                raw {fmt(rawVal)} · smoothed {fmt(smoothedVal)}
+              </span>
+              {thresholdBandsApplicable && gradeVal != null ? (
+                <span className="block text-[10px] text-slate-500">
+                  {pacePerformanceLabel(gradeVal, thresholds)}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
@@ -622,6 +740,8 @@ function transform(data: PaceResponse): {
     excludeTrailingBuckets: 1,
     scaleFloor: scale.floor,
     scaleCeiling: scale.ceiling,
+    chartDomainFloor: yMin,
+    chartDomainCeiling: yMax,
     teamTotalsForTrend: teamTotals,
     projectionBuckets: projBuckets,
     personnelChanges: data.personnel_changes ?? [],

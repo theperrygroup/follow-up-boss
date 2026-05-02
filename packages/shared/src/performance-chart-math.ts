@@ -129,8 +129,19 @@ export interface GroupedTrendResult {
   projectionBuckets: number;
 }
 
+/** Minimum finite buckets per older/newer half to draw a grouped trend (missing ≠ zero). */
+const GROUPED_TREND_MIN_PER_HALF = 2;
+
+function averageFinite(vals: ReadonlyArray<number | null>): number | null {
+  const xs = vals.filter((v): v is number => v != null && Number.isFinite(v));
+  if (xs.length === 0) return null;
+  return xs.reduce((a, b) => a + b, 0) / xs.length;
+}
+
 /**
  * 6-bucket visual trend: split older 3 vs newer 3 of the last 6 completed buckets.
+ * Null/missing buckets are excluded from each half-average (not treated as zero).
+ * When either half has fewer than {@link GROUPED_TREND_MIN_PER_HALF} finite values, segment and projection are omitted.
  */
 export function computeGroupedSixBucketTrend(
   input: GroupedTrendInput,
@@ -151,10 +162,27 @@ export function computeGroupedSixBucketTrend(
   }
 
   const slice = s.slice(end - 6, end);
-  const nums = slice.map((v) => (v != null && Number.isFinite(v) ? v : 0));
+  const olderSlice = slice.slice(0, 3);
+  const newerSlice = slice.slice(3, 6);
+  const olderFinite = olderSlice.filter((v): v is number => v != null && Number.isFinite(v));
+  const newerFinite = newerSlice.filter((v): v is number => v != null && Number.isFinite(v));
 
-  const olderAvg = (nums[0]! + nums[1]! + nums[2]!) / 3;
-  const newerAvg = (nums[3]! + nums[4]! + nums[5]!) / 3;
+  if (
+    olderFinite.length < GROUPED_TREND_MIN_PER_HALF ||
+    newerFinite.length < GROUPED_TREND_MIN_PER_HALF
+  ) {
+    return {
+      olderAvg: 0,
+      newerAvg: 0,
+      deltaPct: 0,
+      segment: null,
+      projection: null,
+      projectionBuckets,
+    };
+  }
+
+  const olderAvg = averageFinite(olderSlice)!;
+  const newerAvg = averageFinite(newerSlice)!;
 
   const xOlderMid = end - 6 + 1;
   const xNewerMid = end - 6 + 4;
@@ -278,9 +306,15 @@ export interface AssignPerformanceConditionInput {
   teamMedian: ReadonlyArray<number | null>;
   /** Exclude trailing incomplete bucket(s). Default 1. */
   excludeTrailingBuckets?: number;
-  /** Y domain from {@link computePerformanceScale} (relative slope denominator). */
+  /** Y domain from {@link computePerformanceScale} (threshold / power logic; sustained-high uses ceiling). */
   scaleFloor: number;
   scaleCeiling: number;
+  /**
+   * Rendered chart Y-axis domain ends (e.g. Recharts `domain={[yMin, yMax]}`).
+   * When set, {@link computeRelativeSlope} uses `(chartDomainCeiling - chartDomainFloor)` so badge sensitivity matches pixels.
+   */
+  chartDomainFloor?: number;
+  chartDomainCeiling?: number;
   /** Series for grouped 6-bucket trend (typically summed smoothed pace). */
   teamTotalsForTrend: ReadonlyArray<number | null>;
   projectionBuckets: number;
@@ -351,12 +385,9 @@ export function assignPerformanceCondition(
     };
   }
 
-  const rel = computeRelativeSlope(
-    lastTwo.thisWeek,
-    lastTwo.lastWeek,
-    input.scaleFloor,
-    input.scaleCeiling,
-  );
+  const slopeFloor = input.chartDomainFloor ?? input.scaleFloor;
+  const slopeCeiling = input.chartDomainCeiling ?? input.scaleCeiling;
+  const rel = computeRelativeSlope(lastTwo.thisWeek, lastTwo.lastWeek, slopeFloor, slopeCeiling);
   const slopeCondition = relativeSlopeToCondition(rel);
 
   const trend = computeGroupedSixBucketTrend(

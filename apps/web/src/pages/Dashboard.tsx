@@ -558,8 +558,8 @@ export function Dashboard() {
       </section>
 
       <section className="space-y-3">
-        <SectionTitle subtitle="Verified stages compute counts from D1; pending stages show 'Pending FUB ingestion' until the corresponding signal lands.">
-          Transfer quality funnel
+        <SectionTitle subtitle="Combined live transfer and handoff cohort from D1; pending stages show ‘Pending FUB ingestion’ until the corresponding webhook or cron signal lands. Use warnings for map gaps.">
+          Transfer &amp; handoff performance funnel
         </SectionTitle>
         <TransferHandoffFunnel fromIso={range.fromIso} toIso={range.toIso} isaIds={range.isaIds} />
       </section>

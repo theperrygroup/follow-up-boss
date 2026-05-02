@@ -218,7 +218,7 @@ describe("TransferHandoffFunnel", () => {
 
     render(<TransferHandoffFunnel {...PROPS} />);
     const pill = await screen.findByRole("button", {
-      name: /Open 1 funnel warnings/,
+      name: /Open funnel warnings \(1\)/,
     });
     expect(pill).toHaveTextContent("(1)");
     await userEvent.click(pill);

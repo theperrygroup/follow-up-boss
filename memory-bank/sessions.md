@@ -11,6 +11,32 @@
 
 ---
 
+### 2026-05-02 — REFLECT (Hephaestus visualization + math integrity program)
+**Built:** N/A — closeout only; implementation spans DV audit, chart fidelity (**CV-***), math integrity (**MATH-***), all logged in prior BUILD entries.
+**Decisions made:** No new ADRs; cross-reference [decisions.md](memory-bank/decisions.md) **2026-05-02** entries.
+**Verification:** **`npm run typecheck`**; **`apps/web` Vitest 18**; **`apps/api` Vitest 303**; **`python3 -m pytest -q --no-cov`** (operator re-run after final merge).
+**Incomplete / follow-ups:** **`deploy:web`**; optional manual chart scenarios per original audit plans.
+**Next session starts with:** Deploy Pages when ready; pick next product priority outside chart program.
+
+### 2026-05-02 — BUILD (math / statistical chart integrity)
+**Built:** [`AgentReceiveLeaderboard.tsx`](apps/web/src/components/AgentReceiveLeaderboard.tsx) — **Share** / **Acceptance** percentages: one decimal + `title` two decimals (ISA leaderboard parity); [`validation.ts`](apps/api/src/services/validation.ts) — pace **`chartDomainFloor`/`chartDomainCeiling`** sentence + receiving leaderboard caveat; [`AgentReceiveLeaderboard.test.tsx`](apps/web/src/components/AgentReceiveLeaderboard.test.tsx).
+**Decisions made:** [decisions.md](memory-bank/decisions.md) receiving-agent % parity entry.
+**Verification:** `npm run typecheck`; **`apps/web` Vitest 18**; **`apps/api` Vitest 303**; **`python3 -m pytest -q --no-cov`**.
+**Deploy:** Operator **`deploy:web`**.
+
+### 2026-05-02 — BUILD (chart fidelity audit CV-PACE / CV-HM / CV-LB / CV-TT)
+**Built:** [`packages/shared/src/performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts) — optional **`chartDomainFloor`/`chartDomainCeiling`** for badge relative slope; **`computeGroupedSixBucketTrend`** requires ≥2 finite values per older/newer half (missing buckets excluded, not zeroed). [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx) wires chart domain + **linear** Recharts curves + shared-tooltip ordering note. [`HourlyHeatmap.tsx`](apps/web/src/components/HourlyHeatmap.tsx) footnote on **24h** color max + **Σ 8–20** column header. [`Leaderboard.tsx`](apps/web/src/components/Leaderboard.tsx) **% of target** one decimal + tooltip. Tests in [`apps/api/test/performance-chart-math.test.ts`](apps/api/test/performance-chart-math.test.ts).
+**Decisions made:** [decisions.md](memory-bank/decisions.md) **2026-05-02** chart fidelity entry.
+**Verification:** `npm run typecheck`; **`apps/web` Vitest 16**; **`apps/api` Vitest 303**; **`python3 -m pytest -q --no-cov`**.
+**Deploy / follow-up:** Operator **`deploy:web`**; plan file not edited.
+
+### 2026-05-02 — REFLECT (dashboard data visualization audit DV-001–DV-012)
+**Built:** Same session as BUILD — waves A–D per [.cursor/plans/chart_audit_hephaestus_aebfa4f8.plan.md](../.cursor/plans/chart_audit_hephaestus_aebfa4f8.plan.md); tests [`paceChartLineStyle.test.ts`](apps/web/src/lib/paceChartLineStyle.test.ts), [`HourlyHeatmap.test.tsx`](apps/web/src/components/HourlyHeatmap.test.tsx), [`TrendSparkline.test.tsx`](apps/web/src/components/TrendSparkline.test.tsx); funnel + comm volume test updates.
+**Decisions made:** [decisions.md](memory-bank/decisions.md) **2026-05-02** (UI-only encoding/a11y; no API/stat pipeline changes).
+**Verification:** `npm run typecheck`; **`apps/web` Vitest 16**; root **`npm run test`** (**apps/api** **301**); **`pytest -q --no-cov`** green.
+**Incomplete / follow-ups:** Operator **`deploy:web`**; optional manual **10-scenario** chart QA, axe/Lighthouse, visual regression. Plan file intentionally untouched during implementation.
+**Next session starts with:** Deploy Pages when ready; optional dedicated **`TransferPaceChart`** component tests if regressions appear.
+
 ### 2026-04-30 — BUILD (ISA pace chart metric + view presets)
 **Built:** `GET /api/stats/pace?metric=` (`successful`|`handoff`); [`computeIsaPace`](apps/api/src/services/pace.ts) tag routing; shared [`pace-metric.ts`](packages/shared/src/pace-metric.ts), [`performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts); Dashboard metric + preset dropdowns + initial range from localStorage; TransferPaceChart overlays (scale, 6-bucket trend, condition badge, dangerous-graph, 13-week trim); leaderboard subtitle when chart shows handoff.
 **Decisions made:** [decisions.md](memory-bank/decisions.md) — threshold bands only when `thresholdBandsApplicable`; presets are UI-only.

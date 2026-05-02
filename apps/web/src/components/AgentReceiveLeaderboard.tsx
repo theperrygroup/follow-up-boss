@@ -39,9 +39,14 @@ function tierLabel(t: AgentReceiveLeaderboardRow["primary_attribution_tier"]): s
   }
 }
 
-function formatPct(p: number | null): string {
+function pctDisplay(p: number | null): string {
   if (p === null || !Number.isFinite(p)) return "—";
-  return `${Math.round(p * 100)}%`;
+  return `${(p * 100).toFixed(1)}%`;
+}
+
+function pctExactTitle(p: number | null): string | undefined {
+  if (p === null || !Number.isFinite(p)) return undefined;
+  return `${(p * 100).toFixed(2)}% (exact)`;
 }
 
 /**
@@ -126,7 +131,7 @@ export function AgentReceiveLeaderboard({
             </th>
             <th
               className="px-3 py-2 text-right"
-              title="Share of attributed receiving volume in cohort"
+              title="Share of attributed receiving volume in cohort. Cell shows one decimal; hover for two decimals."
             >
               Share
             </th>
@@ -144,7 +149,7 @@ export function AgentReceiveLeaderboard({
             </th>
             <th
               className="px-3 py-2 text-right"
-              title="Resolved / (resolved + monitoring + stale) for this agent on transfer_events"
+              title="Resolved / (resolved + monitoring + stale) for this agent on transfer_events. Cell shows one decimal; hover for two decimals."
             >
               Acceptance
             </th>
@@ -174,8 +179,11 @@ export function AgentReceiveLeaderboard({
                   {r.transfers_received_confirmed}c · {r.transfers_received_inferred}i
                 </span>
               </td>
-              <td className="px-3 py-2 text-right tabular-nums text-slate-300">
-                {formatPct(r.pct_share_of_attributed)}
+              <td
+                className="px-3 py-2 text-right tabular-nums text-slate-300"
+                title={pctExactTitle(r.pct_share_of_attributed)}
+              >
+                {pctDisplay(r.pct_share_of_attributed)}
               </td>
               <td className="px-3 py-2">
                 <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-400">
@@ -189,11 +197,14 @@ export function AgentReceiveLeaderboard({
                   r.transfers_per_day.toFixed(2)
                 )}
               </td>
-              <td className="px-3 py-2 text-right tabular-nums">
+              <td
+                className="px-3 py-2 text-right tabular-nums"
+                title={pctExactTitle(r.acceptance_rate)}
+              >
                 {r.acceptance_rate === null ? (
                   <span className="text-slate-500">—</span>
                 ) : (
-                  `${Math.round(r.acceptance_rate * 100)}%`
+                  pctDisplay(r.acceptance_rate)
                 )}
               </td>
               <td className="px-3 py-2">

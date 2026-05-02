@@ -87,6 +87,28 @@ describe("IsaCommunicationVolume", () => {
     expect(screen.queryAllByText("Test ISA").length).toBe(0);
   });
 
+  it("shows Above cap when a metric exceeds gauge_max", async () => {
+    communicationVolume.mockResolvedValue(
+      makeVolumeResponse({
+        rows: [
+          {
+            isa_user_id: 42,
+            isa_name: "Test ISA",
+            calls_made: 40,
+            emails_sent: 2,
+            sms_sent: 1,
+          },
+        ],
+        gauge_max: { calls: 25, emails: 15, sms: 20 },
+      }),
+    );
+
+    render(<IsaCommunicationVolume toIso="2026-05-01T18:00:00.000Z" isaIds={[]} />);
+
+    expect(await screen.findByText(/Above cap 25/, {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getAllByText("40").length).toBeGreaterThanOrEqual(1);
+  });
+
   it("collapsed: shows API error without expanding", async () => {
     sessionStorage.setItem(COLLAPSE_KEY, "1");
     communicationVolume.mockRejectedValue(new Error("stats unavailable"));
