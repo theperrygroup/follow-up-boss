@@ -1,6 +1,7 @@
 import type { Env } from "../env.js";
 import {
   DEFAULT_DASHBOARD_SETTINGS,
+  type CommunicationTargets,
   type DashboardSettings,
   type DashboardThresholds,
   type FunnelEntryDedupRule,
@@ -13,6 +14,9 @@ const DEFAULT_THRESHOLDS: DashboardThresholds = {
 };
 const DEFAULT_ROLLING: RollingAverageWindows = {
   ...DEFAULT_DASHBOARD_SETTINGS.rollingAverageWindows,
+};
+const DEFAULT_COMM_TARGETS: CommunicationTargets = {
+  ...DEFAULT_DASHBOARD_SETTINGS.communicationTargets,
 };
 
 /**
@@ -45,6 +49,7 @@ export async function loadSettings(env: Env): Promise<DashboardSettings> {
       DEFAULT_DASHBOARD_SETTINGS.funnelHandoffAssignmentWindowMinutes,
     funnelHandoffRetentionMinutesForAccepted:
       DEFAULT_DASHBOARD_SETTINGS.funnelHandoffRetentionMinutesForAccepted,
+    communicationTargets: { ...DEFAULT_COMM_TARGETS },
   };
 
   for (const row of result.results ?? []) {
@@ -125,6 +130,15 @@ function applySettingRow(
         if (value !== null && value >= 0 && value <= 24 * 60 * 30) {
           settings.funnelHandoffRetentionMinutesForAccepted = Math.floor(value);
         }
+      }
+      return;
+    case "communicationTargets":
+      if (parsed && typeof parsed === "object") {
+        const sanitized = sanitizeCommunicationTargets(
+          { ...settings.communicationTargets, ...(parsed as Partial<CommunicationTargets>) },
+          key,
+        );
+        settings.communicationTargets = sanitized;
       }
       return;
     default:
@@ -234,6 +248,30 @@ const ROLLING_FIELD_KEYS: Array<keyof RollingAverageWindows> = [
   "week",
   "month",
 ];
+
+const COMM_TARGET_FIELDS: Array<keyof CommunicationTargets> = [
+  "dailyCalls",
+  "dailyEmails",
+  "dailySms",
+];
+
+function sanitizeCommunicationTargets(
+  raw: CommunicationTargets,
+  rowKey: string,
+): CommunicationTargets {
+  const out: CommunicationTargets = { ...DEFAULT_COMM_TARGETS };
+  for (const f of COMM_TARGET_FIELDS) {
+    const v = raw[f];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 50000) {
+      console.warn(
+        `settings: ignoring invalid ${rowKey} field ${String(f)}=${String(v)}`,
+      );
+      continue;
+    }
+    out[f] = Math.floor(v);
+  }
+  return out;
+}
 
 function sanitizeRollingWindows(
   raw: RollingAverageWindows,

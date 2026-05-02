@@ -39,6 +39,8 @@ export interface FubUser {
 export interface FubCall {
   id: number;
   personId: number;
+  /** FUB user who logged the call (outbound attribution). */
+  userId?: number | null;
   phone?: string | null;
   duration?: number;
   outcome?: string | null;
@@ -47,6 +49,27 @@ export interface FubCall {
   recordingUrl?: string | null;
   calledAt?: string;
   created?: string;
+  [key: string]: unknown;
+}
+
+/** Activity row from `GET /events/{id}` (used for email-related webhooks). */
+export interface FubEvent {
+  id: number;
+  personId?: number | null;
+  userId?: number | null;
+  created?: string | null;
+  /** Human-readable activity label, e.g. "Email Sent". */
+  type?: string | null;
+  isIncoming?: boolean | null;
+  [key: string]: unknown;
+}
+
+export interface FubTextMessage {
+  id: number;
+  personId?: number | null;
+  userId?: number | null;
+  created?: string | null;
+  isIncoming?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -183,6 +206,14 @@ export class FubClient {
 
   getCall(callId: number): Promise<FubCall> {
     return this.request<FubCall>("GET", `calls/${callId}`);
+  }
+
+  getEvent(eventId: number): Promise<FubEvent> {
+    return this.request<FubEvent>("GET", `events/${eventId}`);
+  }
+
+  getTextMessage(textMessageId: number): Promise<FubTextMessage> {
+    return this.request<FubTextMessage>("GET", `textMessages/${textMessageId}`);
   }
 
   getAppointment(appointmentId: number): Promise<FubAppointment> {

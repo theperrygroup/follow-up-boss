@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-01: ISA Communication Volume — D1 + webhooks + end-anchored window
+
+**Decided:** Add **`isa_outbound_messages`** (`email` \| `sms`, `fub_resource_id`, `isa_user_id`, `occurred_at`, `raw_json`) fed only by FUB webhooks **`emailsCreated`** and **`textMessagesCreated`** (outbound-only after `GET /events/{id}` / `GET /textMessages/{id}`). Calls stay in **`calls`**; dashboard counts outbound calls via **`json_extract(raw_json,'$.userId')`** joined to **`isas.active = 1`**, **`is_incoming = 0`**. **`GET /api/stats/communication-volume`** uses **`communicationWindowBounds(toIso, period, APP_TZ)`** — **day** = one local calendar day containing **`toIso`**; **week** = seven local days ending on that anchor — independent of dashboard **`from`**. Gauge caps from **`communicationTargets`** (daily; ×7 when `period=week`); **`0`** means use max visible count per metric.
+
+**Reason:** Single D1 read path (no FUB fan-out on refresh); matches operator mental model “how did we do today/this week as-of range end”; aligns ISA validity with existing **`active = 1`** gate.
+
+**Rejected alternatives:** Polling FUB per ISA on each dashboard load; treating communication window as full **`clampRange(from,to)`** (would duplicate KPI range and overload the monitoring row).
+
+**Do not suggest:** Removing signature verification on the new webhook routes; counting inbound email/SMS as “sent”; using SQLite `strftime` for **`APP_TZ`** day boundaries — use Intl via [`bucketKey`](apps/api/src/lib/buckets.ts) / [`communication-window.ts`](apps/api/src/lib/communication-window.ts).
+
+---
+
 ### 2026-05-01: AUD-014 — Inline tests on deploy ref vs `workflow_run`
 **Decided:** Add **typecheck**, **API Vitest**, **web Vitest**, and **pytest** steps directly in [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) **before** `wrangler deploy`, instead of chaining deploy to a successful `workflow_run` of `ci.yml`.
 **Reason:** Inline gates run on the **exact git ref** being deployed and avoid fork/base-ref quirks reported with `workflow_run` (where `github.ref` may track the default branch). Deploy still triggers only on `paths` matches + `main`.

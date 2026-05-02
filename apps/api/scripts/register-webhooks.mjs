@@ -51,6 +51,8 @@ const TARGET_EVENTS = [
   { event: "peopleTagsCreated", path: "/webhooks/peopleTagsCreated" },
   { event: "peopleUpdated", path: "/webhooks/peopleUpdated" },
   { event: "callsCreated", path: "/webhooks/callsCreated" },
+  { event: "emailsCreated", path: "/webhooks/emailsCreated" },
+  { event: "textMessagesCreated", path: "/webhooks/textMessagesCreated" },
   // Transfer & handoff performance funnel (migration 0011 + handlers-outcomes.ts):
   { event: "appointmentsCreated", path: "/webhooks/appointmentsCreated" },
   { event: "appointmentsUpdated", path: "/webhooks/appointmentsUpdated" },

@@ -113,9 +113,18 @@ WORKER_URL=https://fub-isa-api.<sub>.workers.dev npm run register:webhooks
 ```
 
 This script reads `FOLLOW_UP_BOSS_API_KEY` / `FOLLOW_UP_BOSS_X_SYSTEM_KEY` from
-`apps/api/.dev.vars` (or the shell env), then idempotently creates
-`peopleTagsCreated`, `peopleUpdated`, and `callsCreated` subscriptions pointing
-at the Worker.
+`apps/api/.dev.vars` (or the shell env), then idempotently creates subscriptions
+pointing at the Worker, including **`peopleTagsCreated`**, **`peopleUpdated`**,
+**`callsCreated`**, funnel/outcome events (**`appointmentsCreated`/`Updated`**,
+**`dealsCreated`/`Updated`**, **`peopleStageUpdated`**), and **ISA Communication
+Volume** (**`emailsCreated`**, **`textMessagesCreated`**).
+
+Apply D1 migration **`0012_isa_outbound_messages`** (`npm run migrate:remote` from
+`apps/api`) before relying on email/SMS counts; outbound rows accumulate from
+webhook traffic forward (no historical backfill in this train).
+
+After deploy, send a test outbound email and SMS in FUB and confirm D1 rows in
+`isa_outbound_messages` and `GET /api/stats/communication-volume` (authenticated).
 
 > Note: FUB signs webhooks with `HMAC-SHA256(X-System-Key, base64(rawBody))`
 > and sends the lowercase hex digest in the `FUB-Signature` header (see

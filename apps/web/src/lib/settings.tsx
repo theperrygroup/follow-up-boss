@@ -87,6 +87,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         rollingAverageWindows: patch.rollingAverageWindows
           ? { ...settings.rollingAverageWindows, ...patch.rollingAverageWindows }
           : settings.rollingAverageWindows,
+        communicationTargets: patch.communicationTargets
+          ? { ...settings.communicationTargets, ...patch.communicationTargets }
+          : settings.communicationTargets,
       };
       setSettings(optimistic);
       try {

@@ -13,7 +13,7 @@ import {
 import { verifyFubSignature } from "./verify.js";
 import { creditIsaUserIdForTag } from "../lib/isa-attribution.js";
 
-interface FubWebhookPayload {
+export interface FubWebhookPayload {
   eventId?: string;
   eventCreated?: string;
   event?: string;
@@ -22,7 +22,7 @@ interface FubWebhookPayload {
   [key: string]: unknown;
 }
 
-async function settleAll<T>(
+export async function settleAll<T>(
   label: string,
   ids: T[],
   fn: (id: T) => Promise<void>,
@@ -39,7 +39,7 @@ async function settleAll<T>(
   return { processed: ids.length, failed };
 }
 
-async function readSignedPayload(
+export async function readSignedPayload(
   c: Context<AppContext>,
   expectedEvent: string,
 ): Promise<

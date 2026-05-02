@@ -2,6 +2,27 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-01 — REFLECT, ISA Communication Volume)
+
+- **Complete:** Feature shipped end-to-end — D1 **`isa_outbound_messages`**, webhook ingest ([`handlers-comms.ts`](apps/api/src/webhooks/handlers-comms.ts)), **`GET /api/stats/communication-volume`**, shared **`communicationTargets`** + Settings modal, [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) on the dashboard, Vitest coverage ([`communication-volume.test.ts`](apps/api/test/communication-volume.test.ts)). Production rollout logged in the section below (**Worker `a87a5fb6-…`**, webhooks **260/261**, Pages **`4dfa1641…`**).
+- **Behaves as designed:** Email and SMS counts accumulate from **webhook go-live** forward; **calls** still come from the existing **`calls`** table + **`raw_json.userId`**. **`PRIMARY KEY (channel, fub_resource_id)`** makes ingest idempotent. Single-chip vs multi-chip rank semantics (full roster vs filtered) are intentional.
+- **Risks / watch:** Outbound **email** detection is **heuristic** (`type` string markers in [`handlers-comms.ts`](apps/api/src/webhooks/handlers-comms.ts)); production may need **`OUTBOUND_EMAIL_MARKERS`** expanded if FUB uses unexpected labels. **`GET /events/{id}`** must stay aligned with **`emailsCreated`** resource IDs.
+- **Not built (explicit gap):** **Historical backfill** for email/SMS — possible via FUB **`GET /events`** pagination (email) and likely **per-person** **`GET /textMessages`** for SMS (no Worker `FubClient` list helpers today); belongs in a **one-off script** with rate limiting, not in-request Worker paths. Python SDK already has [`Events.list_events`](follow_up_boss/events.py) / [`TextMessages.list_text_messages`](follow_up_boss/text_messages.py) as reference.
+- **Operator hygiene:** Wrangler **3.114** warns to upgrade to **4.x** — non-blocking; plan a devDependency bump when convenient. Optional smoke: compare dashboard communication totals to FUB for one ISA after sufficient live webhook volume.
+
+## Reflection (2026-05-01 — ISA Communication Volume, production deploy)
+
+- **Remote D1:** **`migrate:remote`** applied **`0012_isa_outbound_messages.sql`** (Wrangler **3.114.17**).
+- **Worker:** **`deploy:api`** → **`fub-isa-api`** version **`a87a5fb6-fe02-4269-a226-8f5cbd2752f5`** (`https://fub-isa-api.tpg-cloudflare.workers.dev`, `isa-web.theperry.group/api/*`).
+- **Webhooks:** **`register:webhooks`** with **`WORKER_URL=https://fub-isa-api.tpg-cloudflare.workers.dev`** — **`emailsCreated`** **id=260**, **`textMessagesCreated`** **id=261** (other eight events unchanged).
+- **Pages:** **`deploy:web`** → **`https://4dfa1641.fub-isa-web.pages.dev`** / production custom domain **`https://isa-web.theperry.group`** (same Pages project **`fub-isa-web`**).
+
+## Reflection (2026-05-01 — ISA Communication Volume)
+
+- **Shipped:** D1 **`0012_isa_outbound_messages`** + webhooks **`emailsCreated`** / **`textMessagesCreated`** ([`handlers-comms.ts`](apps/api/src/webhooks/handlers-comms.ts)); **`GET /api/stats/communication-volume`** ([`communication-volume.ts`](apps/api/src/services/communication-volume.ts)); settings **`communicationTargets`** + modal fields; SPA [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) between KPIs and pace (collapse, 45s/5m visibility polling, day/week anchored on **`range.toIso`**). Single ISA chip fetches **full** roster for rank badges; multi-chip ranks within selection.
+- **Verification:** `npm run typecheck`; `apps/api` Vitest **299** (+`test/communication-volume.test.ts`); `apps/web` Vitest **8**; `python3 -m pytest --no-cov` **186** passed.
+- **Deploy:** operator **`migrate:remote`** + **`deploy:api`** + **`register:webhooks`** (new events) + **`deploy:web`**. Email/SMS counts are forward-looking from webhook go-live.
+
 ## Reflection (round-2 rollout complete — AUD-012..019 + AUD-008)
 
 - **Commits:** `44d5da2` (SDK pytest/MCP/people) → `c60109a` (README) → `680b70f` (CI Python matrix) → `f5957ff` (api Vitest 4) → `a21466e` (web plugin-react 5 + Vitest logLevel) → `ac675e2` (deploy inline gate) → closeout docs.

@@ -681,3 +681,30 @@ export interface QaSummaryResponse {
   total: number;
   by_isa: QaSummaryIsaRow[];
 }
+
+export type CommunicationVolumePeriod = "day" | "week";
+
+/** `GET /api/stats/communication-volume` — counts end-anchored on dashboard range (`to`), not full `[from,to]` span. */
+export interface CommunicationVolumeWindow {
+  from: string;
+  /** Exclusive UTC ISO upper bound for SQL filters (`>= from AND < toExclusive`). */
+  toExclusive: string;
+  anchorDayKey: string;
+}
+
+export interface CommunicationVolumeRow {
+  isa_user_id: number;
+  isa_name: string | null;
+  calls_made: number;
+  emails_sent: number;
+  sms_sent: number;
+}
+
+export interface CommunicationVolumeResponse {
+  window: CommunicationVolumeWindow;
+  period: CommunicationVolumePeriod;
+  rows: CommunicationVolumeRow[];
+  /** Effective arc caps (settings × period scale, or max visible count when target ≤ 0). */
+  targets: { calls: number; emails: number; sms: number };
+  gauge_max: { calls: number; emails: number; sms: number };
+}

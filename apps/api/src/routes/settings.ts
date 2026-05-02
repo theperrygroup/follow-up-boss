@@ -3,6 +3,7 @@ import type { AppContext } from "../env.js";
 import {
   DEFAULT_DASHBOARD_SETTINGS,
   SETTINGS_KEYS,
+  type CommunicationTargets,
   type DashboardSettings,
   type DashboardThresholds,
   type RollingAverageWindows,
@@ -111,6 +112,8 @@ function validateSettingValue(
       return validateNonNegativeInt(raw, 0, 24 * 60 * 30);
     case "funnelHandoffRetentionMinutesForAccepted":
       return validateNonNegativeInt(raw, 0, 24 * 60 * 30);
+    case "communicationTargets":
+      return validateCommunicationTargets(raw);
     default: {
       const _missing: never = key;
       return { ok: false, error: `unsupported settings key: ${String(_missing)}` };
@@ -186,6 +189,27 @@ function validateNonNegativeInt(
     return { ok: false, error: `must be in [${min}, ${max}]` };
   }
   return { ok: true, value: raw };
+}
+
+function validateCommunicationTargets(raw: unknown): ValidateResult<CommunicationTargets> {
+  if (!raw || typeof raw !== "object") {
+    return { ok: false, error: "expected object" };
+  }
+  const merged: CommunicationTargets = {
+    ...DEFAULT_DASHBOARD_SETTINGS.communicationTargets,
+    ...(raw as Partial<CommunicationTargets>),
+  };
+  const fields: Array<keyof CommunicationTargets> = ["dailyCalls", "dailyEmails", "dailySms"];
+  for (const f of fields) {
+    const v = merged[f];
+    if (typeof v !== "number" || !Number.isFinite(v) || !Number.isInteger(v) || v < 0 || v > 50000) {
+      return {
+        ok: false,
+        error: `${String(f)} must be an integer 0..50000 (use 0 for dynamic gauge max only)`,
+      };
+    }
+  }
+  return { ok: true, value: merged };
 }
 
 /**

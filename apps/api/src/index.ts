@@ -12,6 +12,7 @@ import {
   handlePeopleTagsCreated,
   handlePeopleUpdated,
 } from "./webhooks/handlers.js";
+import { handleEmailsCreated, handleTextMessagesCreated } from "./webhooks/handlers-comms.js";
 import {
   handleAppointmentsCreated,
   handleAppointmentsUpdated,
@@ -59,6 +60,8 @@ app.get("/healthz", async (c) => {
 app.post("/webhooks/peopleTagsCreated", handlePeopleTagsCreated);
 app.post("/webhooks/peopleUpdated", handlePeopleUpdated);
 app.post("/webhooks/callsCreated", handleCallsCreated);
+app.post("/webhooks/emailsCreated", handleEmailsCreated);
+app.post("/webhooks/textMessagesCreated", handleTextMessagesCreated);
 app.post("/webhooks/appointmentsCreated", handleAppointmentsCreated);
 app.post("/webhooks/appointmentsUpdated", handleAppointmentsUpdated);
 app.post("/webhooks/dealsCreated", handleDealsCreated);

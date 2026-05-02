@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **ISA Communication Volume (2026-05-01):** Migration [`0012_isa_outbound_messages.sql`](apps/api/migrations/0012_isa_outbound_messages.sql); ingest [`handlers-comms.ts`](apps/api/src/webhooks/handlers-comms.ts) + [`FubClient` `getEvent` / `getTextMessage`](apps/api/src/services/fub.ts); batch stats [`communication-volume.ts`](apps/api/src/services/communication-volume.ts) + route on [`stats.ts`](apps/api/src/routes/stats.ts); shared types + [`communicationTargets`](packages/shared/src/dashboard-config.ts); UI [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) + [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx); [`DEPLOY.md`](DEPLOY.md) webhook/migration notes. Vitest **`apps/api` 299** (was 294 + 5). **Production (same day):** **`migrate:remote`** (**0012**); Worker **`a87a5fb6-fe02-4269-a226-8f5cbd2752f5`**; **`register:webhooks`** — **`emailsCreated`** **260**, **`textMessagesCreated`** **261**; Pages **`https://4dfa1641.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. [activeContext.md](memory-bank/activeContext.md).
+
 - [x] **Phased rollout AUD-012..019 + AUD-008 (2026-05-01):** Seven commits `44d5da2`…`ac675e2` — LibreSSL pytest filter + MCP `logger.warning` + `list_people` docstring; README web Vitest line; CI Python **3.8+3.11**; `apps/api` Vitest **4.x**; `@vitejs/plugin-react` **5.x** + Vitest `logLevel` for clean stderr; deploy workflow inline gate (typecheck + Vitest + pytest). Deploy: Worker **`3d70ebf6-db7d-4344-9553-ac820993ee95`**, Pages **`8bbc7db4`**. Closeout table [audit-2026-05-01-round2.md](memory-bank/audit-2026-05-01-round2.md) § Closeout. PyPI unchanged (defer).
 
 - [x] **Full codebase debug sweep round 2 (2026-05-01):** Read-only audit per [.cursor/plans/full_codebase_debug_sweep_round_2_387be7cc.plan.md](.cursor/plans/full_codebase_debug_sweep_round_2_387be7cc.plan.md). Ledger [audit-2026-05-01-round2.md](memory-bank/audit-2026-05-01-round2.md) (**AUD-012**–**AUD-019**); remediation queue [audit-remediation-plan-2026-05-01-round2.md](memory-bank/audit-remediation-plan-2026-05-01-round2.md). **AUD-008** carryover unchanged. No application code edits in sweep.
@@ -464,6 +466,7 @@ Active tracks (1–4 below). Deferred items are listed after; there is no separa
 
 ### Deferred (not scheduled)
 
+- **ISA Communication Volume — historical email/SMS backfill** — Optional one-off script (FUB **`GET /events`** paging + same outbound heuristic as [`handlers-comms.ts`](apps/api/src/webhooks/handlers-comms.ts); SMS may require per-person **`GET /textMessages`**). Worker **`FubClient`** intentionally has single-resource reads only; use script pacing + Python SDK list helpers as reference. See [activeContext.md](memory-bank/activeContext.md) REFLECT **2026-05-01**.
 - **Worker custom domain** on `theperry.group` (e.g. `isa-api.…`) — CORS / same-origin tightening vs `*.workers.dev` only.
 - **AI UI** — per-row "Summarize", per-ISA "Coach Notes" (Workers AI + AI Gateway).
 - **Hardening v2** — SSE live feed, more Vitest on stats + cron, Sentry-style reporting, `fetchPerson` retries.

@@ -5,6 +5,7 @@ import { ISA_TAGS, isIsaTag, TAG_API_SLUGS } from "@fub-isa/shared/tags";
 import type { IsaTag } from "@fub-isa/shared/tags";
 import type {
   AgentReceiveLeaderboardRow,
+  CommunicationVolumePeriod,
   KpiSummary,
   LeaderboardRow,
   PaceResponse,
@@ -42,6 +43,7 @@ import {
 } from "../services/tag-events-log.js";
 import { computeIsaOutcomes } from "../services/isa-outcomes.js";
 import { computeQaSummary } from "../services/qa-summary.js";
+import { computeCommunicationVolume } from "../services/communication-volume.js";
 
 export const statsRoute = new Hono<AppContext>();
 const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
@@ -526,6 +528,51 @@ statsRoute.get("/leaderboard", async (c) => {
     agent_rows,
     agent_leaderboard_diagnostics: agentLeaderboardDiagnostics,
   });
+});
+
+/**
+ * `GET /api/stats/communication-volume`
+ *
+ * Outbound calls (from `calls` + `raw_json.userId`), emails, and SMS (`isa_outbound_messages`).
+ * Window is anchored on `to` (end of dashboard range), not the full `[from,to]` span.
+ *
+ * Query: `to` (ISO, required), `period=day|week`, optional `isaIds` / `isaId`.
+ */
+statsRoute.get("/communication-volume", async (c) => {
+  const url = new URL(c.req.url);
+  const toParam = url.searchParams.get("to");
+  if (!toParam || !toParam.trim()) {
+    return c.json({ error: "missing to" }, 400);
+  }
+  const periodRaw = url.searchParams.get("period") ?? "day";
+  let period: CommunicationVolumePeriod = "day";
+  if (periodRaw === "week") period = "week";
+  else if (periodRaw !== "day") return c.json({ error: "bad period" }, 400);
+
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
+  try {
+    const out = await computeCommunicationVolume(c.env, {
+      toIso: toParam.trim(),
+      period,
+      isaIds: filterIsaIds,
+    });
+    return c.json(out);
+  } catch (err) {
+    return c.json({ error: messageFromUnknown(err) }, 400);
+  }
 });
 
 statsRoute.get("/summary", async (c) => {

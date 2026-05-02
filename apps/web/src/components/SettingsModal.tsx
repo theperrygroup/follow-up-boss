@@ -19,6 +19,9 @@ interface FormState {
   rwMonth: string;
   minCallDurationSeconds: string;
   qaApprovedRequiredForFunnel: boolean;
+  commDailyCalls: string;
+  commDailyEmails: string;
+  commDailySms: string;
 }
 
 /**
@@ -170,6 +173,29 @@ export function SettingsModal({ open, onClose }: Props) {
             </label>
           </Group>
 
+          <Group title="Communication volume targets (per ISA / day)">
+            <p className="col-span-2 text-[11px] leading-snug text-slate-500">
+              Used as radial gauge caps on the dashboard (week view multiplies by 7).
+              Set to <strong className="text-slate-400">0</strong> to auto-scale gauges
+              to the current leader instead.
+            </p>
+            <NumberField
+              label="Daily calls target"
+              value={form.commDailyCalls}
+              onChange={(v) => update({ commDailyCalls: v })}
+            />
+            <NumberField
+              label="Daily emails target"
+              value={form.commDailyEmails}
+              onChange={(v) => update({ commDailyEmails: v })}
+            />
+            <NumberField
+              label="Daily SMS target"
+              value={form.commDailySms}
+              onChange={(v) => update({ commDailySms: v })}
+            />
+          </Group>
+
           {error && (
             <div className="rounded-lg border border-rose-800 bg-rose-950/40 p-2 text-xs text-rose-300">
               {error}
@@ -255,6 +281,9 @@ function fromSettings(s: DashboardSettings): FormState {
     rwMonth: String(s.rollingAverageWindows.month),
     minCallDurationSeconds: String(s.minCallDurationSeconds),
     qaApprovedRequiredForFunnel: s.qaApprovedRequiredForFunnel,
+    commDailyCalls: String(s.communicationTargets.dailyCalls),
+    commDailyEmails: String(s.communicationTargets.dailyEmails),
+    commDailySms: String(s.communicationTargets.dailySms),
   };
 }
 
@@ -276,6 +305,11 @@ function toPatch(f: FormState): Partial<DashboardSettings> {
     },
     minCallDurationSeconds: intnum(f.minCallDurationSeconds),
     qaApprovedRequiredForFunnel: f.qaApprovedRequiredForFunnel,
+    communicationTargets: {
+      dailyCalls: intnum(f.commDailyCalls),
+      dailyEmails: intnum(f.commDailyEmails),
+      dailySms: intnum(f.commDailySms),
+    },
   };
 }
 
@@ -320,6 +354,21 @@ function validate(patch: Partial<DashboardSettings>): string | null {
     patch.minCallDurationSeconds < 0
   ) {
     return "Minimum call duration must be a non-negative integer.";
+  }
+  const ct = patch.communicationTargets;
+  if (
+    !ct ||
+    !Number.isInteger(ct.dailyCalls) ||
+    !Number.isInteger(ct.dailyEmails) ||
+    !Number.isInteger(ct.dailySms) ||
+    ct.dailyCalls < 0 ||
+    ct.dailyCalls > 50000 ||
+    ct.dailyEmails < 0 ||
+    ct.dailyEmails > 50000 ||
+    ct.dailySms < 0 ||
+    ct.dailySms > 50000
+  ) {
+    return "Communication targets must be integers from 0 to 50000.";
   }
   return null;
 }

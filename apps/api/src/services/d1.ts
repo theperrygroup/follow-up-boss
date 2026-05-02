@@ -489,6 +489,28 @@ export class Db {
       .run();
   }
 
+  async insertIsaOutboundMessage(args: {
+    channel: "email" | "sms";
+    fubResourceId: number;
+    isaUserId: number;
+    occurredAt: string;
+    raw: unknown;
+  }): Promise<void> {
+    await this.env.DB.prepare(
+      `INSERT INTO isa_outbound_messages (channel, fub_resource_id, isa_user_id, occurred_at, raw_json)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(channel, fub_resource_id) DO NOTHING`,
+    )
+      .bind(
+        args.channel,
+        args.fubResourceId,
+        args.isaUserId,
+        args.occurredAt,
+        JSON.stringify(args.raw),
+      )
+      .run();
+  }
+
   async findRecentTransferForPerson(
     fubPersonId: number,
     sinceIso: string,

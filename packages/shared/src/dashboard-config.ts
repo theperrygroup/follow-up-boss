@@ -42,6 +42,13 @@ export interface RollingAverageWindows {
  */
 export type FunnelEntryDedupRule = "live_wins" | "handoff_wins" | "count_both";
 
+/** Arc targets for ISA Communication Volume (per-calendar-day goals). Week view scales by ×7 in the API. */
+export interface CommunicationTargets {
+  dailyCalls: number;
+  dailyEmails: number;
+  dailySms: number;
+}
+
 export interface DashboardSettings {
   thresholds: DashboardThresholds;
   rollingAverageWindows: RollingAverageWindows;
@@ -72,6 +79,7 @@ export interface DashboardSettings {
    * actually picked up the lead.
    */
   funnelHandoffRetentionMinutesForAccepted: number;
+  communicationTargets: CommunicationTargets;
 }
 
 export const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
@@ -92,6 +100,11 @@ export const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
   funnelEntryDedupRule: "live_wins",
   funnelHandoffAssignmentWindowMinutes: 60,
   funnelHandoffRetentionMinutesForAccepted: 60,
+  communicationTargets: {
+    dailyCalls: 25,
+    dailyEmails: 15,
+    dailySms: 20,
+  },
 };
 
 /**
@@ -106,6 +119,7 @@ export const SETTINGS_KEYS = [
   "funnelEntryDedupRule",
   "funnelHandoffAssignmentWindowMinutes",
   "funnelHandoffRetentionMinutesForAccepted",
+  "communicationTargets",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 

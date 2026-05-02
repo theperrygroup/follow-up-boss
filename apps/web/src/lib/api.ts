@@ -1,4 +1,6 @@
 import type {
+  CommunicationVolumePeriod,
+  CommunicationVolumeResponse,
   FunnelCohortResponse,
   FunnelEntryKind,
   FunnelWarningsResponse,
@@ -114,6 +116,17 @@ export const api = {
       sp.set("isaIds", opts.isaIds.join(","));
     }
     return get(`/api/stats/leaderboard?${sp.toString()}`);
+  },
+  communicationVolume(opts: {
+    to: string;
+    period: CommunicationVolumePeriod;
+    isaIds?: number[];
+  }): Promise<CommunicationVolumeResponse> {
+    const sp = new URLSearchParams({ to: opts.to, period: opts.period });
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    return get(`/api/stats/communication-volume?${sp.toString()}`);
   },
   qaSummary(
     from: string,
