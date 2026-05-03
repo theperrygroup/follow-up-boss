@@ -11,6 +11,12 @@
 
 ---
 
+### 2026-05-02 PM — BUILD (condition assignment full rewrite)
+**Built:** [`performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts) `assignPerformanceCondition` rewritten per `condition_assignment_full_rewrite_d593d99a` plan: new `non_existence_new` enum; single-source `range = scaleCeiling − scaleFloor`; hybrid range / `sustainedHighRun` / `POWER_STREAK_BUCKETS_DAILY` / `granularity` / `chartDomain*` / `teamTotalsForTrend` / `projectionBuckets` removed; explicit gates (No Data / NE-New / zero-range Emergency / Collapsed / slope bands / 4-week Power); Power Change only inside Power-eligible branch; result adds `reason` + `trendConfirms` (with `⚠` suffix on contradiction). [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx) caller + CSS map + L246 render guard updated. [`validation.ts`](apps/api/src/services/validation.ts) pace caveat rewritten. Vitest [`performance-chart-math.test.ts`](apps/api/test/performance-chart-math.test.ts) replaced with 12 Step 4 scenarios + Power-Change eligibility coverage.
+**Decisions made:** ADR [decisions.md](memory-bank/decisions.md) **2026-05-02 (PM): ISA pace chart — full condition rewrite** supersedes badge tree v2 (hybrid range / 28-day Power / hour-disables-Power / Affluence downgrade all retired).
+**Verification:** queued — `npm run typecheck`; `npm --workspace apps/api run test`; `npm --workspace apps/web run test`.
+**Next session starts with:** verify + `deploy:api` (validation copy) + `deploy:web` (shared math + SPA caller).
+
 ### 2026-05-02 — BUILD (Cloudflare deploy: Worker + Pages)
 **Built:** **`migrate:remote`** — none pending. **`deploy:api`** → **`fub-isa-api`** **`773056b5-c437-4c13-8228-a40b78c221c5`**. **`build:web`** + **`deploy:web`** → **`https://9f4b05fc.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. Git **`419cbe3`** at deploy.
 **Decisions made:** **`register:webhooks`** skipped (URL unchanged).

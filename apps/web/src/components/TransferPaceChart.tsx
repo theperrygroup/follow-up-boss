@@ -64,6 +64,7 @@ const METRIC_TITLE: Record<PaceResponse["paceMetric"], string> = {
 
 const CONDITION_CLASS: Record<PerformanceCondition, string> = {
   insufficient_data: "bg-slate-600 text-white",
+  non_existence_new: "bg-slate-500 text-white",
   non_existence: "bg-slate-600 text-white",
   danger: "bg-red-600 text-white",
   emergency: "bg-orange-700 text-white",
@@ -242,8 +243,8 @@ export function TransferPaceChart({
             {badgeSuffix}
           </span>
           {condition !== "insufficient_data" &&
-          condition !== "power_change" &&
-          !(condition === "non_existence" && confidence === "new") ? (
+          condition !== "non_existence_new" &&
+          condition !== "power_change" ? (
             <span className="ml-1 block font-mono text-[9px] font-normal normal-case opacity-90">
               (Δ grouped trend {deltaPct >= 0 ? "+" : ""}
               {deltaPct.toFixed(1)}%)
@@ -752,12 +753,7 @@ function transform(data: PaceResponse): {
     excludeTrailingBuckets: 1,
     scaleFloor: scale.floor,
     scaleCeiling: scale.ceiling,
-    chartDomainFloor: yMin,
-    chartDomainCeiling: yMax,
-    teamTotalsForTrend: teamTotals,
-    projectionBuckets: projBuckets,
     personnelChanges: data.personnel_changes ?? [],
-    granularity: data.granularity,
   });
 
   const trend = computeGroupedSixBucketTrend(
