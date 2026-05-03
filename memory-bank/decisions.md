@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-02: Docs-as-code onboarding hub (`docs/` + `CONTRIBUTING.md`)
+
+**Decided:** Add human-facing documentation under [`docs/`](../docs/README.md): architecture overview, runbooks, roadmap (maintenance / debt / features), glossary + 3-day onboarding, and numbered ADRs [`docs/adr/0001`](../docs/adr/0001-polyglot-cloudflare-dashboard.md) through [`0005`](../docs/adr/0005-ci-deploy-and-d1-migrations.md) with **Status / Context / Decision / Consequences** plus pointers to dated entries in this file. Add root [`CONTRIBUTING.md`](../CONTRIBUTING.md) (branching, PR checklist, CI tables, link to runbooks). Extend root [`README.md`](../README.md) with a documentation table, key-contact placeholders (`<!-- TODO: VERIFY -->`), and correct the SDK marketing line to **sync `requests` by default**. Align [`DEPLOY.md`](../DEPLOY.md) prerequisites and root [`package.json`](../package.json) **`engines.node`** with **Node 24** / **npm 11** (matches [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
+
+**Reason:** Onboarding and audits need a stable, linkable doc tree; `memory-bank/` stays optimized for agent session state and long-form ADR narrative.
+
+**Rejected alternatives:** Retiring `memory-bank/` in favor of `docs/` only — breaks `.cursorrules` mandatory read/update workflow. Leaving `engines` at `>=20` while CI pins 24 — reintroduces lockfile/npm drift already fixed once for Linux CI.
+
+**Do not suggest:** Removing the documentation maintenance pact in [`docs/README.md`](../docs/README.md) or skipping doc updates on architectural PRs without an ADR follow-up.
+
+---
+
 ### 2026-05-02 (PM): CI auto-deploys both Worker and Pages on push to `main`; fork-safe gate retained
 
 **Decided:** Push to `main` on `johnbarry-tpg/follow-up-boss` (the operator's fork) drives two parallel GitHub Actions workflows that **deploy** to Cloudflare:

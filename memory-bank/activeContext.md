@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-02 — Hephaestus docs-as-code knowledge transfer)
+
+- **Shipped:** [`docs/README.md`](../docs/README.md) hub + [`architecture.md`](../docs/architecture.md), [`runbooks.md`](../docs/runbooks.md), [`roadmap.md`](../docs/roadmap.md), [`glossary-onboarding.md`](../docs/glossary-onboarding.md); [`docs/adr/README.md`](../docs/adr/README.md) and **ADR 0001–0005**; root [`CONTRIBUTING.md`](../CONTRIBUTING.md). Root [`README.md`](../README.md) — documentation index table, **Key contacts** placeholders (`<!-- TODO: VERIFY -->`), SDK features bullet aligned to sync **`requests`** default. [`DEPLOY.md`](../DEPLOY.md) prerequisites + [`package.json`](../package.json) **`engines.node: ">=24"`** aligned with CI Node **24** / npm **11**.
+- **ADR:** [`memory-bank/decisions.md`](decisions.md) **2026-05-02: Docs-as-code onboarding hub**.
+- **Next:** Replace README contact placeholders with real owners; optional quarterly doc walk per [`docs/README.md`](../docs/README.md) maintenance pact.
+
 ## Reflection (2026-05-02 PM — CI: end-to-end auto-deploy on push to `main`)
 
 - **Goal achieved:** push to `main` now drives **typecheck + Vitest API + Vitest web + pytest** on Linux x64 / Node 24 / npm 11 / Python 3.11, then **deploys both** the **`fub-isa-api`** Worker and the **`fub-isa-web`** Pages site to Cloudflare without operator intervention. Three runs all green:

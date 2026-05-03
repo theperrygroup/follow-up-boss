@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-- Node 20+ and npm installed.
+- **Node 24** and **npm 11** (matches GitHub Actions and the root lockfile; older Node versions are not validated in CI).
 - A Cloudflare account.
 - `npx wrangler login` (or `CLOUDFLARE_API_TOKEN` env var) to authenticate.
 

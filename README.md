@@ -10,13 +10,36 @@ A comprehensive Python client library for the Follow Up Boss API, providing easy
 
 > **Polyglot monorepo:** This repository now also hosts the **ISA Live Transfer Dashboard** — a Cloudflare-native (Workers + Pages + D1) TypeScript app under `apps/` and `packages/`. See [ISA Live Transfer Dashboard](#isa-live-transfer-dashboard) below and [`DEPLOY.md`](DEPLOY.md) for runbooks.
 
+## Documentation
+
+| Resource | Purpose |
+|----------|---------|
+| [`docs/README.md`](docs/README.md) | Documentation hub (index + maintenance pact) |
+| [`docs/architecture.md`](docs/architecture.md) | System diagram, data flows, auth, scalability |
+| [`docs/adr/README.md`](docs/adr/README.md) | Architecture Decision Records (numbered summaries) |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branching, PR checklist, CI, testing |
+| [`docs/runbooks.md`](docs/runbooks.md) | Deploy, rollback, smoke checks, incidents |
+| [`docs/roadmap.md`](docs/roadmap.md) | Maintenance, debt, and feature backlog |
+| [`docs/glossary-onboarding.md`](docs/glossary-onboarding.md) | Terms, env vars, 3-day ramp-up |
+| [`memory-bank/decisions.md`](memory-bank/decisions.md) | Full dated decision log (canonical ADR narrative) |
+
+## Key contacts
+
+<!-- TODO: VERIFY owner=TPG — Replace placeholders with real names and channels. -->
+
+| Role | Contact |
+|------|---------|
+| Engineering lead | `[Name]` — `[email or Slack]` |
+| Cloudflare / deploy | `[Name]` |
+| Follow Up Boss (account owner key, webhook admin) | `[Name]` |
+
 ## Features
 
 - **Complete API Coverage**: Support for all Follow Up Boss API endpoints
 - **Type Safety**: Full type hints throughout the library
 - **Easy to Use**: Simple, intuitive interface
 - **Well Documented**: Comprehensive docstrings and examples
-- **Async Support**: Built with modern Python async/await patterns
+- **HTTP client**: Synchronous `requests`-based API by default; use `async`/`await` only in modules that already expose async APIs
 - **Error Handling**: Robust error handling and validation
 - **Extensible**: Easy to extend for custom use cases
 
@@ -352,14 +375,7 @@ mypy follow_up_boss
 
 ## Contributing
 
-1. Clone **this** repo (`theperrygroup/follow-up-boss`) with access granted, then create a feature branch (`git checkout -b feature/amazing-feature`)
-2. Make your changes
-3. Add tests for your changes
-4. Ensure all tests pass (`pytest`)
-5. Format your code (`black` and `isort`)
-6. Commit your changes (`git commit -m 'Add amazing feature'`)
-7. Push to the branch (`git push origin feature/amazing-feature`)
-8. Open a Pull Request on **theperrygroup/follow-up-boss**
+See **[`CONTRIBUTING.md`](CONTRIBUTING.md)** for branching (`origin` / `upstream`), PR checklist, CI/CD, and links to runbooks. Quick path: branch from `main`, run `pytest`, `npm run typecheck`, and `npm test`, then open a PR.
 
 ## License
 

@@ -1,0 +1,65 @@
+# Hephaestus documentation hub
+
+**Codename:** Hephaestus — Follow Up Boss Python client (`follow-up-boss`) plus the **ISA Live Transfer Dashboard** (Cloudflare Workers, Pages, D1).
+
+The repository root [`README.md`](../README.md) is the primary landing page (purpose, quickstart, PyPI usage). This directory holds **architecture**, **ADRs**, **runbooks**, **roadmap**, and **onboarding** material for engineers.
+
+## Contents
+
+| Document | Description |
+|----------|-------------|
+| [Architecture overview](architecture.md) | System diagram, data flows, dependencies, auth, scalability |
+| [Architecture Decision Records](adr/README.md) | Numbered ADRs (canonical narrative still in [`memory-bank/decisions.md`](../memory-bank/decisions.md)) |
+| [Runbooks](runbooks.md) | Deploy, rollback, smoke checks, incidents |
+| [Roadmap and technical debt](roadmap.md) | Maintenance, debt, and feature backlog with priorities |
+| [Glossary and onboarding](glossary-onboarding.md) | Domain terms, env vars, 3-day ramp-up |
+
+## Related repo docs
+
+- [`DEPLOY.md`](../DEPLOY.md) — First-time Cloudflare setup, D1 migrations, secrets, webhook registration
+- [`memory-bank/`](../memory-bank/) — Agent workflow context, dated decisions log, progress ledger
+- [`.cursorrules`](../.cursorrules) — Stack constraints and non-negotiables for contributors and automation
+
+---
+
+## Documentation maintenance pact
+
+This section is the team contract for keeping docs accurate.
+
+### Ownership
+
+- **Documentation owner (rotating):** `[Name]` — calendar reminder quarterly to assign the next owner.
+- **Architecture / ADR approver:** `[Name or role]` — signs off on ADR merges that affect production behavior.
+
+### When to update docs
+
+Pull requests that change any of the following **must** include documentation updates in the same PR (or a follow-up PR opened within one business day, with a tracking issue):
+
+- Wrangler routes, bindings, or environment names
+- Authentication or session behavior (`cookieGuard`, login routes, secrets)
+- Webhook verification or event handlers
+- D1 schema or migration semantics
+- GitHub Actions deploy or CI gates
+
+For those changes: update [`architecture.md`](architecture.md) and/or add or revise an ADR under [`adr/`](adr/README.md). Link to the relevant dated section in [`memory-bank/decisions.md`](../memory-bank/decisions.md) when the decision narrative already exists there.
+
+### Review cadence
+
+- **Monthly (light):** Skim `docs/roadmap.md` and archive completed items; fix broken links in `docs/`.
+- **Quarterly (deep):** Walk through [`CONTRIBUTING.md`](../CONTRIBUTING.md) on a clean machine or CI image; confirm commands still match `package.json` / `pyproject.toml`.
+
+### PR checklist hook
+
+Contributors should tick (in the PR description or template):
+
+- [ ] Ran tests per [`CONTRIBUTING.md`](../CONTRIBUTING.md)
+- [ ] If architectural change: updated `docs/architecture.md` or `docs/adr/`
+- [ ] If new env var or secret: updated `docs/glossary-onboarding.md` and `DEPLOY.md` as appropriate
+
+### Stale content
+
+Sections that cannot be verified in-repo are tagged with `<!-- TODO: VERIFY owner=[Name] -->` in HTML comments in Markdown source. Remove the tag once verified.
+
+### External links
+
+Prefer stable links: official [Follow Up Boss API docs](https://docs.followupboss.com/), Cloudflare docs. Avoid hotlinking to ephemeral deployment IDs in permanent prose unless the runbook explicitly tracks a release.
