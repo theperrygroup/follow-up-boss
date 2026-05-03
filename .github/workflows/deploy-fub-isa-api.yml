@@ -14,11 +14,6 @@ on:
       - ".github/workflows/deploy-fub-isa-api.yml"
   workflow_dispatch: {}
 
-# Opt JavaScript actions (checkout, setup-node, etc.) into Node 24 before the
-# platform default flip (see GitHub changelog 2025-09-19).
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
 concurrency:
   group: deploy-fub-isa-api
   cancel-in-progress: true
@@ -29,11 +24,15 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      # Node 24 ships npm 11, which matches the npm version that generated
+      # package-lock.json. npm 10 (the default in Node 22) is stricter about
+      # transitive optional deps from cross-platform Rolldown bindings and
+      # rejects the lockfile with "Missing: @emnapi/runtime@1.10.0".
+      - uses: actions/setup-node@v5
         with:
-          node-version: "22"
+          node-version: "24"
           cache: "npm"
 
       - name: Install dependencies
