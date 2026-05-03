@@ -6,6 +6,8 @@ Test script to validate corrected API calls based on discovered method signature
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, ".")
 
 from follow_up_boss.appointments import Appointments
@@ -14,6 +16,8 @@ from follow_up_boss.custom_fields import CustomFields
 from follow_up_boss.email_templates import EmailTemplates
 from follow_up_boss.people import People
 from follow_up_boss.tasks import Tasks
+
+pytestmark = pytest.mark.integration  # Live FUB API: skipped by default via pyproject `-m not integration`.
 
 
 def test_corrected_apis() -> None:

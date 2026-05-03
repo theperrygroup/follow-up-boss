@@ -11,6 +11,8 @@ import requests
 from follow_up_boss.client import FollowUpBossApiClient, FollowUpBossApiException
 from follow_up_boss.people import People
 
+pytestmark = pytest.mark.integration  # Live FUB API: skipped by default via pyproject `-m not integration`.
+
 
 @pytest.fixture
 def client():
