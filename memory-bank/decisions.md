@@ -11,6 +11,30 @@
 
 ---
 
+### 2026-05-02: ISA pace chart — trustworthy badges (decision tree v2)
+
+**Decided:** (1) **Hybrid slope denominator:** **`computeHybridBadgeSlopeRange`** → **`range = max(ε, dataSpan, chartSpan)`** where **`dataSpan`** is max−min of **finite** team medians on **[0, end)** (same trailing exclude as the chart) and **`chartSpan`** uses **`chartDomainFloor`/`chartDomainCeiling`** when passed, else **`scaleCeiling − scaleFloor`**. Relative slope = **(last − prior finite median) / range**. (2) **`relativeSlopeToCondition`** (inclusive steep/floor cuts): **≤ −0.15** Non-Existence, **≤ −0.10** Danger, **&lt; −0.001** Emergency, **≤ 0.001** Emergency (flat / tiny positive), **≤ 0.10** Normal, else Affluence. (3) **Non-Existence (Collapsed)** when medians have spread and last median ≤ **`histMinData + 0.05 × max(dataSpan, ε)`**. (4) **Affluence downgrade:** base Affluence + grouped **`deltaPct < −2`** → **Normal** + suffix **`(spike vs trend)`** (from **`computeGroupedSixBucketTrend`** on summed smoothed pace). (5) **Power:** only when **`granularity === 'day'`** (SPA passes pace granularity); **`POWER_STREAK_BUCKETS_DAILY = 28`** consecutive buckets each finite **≥ 0.85 × histRef** with **`histRef = max(scaleCeiling, chartDomainCeiling)`**; **`hour`** disables Power; requires ≥8 finite medians, **`deltaPct ≥ −2`**, no crisis headline (**danger** / **emergency** / **non_existence**). (6) **Y-axis** behavior from **2026-05-03** below (**ticks**, **`divisionLabel`**) unchanged.
+
+**Reason:** Align badges with manager precedence: flat week-over-week must not read Normal; neither collapsed data-only range nor pixel stretch alone should dominate slope sensitivity; Power reflects month-long top-band behavior on daily lanes.
+
+**Rejected alternatives:** Chart-domain-only denominator; four-bucket sustained-high tail; Power on hourly without an explicit multi-day bucket rule.
+
+**Do not suggest:** Reverting hybrid **`range`**, **`granularity`** wiring for badges, or Affluence downgrade threshold without ADR.
+
+---
+
+### 2026-05-03: ISA pace chart — locked badge semantics + Y-axis tick honesty
+
+**Decided:** (1) **Performance badge** — superseded by **2026-05-02: ISA pace chart — trustworthy badges (decision tree v2)** for slope denominator, **`relativeSlopeToCondition`** bands, collapsed Non-Existence, Affluence downgrade, and Power streak semantics. (2) **Y-axis:** SPA aligns **Recharts** **`YAxis`** **`ticks`** to **`computePerformanceScale`**’s **`unitPerDivision`** and **extends `yMax`** so the domain is an integer number of steps from **`yMin`** (handles exceptional-line clamp). **`divisionLabel`** includes **`events/day`**.
+
+**Reason:** Operators reported mismatch between “1 div = …” and visible grid; Recharts default ticks did not match our 10-division scale math.
+
+**Rejected alternatives:** Rewriting slope bands without a signed-off table — addressed by **2026-05-02** manager tree.
+
+**Do not suggest:** Removing **`chartDomain*`** from hybrid **`chartSpan`** or dropping grouped Δ% without ADR.
+
+---
+
 ### 2026-05-02: Receiving agent leaderboard — percentage display parity
 
 **Decided:** [`AgentReceiveLeaderboard.tsx`](apps/web/src/components/AgentReceiveLeaderboard.tsx) **Share** and **Acceptance** cells use **one decimal** (`toFixed(1)`) with **`title`** **`toFixed(2)`** exact label, matching [`Leaderboard.tsx`](apps/web/src/components/Leaderboard.tsx) **% of target**.

@@ -15,6 +15,7 @@ import {
 import type { PaceResponse, PaceSeries } from "@fub-isa/shared/types";
 import type { DashboardThresholds } from "@fub-isa/shared/dashboard-config";
 import {
+  alignPaceChartYDomain,
   assignPerformanceCondition,
   computeGroupedSixBucketTrend,
   computePerformanceScale,
@@ -106,6 +107,7 @@ export function TransferPaceChart({
     rows,
     yMin,
     yMax,
+    yTicks,
     scaleNote,
     condition,
     confidence,
@@ -270,6 +272,8 @@ export function TransferPaceChart({
             stroke="#94a3b8"
             tick={{ fontSize: 11 }}
             domain={[yMin, yMax]}
+            ticks={yTicks}
+            allowDataOverflow
             label={{
               value: `${METRIC_TITLE[paceMetric]} (events/day)`,
               angle: -90,
@@ -654,6 +658,7 @@ function transform(data: PaceResponse): {
   series: PaceSeries[];
   yMin: number;
   yMax: number;
+  yTicks: number[];
   scaleNote: string;
   condition: PerformanceCondition;
   confidence: PerformanceConfidence;
@@ -734,6 +739,13 @@ function transform(data: PaceResponse): {
     if (yMin > 0 && numericForScale.every((x) => x >= 0)) yMin = 0;
   }
 
+  const { yMaxAligned, ticks: yTicks } = alignPaceChartYDomain(
+    yMin,
+    yMax,
+    scale.unitPerDivision,
+  );
+  yMax = yMaxAligned;
+
   const projBuckets = data.granularity === "hour" ? 24 * 14 : 14;
   const performance = assignPerformanceCondition({
     teamMedian: data.team.median,
@@ -745,6 +757,7 @@ function transform(data: PaceResponse): {
     teamTotalsForTrend: teamTotals,
     projectionBuckets: projBuckets,
     personnelChanges: data.personnel_changes ?? [],
+    granularity: data.granularity,
   });
 
   const trend = computeGroupedSixBucketTrend(
@@ -801,6 +814,7 @@ function transform(data: PaceResponse): {
     series: data.series,
     yMin,
     yMax,
+    yTicks,
     scaleNote: scale.divisionLabel,
     condition: performance.condition,
     confidence: performance.confidence,

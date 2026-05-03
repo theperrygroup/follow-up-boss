@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  alignPaceChartYDomain,
   assignPerformanceCondition,
   computeGroupedSixBucketTrend,
+  computeHybridBadgeSlopeRange,
   computePerformanceScale,
   consecutiveDeclinesAtEnd,
   isFlatForWeeks,
   relativeSlopeToCondition,
+  sustainedHighRun,
 } from "@fub-isa/shared";
 
 describe("computePerformanceScale", () => {
@@ -18,12 +21,34 @@ describe("computePerformanceScale", () => {
     expect(s.floor).toBeLessThanOrEqual(100);
     expect(s.ceiling).toBeGreaterThanOrEqual(s.floor);
     expect(s.unitPerDivision).toBeGreaterThan(0);
-    expect(s.divisionLabel).toMatch(/^1 div = \d+/);
+    expect(s.divisionLabel).toMatch(/^1 div = \d+ events\/day$/);
   });
 
   it("handles empty values with minimal domain", () => {
     const s = computePerformanceScale({ values: [], numDivisions: 10 });
     expect(s.ceiling).toBeGreaterThan(s.floor);
+  });
+});
+
+describe("alignPaceChartYDomain", () => {
+  it("extends yMax to whole steps and emits ticks matching unitPerDivision", () => {
+    const { yMaxAligned, ticks } = alignPaceChartYDomain(0, 273, 25);
+    expect(yMaxAligned).toBe(275);
+    expect(ticks).toEqual([0, 25, 50, 75, 100, 125, 150, 175, 200, 225, 250, 275]);
+  });
+
+  it("keeps exact multiple span without unnecessary extension", () => {
+    const { yMaxAligned, ticks } = alignPaceChartYDomain(0, 250, 25);
+    expect(yMaxAligned).toBe(250);
+    expect(ticks.length).toBe(11);
+    expect(ticks[0]).toBe(0);
+    expect(ticks[10]).toBe(250);
+  });
+
+  it("uses at least one step when yMin equals yMax", () => {
+    const { yMaxAligned, ticks } = alignPaceChartYDomain(0, 0, 5);
+    expect(yMaxAligned).toBe(5);
+    expect(ticks).toEqual([0, 5]);
   });
 });
 
@@ -66,12 +91,15 @@ describe("computeGroupedSixBucketTrend", () => {
 describe("relativeSlopeToCondition", () => {
   it("maps relative slope bands (flat → emergency, not normal)", () => {
     expect(relativeSlopeToCondition(-0.2)).toBe("non_existence");
+    expect(relativeSlopeToCondition(-0.15)).toBe("non_existence");
+    expect(relativeSlopeToCondition(-0.12)).toBe("danger");
     expect(relativeSlopeToCondition(-0.1)).toBe("danger");
     expect(relativeSlopeToCondition(-0.02)).toBe("emergency");
     expect(relativeSlopeToCondition(0)).toBe("emergency");
     expect(relativeSlopeToCondition(0.0005)).toBe("emergency");
     expect(relativeSlopeToCondition(0.02)).toBe("normal");
-    expect(relativeSlopeToCondition(0.08)).toBe("affluence");
+    expect(relativeSlopeToCondition(0.1)).toBe("normal");
+    expect(relativeSlopeToCondition(0.11)).toBe("affluence");
   });
 });
 
@@ -82,6 +110,7 @@ function assign(
   scaleCeiling: number,
   personnel?: Parameters<typeof assignPerformanceCondition>[0]["personnelChanges"],
   chartDomain?: { floor: number; ceiling: number },
+  granularity?: Parameters<typeof assignPerformanceCondition>[0]["granularity"],
 ) {
   return assignPerformanceCondition({
     teamMedian,
@@ -93,8 +122,17 @@ function assign(
     teamTotalsForTrend: teamTotals,
     projectionBuckets: 14,
     personnelChanges: personnel ?? [],
+    granularity: granularity ?? "day",
   });
 }
+
+describe("sustainedHighRun", () => {
+  it("returns false when one bucket in the run is below the floor", () => {
+    const med: (number | null)[] = Array.from({ length: 30 }, () => 100);
+    med[15] = 50;
+    expect(sustainedHighRun(med, 30, 28, 93.5)).toBe(false);
+  });
+});
 
 describe("assignPerformanceCondition", () => {
   it("returns insufficient_data when no completed median points", () => {
@@ -129,14 +167,49 @@ describe("assignPerformanceCondition", () => {
     expect(r.showTrendLine).toBe(false);
   });
 
-  it("returns power when sustained high + flat grouped trend (8+ points)", () => {
+  it("returns power when 28-day top-band streak + grouped trend ≥ −2% (daily)", () => {
     const hi = 100;
-    // Fixed Y-scale so 0.85*ceiling clears the high plateau; last two differ enough to avoid flat→emergency.
-    const med = [10, 10, 10, hi, hi, hi, hi, hi, 99, 101, null];
-    const totals = med.map((v) => (v ?? 0) * 2);
+    const low = 10;
+    const med: (number | null)[] = [];
+    for (let i = 0; i < 7; i++) med.push(low);
+    for (let i = 0; i < 28; i++) med.push(hi);
+    med.push(99, 101, null);
+    expect(med.length).toBe(38);
+    const totals = med.map((v) => Math.max(1, (v ?? 0) * 2));
+    const end = med.length - 1;
+    expect(sustainedHighRun(med, end, 28, 0.85 * 110)).toBe(true);
     const r = assign(med, totals, 0, 110);
     expect(r.condition).toBe("power");
     expect(r.showTrendLine).toBe(true);
+  });
+
+  it("does not promote Power when hourly granularity", () => {
+    const hi = 100;
+    const low = 10;
+    const med: (number | null)[] = [];
+    for (let i = 0; i < 7; i++) med.push(low);
+    for (let i = 0; i < 28; i++) med.push(hi);
+    med.push(99, 101, null);
+    const totals = med.map((v) => Math.max(1, (v ?? 0) * 2));
+    const r = assign(med, totals, 0, 110, undefined, undefined, "hour");
+    expect(r.condition).not.toBe("power");
+  });
+
+  it("downgrades Affluence slope to Normal when grouped Δ% < −2%", () => {
+    const med: (number | null)[] = Array.from({ length: 35 }, () => 50);
+    med.push(50, 90, null);
+    const totals = med.map((v) => Math.max(1, (v ?? 0) * 2));
+    totals[31] = 300;
+    totals[32] = 300;
+    totals[33] = 300;
+    totals[34] = 100;
+    totals[35] = 100;
+    totals[36] = 100;
+    const scale = computePerformanceScale({ values: [50, 90], numDivisions: 10 });
+    const r = assign(med, totals, scale.floor, scale.ceiling);
+    expect(r.condition).toBe("normal");
+    expect(r.badgeLabel).toBe("Normal");
+    expect(r.badgeSuffix).toContain("spike vs trend");
   });
 
   it("returns power_change when personnel gate fires", () => {
@@ -155,21 +228,38 @@ describe("assignPerformanceCondition", () => {
     expect(r.badgeLabel).toBe("Power Change");
   });
 
-  it("uses chartDomain for relative slope when provided", () => {
-    const med = [100, 102, null];
-    const totals = [10, 10, 0];
-    const scale = computePerformanceScale({ values: [100, 102], numDivisions: 10 });
+  it("uses hybrid slope range (data span vs chart vs scale span)", () => {
+    const med = [100, 115, null];
+    const totals = [200, 230, 0];
+    const scale = computePerformanceScale({ values: [100, 115], numDivisions: 10 });
+    const end = 2;
+    const hybridWide = computeHybridBadgeSlopeRange({
+      teamMedian: med,
+      endExclusive: end,
+      chartDomainFloor: 0,
+      chartDomainCeiling: 250,
+      scaleFloor: scale.floor,
+      scaleCeiling: scale.ceiling,
+    });
+    const hybridScaleOnly = computeHybridBadgeSlopeRange({
+      teamMedian: med,
+      endExclusive: end,
+      scaleFloor: scale.floor,
+      scaleCeiling: scale.ceiling,
+    });
+    expect(hybridWide.range).toBe(Math.max(15, 250));
+    expect(hybridScaleOnly.range).toBe(Math.max(15, scale.ceiling - scale.floor));
+
     const rChart = assign(med, totals, scale.floor, scale.ceiling, [], {
       floor: 0,
       ceiling: 250,
     });
     const rScale = assign(med, totals, scale.floor, scale.ceiling);
-    const slopeConditionChart = relativeSlopeToCondition((102 - 100) / (250 - 0));
-    const slopeConditionScale = relativeSlopeToCondition(
-      (102 - 100) / Math.max(scale.ceiling - scale.floor, 1e-9),
-    );
-    expect(rChart.condition).toBe(slopeConditionChart);
-    expect(rScale.condition).toBe(slopeConditionScale);
+    const relChart = (115 - 100) / hybridWide.range;
+    const relScale = (115 - 100) / hybridScaleOnly.range;
+    expect(rChart.condition).toBe(relativeSlopeToCondition(relChart));
+    expect(rScale.condition).toBe(relativeSlopeToCondition(relScale));
+    expect(relChart).toBeLessThan(relScale);
     expect(rChart.condition).not.toBe(rScale.condition);
   });
 

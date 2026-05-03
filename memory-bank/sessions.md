@@ -11,6 +11,24 @@
 
 ---
 
+### 2026-05-02 — BUILD (Cloudflare deploy: Worker + Pages)
+**Built:** **`migrate:remote`** — none pending. **`deploy:api`** → **`fub-isa-api`** **`773056b5-c437-4c13-8228-a40b78c221c5`**. **`build:web`** + **`deploy:web`** → **`https://9f4b05fc.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. Git **`419cbe3`** at deploy.
+**Decisions made:** **`register:webhooks`** skipped (URL unchanged).
+**Verification:** typecheck + API Vitest **309** + web Vitest **18**. Smoke **`/healthz`** **`/`** **`/api/auth/me`** **200** / **200** / **401**.
+**Next session starts with:** Optional pace-chart screenshot QA on production.
+
+### 2026-05-02 — BUILD (pace badge decision tree v2)
+**Built:** [`performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts) hybrid **`computeHybridBadgeSlopeRange`**, **`relativeSlopeToCondition`** inclusive cuts (**≤ −0.15 / ≤ −0.10**), collapsed Non-Existence, Affluence downgrade (**`deltaPct < −2`**), **28**-bucket daily **`sustainedHighRun`** Power + **`granularity`**. [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx) passes **`granularity`**. Vitest [`performance-chart-math.test.ts`](apps/api/test/performance-chart-math.test.ts). ADR **2026-05-02** [decisions.md](memory-bank/decisions.md); [`validation.ts`](apps/api/src/services/validation.ts) **`pace_chart`**.
+**Decisions made:** Hybrid denominator; Power daily-only streak; hourly skips Power.
+**Verification:** **`npm run typecheck`**; **`apps/api` Vitest 309**; **`apps/web` Vitest 18**.
+**Next session starts with:** Optional **`deploy:web`** + manager screenshot QA on presets.
+
+### 2026-05-03 — BUILD (pace chart scale honesty + badge spec lock)
+**Built:** [`alignPaceChartYDomain`](packages/shared/src/performance-chart-math.ts) + **`divisionLabel`** suffix; Power **`histMax`** uses **`max(scaleCeiling, chartDomainCeiling)`**; [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx) **`YAxis`** **`ticks`** after exceptional/`yMin=0` clamps. ADR **2026-05-03** [decisions.md](memory-bank/decisions.md); [`validation.ts`](apps/api/src/services/validation.ts) pace caveats.
+**Decisions made:** Badge slope thresholds **unchanged** (spec documented, not rewritten).
+**Verification:** **`npm run typecheck`**; **`apps/api` Vitest 306**; **`apps/web` Vitest 18**.
+**Next session starts with:** Optional deploy **`deploy:web`**; manual pace screenshots if operators want visual sign-off.
+
 ### 2026-05-02 — BUILD (Cloudflare deploy: Hephaestus ISA dashboard live)
 **Built:** Shipped **`main`** **`94bbb65`** — Worker **`fub-isa-api`** version **`f9a0fc96-0564-4b05-8763-8e1c9c9fc65e`**; Pages **`https://3da82871.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. **`migrate:remote`** — no pending migrations.
 **Decisions made:** **`register:webhooks`** skipped (URL unchanged).

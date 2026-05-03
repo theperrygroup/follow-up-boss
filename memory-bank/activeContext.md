@@ -2,6 +2,26 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-02 — Cloudflare deploy: Worker + Pages, pace badge train live)
+
+- **Git:** workspace **`419cbe3`** at deploy time (Pages **`--commit-dirty=true`** if tree dirty).
+- **D1:** **`npm run migrate:remote`** — **No migrations to apply**.
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`773056b5-c437-4c13-8228-a40b78c221c5`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://9f4b05fc.fub-isa-web.pages.dev`**; production custom domain **`https://isa-web.theperry.group`** unchanged.
+- **Pre-flight:** **`npm run typecheck`**; **`npm run test`** (**apps/api** **309**); **`npm --workspace apps/web run test`** **18**.
+- **Smoke:** **`GET /healthz`** **200**; **`/`** **`isa-web.theperry.group`** **200**; **`GET /api/auth/me`** same-origin **401**.
+- **Webhooks:** **`register:webhooks`** not re-run (Worker URL unchanged).
+
+## Reflection (2026-05-02 — BUILD, pace badge decision tree v2)
+
+- **Shipped:** [`performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts) — hybrid **`computeHybridBadgeSlopeRange`** denominator; strict **`relativeSlopeToCondition`** bands (inclusive **≤ −0.15 / ≤ −0.10**); **Non-Existence (Collapsed)** floor rule; Affluence downgrade when grouped **`deltaPct < −2`**; **Power** = **28** consecutive daily buckets ≥ **0.85 × histRef** (**`hour`** disables Power); **`sustainedHighRun`**. [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx) passes **`granularity`**. Vitest [`performance-chart-math.test.ts`](apps/api/test/performance-chart-math.test.ts). ADR [decisions.md](memory-bank/decisions.md) **2026-05-02**; [`validation.ts`](apps/api/src/services/validation.ts) **`pace_chart`** caveat.
+- **Verification:** **`npm run typecheck`**; **`npm run test`** (**apps/api** **309**); **`npm --workspace apps/web run test`** **18**.
+
+## Reflection (2026-05-03 — BUILD, pace chart scale + badge spec)
+
+- **Shipped:** [`performance-chart-math.ts`](packages/shared/src/performance-chart-math.ts) — **`divisionLabel`** **`events/day`**; **`alignPaceChartYDomain`**; **`assignPerformanceCondition`** **`histMax`** = **`max(scaleCeiling, chartDomainCeiling)`** for Power sustained-high. [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx) — **`YAxis`** **`ticks`** + reconciled **`yMax`** after clamps. ADR [decisions.md](memory-bank/decisions.md) **2026-05-03**; [`validation.ts`](apps/api/src/services/validation.ts) **`pace_chart`** caveats.
+- **Verification:** **`npm run typecheck`**; **`npm run test`** (**apps/api** **306**); **`npm --workspace apps/web run test`** **18**.
+
 ## Reflection (2026-05-02 — Cloudflare deploy: Hephaestus ISA dashboard live)
 
 - **Git:** **`main`** **`94bbb65`** pushed **`origin/main`** (chart fidelity + DV audit + receiving-agent % parity + tests + memory bank).

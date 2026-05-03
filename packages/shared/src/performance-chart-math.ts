@@ -48,7 +48,7 @@ export interface ComputeScaleResult {
   floor: number;
   ceiling: number;
   unitPerDivision: number;
-  /** Label e.g. "1 div = 25" */
+  /** Label e.g. "1 div = 25 events/day" */
   divisionLabel: string;
 }
 
@@ -99,8 +99,30 @@ export function computePerformanceScale(input: ComputeScaleInput): ComputeScaleR
     floor,
     ceiling: recalcCeiling,
     unitPerDivision,
-    divisionLabel: `1 div = ${unitPerDivision}`,
+    divisionLabel: `1 div = ${unitPerDivision} events/day`,
   };
+}
+
+/**
+ * After clamping Y domain (e.g. pin 0, extend for exceptional reference), align the top
+ * to an integer number of {@link ComputeScaleResult.unitPerDivision} steps from `yMin`
+ * so Recharts ticks match `divisionLabel`.
+ */
+export function alignPaceChartYDomain(
+  yMin: number,
+  yMax: number,
+  step: number,
+): { yMaxAligned: number; ticks: number[] } {
+  if (!Number.isFinite(yMin) || !Number.isFinite(yMax) || !(step > 0)) {
+    return { yMaxAligned: yMax, ticks: [yMin, yMax].filter((x) => Number.isFinite(x)) };
+  }
+  if (yMax < yMin) return { yMaxAligned: yMin, ticks: [yMin] };
+  const span = yMax - yMin;
+  const nDiv = Math.max(1, Math.ceil(span / step - 1e-9));
+  const yMaxAligned = yMin + nDiv * step;
+  const ticks: number[] = [];
+  for (let k = 0; k <= nDiv; k++) ticks.push(yMin + k * step);
+  return { yMaxAligned, ticks };
 }
 
 export interface GroupedTrendInput {
@@ -244,26 +266,97 @@ export function isFlatForWeeks(input: FlatWeeksInput): boolean {
 
 const RANGE_EPS = 1e-9;
 
-/** Map relative slope (delta / Y-scale range) to graph-derived conditions. */
+/** Grouped-trend gate: Affluence downgrades to Normal when weaker than this (matches pace decline styling). */
+export const AFFLUENCE_DOWNGRADE_DELTA_PCT = -2;
+
+/** Top ~15% of scale reference for Power sustained streak. */
+export const POWER_TOP_BAND_FRAC = 0.85;
+
+/** Consecutive daily buckets required in the top band for Power (calendar lanes). */
+export const POWER_STREAK_BUCKETS_DAILY = 28;
+
+const SLOPE_NON_EXISTENCE_STEEP = -0.15;
+const SLOPE_DANGER = -0.1;
+const SLOPE_EMERGENCY_NEG = -0.001;
+const SLOPE_EMERGENCY_FLAT_MAX = 0.001;
+const SLOPE_NORMAL_MAX = 0.1;
+
+/** Near historical floor: collapse toward Non-Existence (not New). */
+const COLLAPSED_NEAR_MIN_FRAC = 0.05;
+
+export type PaceBadgeGranularity = "hour" | "day";
+
+/**
+ * Hybrid denominator for badge relative slope: max(data span, chart span, ε)
+ * so neither collapsed data-only ranges nor pixel stretch dominates alone.
+ */
+export function computeHybridBadgeSlopeRange(input: {
+  teamMedian: ReadonlyArray<number | null>;
+  endExclusive: number;
+  chartDomainFloor?: number;
+  chartDomainCeiling?: number;
+  scaleFloor: number;
+  scaleCeiling: number;
+}): {
+  range: number;
+  dataSpan: number;
+  chartSpan: number;
+  histMinData: number;
+  histMaxData: number;
+} {
+  let histMinData = Infinity;
+  let histMaxData = -Infinity;
+  for (let i = 0; i < input.endExclusive; i++) {
+    const v = input.teamMedian[i];
+    if (v != null && Number.isFinite(v)) {
+      histMinData = Math.min(histMinData, v);
+      histMaxData = Math.max(histMaxData, v);
+    }
+  }
+  if (!Number.isFinite(histMinData)) histMinData = 0;
+  if (!Number.isFinite(histMaxData)) histMaxData = 0;
+  const dataSpan = Math.max(histMaxData - histMinData, RANGE_EPS);
+  const cf = input.chartDomainFloor ?? input.scaleFloor;
+  const cc = input.chartDomainCeiling ?? input.scaleCeiling;
+  const chartSpan = Math.max(cc - cf, RANGE_EPS);
+  const range = Math.max(RANGE_EPS, dataSpan, chartSpan);
+  return { range, dataSpan, chartSpan, histMinData, histMaxData };
+}
+
+/** Last `length` bucket slots before `endExclusive` must each be finite and ≥ `minValue`. */
+export function sustainedHighRun(
+  teamMedian: ReadonlyArray<number | null>,
+  endExclusive: number,
+  length: number,
+  minValue: number,
+): boolean {
+  if (length <= 0 || endExclusive < length) return false;
+  const start = endExclusive - length;
+  for (let i = start; i < endExclusive; i++) {
+    const v = teamMedian[i];
+    if (v == null || !Number.isFinite(v) || v < minValue) return false;
+  }
+  return true;
+}
+
+/**
+ * Map relative slope (week-over-week delta / hybrid range). Precedence:
+ * Non-Existence (steep) → Danger → Emergency (downward or flat) → Normal → Affluence.
+ */
 export function relativeSlopeToCondition(
   relativeSlope: number,
 ): Exclude<PerformanceCondition, "insufficient_data" | "power" | "power_change"> {
   if (!Number.isFinite(relativeSlope)) return "emergency";
-  if (relativeSlope < -0.15) return "non_existence";
-  if (relativeSlope < -0.03) return "danger";
-  if (relativeSlope < 0.001) return "emergency";
-  if (relativeSlope <= 0.05) return "normal";
+  if (relativeSlope <= SLOPE_NON_EXISTENCE_STEEP) return "non_existence";
+  if (relativeSlope <= SLOPE_DANGER) return "danger";
+  if (relativeSlope < SLOPE_EMERGENCY_NEG) return "emergency";
+  if (relativeSlope <= SLOPE_EMERGENCY_FLAT_MAX) return "emergency";
+  if (relativeSlope <= SLOPE_NORMAL_MAX) return "normal";
   return "affluence";
 }
 
-function computeRelativeSlope(
-  thisWeek: number,
-  lastWeek: number,
-  scaleFloor: number,
-  scaleCeiling: number,
-): number {
-  const range = Math.max(scaleCeiling - scaleFloor, RANGE_EPS);
-  return (thisWeek - lastWeek) / range;
+function computeRelativeSlope(thisWeek: number, lastWeek: number, range: number): number {
+  return (thisWeek - lastWeek) / Math.max(range, RANGE_EPS);
 }
 
 function lastFiniteMedianValues(
@@ -284,23 +377,6 @@ function lastFiniteMedianValues(
   };
 }
 
-/** Last `count` bucket slots (excluding trailing incomplete) all finite and ≥ threshold. */
-function sustainedHighTail(
-  teamMedian: ReadonlyArray<number | null>,
-  endExclusive: number,
-  count: number,
-  minValue: number,
-): boolean {
-  const start = Math.max(0, endExclusive - count);
-  const slice = teamMedian.slice(start, endExclusive);
-  if (slice.length < count) return false;
-  for (const v of slice) {
-    if (v == null || !Number.isFinite(v)) return false;
-    if (v < minValue) return false;
-  }
-  return true;
-}
-
 export interface AssignPerformanceConditionInput {
   /** Team median per bucket (same length as pace response). */
   teamMedian: ReadonlyArray<number | null>;
@@ -311,7 +387,7 @@ export interface AssignPerformanceConditionInput {
   scaleCeiling: number;
   /**
    * Rendered chart Y-axis domain ends (e.g. Recharts `domain={[yMin, yMax]}`).
-   * When set, {@link computeRelativeSlope} uses `(chartDomainCeiling - chartDomainFloor)` so badge sensitivity matches pixels.
+   * Feeds {@link computeHybridBadgeSlopeRange} **chartSpan** with scale ends as fallback.
    */
   chartDomainFloor?: number;
   chartDomainCeiling?: number;
@@ -319,10 +395,12 @@ export interface AssignPerformanceConditionInput {
   teamTotalsForTrend: ReadonlyArray<number | null>;
   projectionBuckets: number;
   personnelChanges?: ReadonlyArray<PacePersonnelChange> | null;
+  /** Power sustained streak uses `POWER_STREAK_BUCKETS_DAILY` only when `day`; `hour` disables Power. */
+  granularity?: PaceBadgeGranularity;
 }
 
 /**
- * Data sufficiency gates + relative slope + 6-bucket trend + Power (8+ points).
+ * Data sufficiency gates + hybrid relative slope + grouped trend + Power (daily: 28 buckets in top band).
  * Power Change only when `personnel_changes` includes `trigger_power_change` + prior POWER.
  */
 export function assignPerformanceCondition(
@@ -330,6 +408,7 @@ export function assignPerformanceCondition(
 ): AssignPerformanceConditionResult {
   const exclude = input.excludeTrailingBuckets ?? 1;
   const end = Math.max(0, input.teamMedian.length - exclude);
+  const granularity: PaceBadgeGranularity = input.granularity ?? "day";
 
   const personnel = input.personnelChanges ?? [];
   for (const p of personnel) {
@@ -385,10 +464,15 @@ export function assignPerformanceCondition(
     };
   }
 
-  const slopeFloor = input.chartDomainFloor ?? input.scaleFloor;
-  const slopeCeiling = input.chartDomainCeiling ?? input.scaleCeiling;
-  const rel = computeRelativeSlope(lastTwo.thisWeek, lastTwo.lastWeek, slopeFloor, slopeCeiling);
-  const slopeCondition = relativeSlopeToCondition(rel);
+  const hybrid = computeHybridBadgeSlopeRange({
+    teamMedian: input.teamMedian,
+    endExclusive: end,
+    chartDomainFloor: input.chartDomainFloor,
+    chartDomainCeiling: input.chartDomainCeiling,
+    scaleFloor: input.scaleFloor,
+    scaleCeiling: input.scaleCeiling,
+  });
+  const rel = computeRelativeSlope(lastTwo.thisWeek, lastTwo.lastWeek, hybrid.range);
 
   const trend = computeGroupedSixBucketTrend(
     {
@@ -400,58 +484,116 @@ export function assignPerformanceCondition(
     input.projectionBuckets,
   );
   const deltaPct = trend.deltaPct;
-  const histMax = input.scaleCeiling;
 
-  if (lastTwo.n < 3) {
-    const label = baseConditionLabel(slopeCondition);
-    return {
-      condition: slopeCondition,
-      confidence: "unconfirmed",
-      showTrendLine: false,
-      badgeLabel: label,
-      badgeSuffix: " (Unconfirmed — need more data)",
-      deltaPct,
-    };
+  /** Scale reference for Power top band (rendered ceiling when passed). */
+  const histRef = Math.max(
+    input.scaleCeiling,
+    input.chartDomainCeiling ?? input.scaleCeiling,
+  );
+  const topBandMin = POWER_TOP_BAND_FRAC * histRef;
+
+  const hasMedianSpread = hybrid.histMaxData > hybrid.histMinData + 1e-9;
+  const collapsedFloor =
+    hybrid.histMinData + COLLAPSED_NEAR_MIN_FRAC * Math.max(hybrid.dataSpan, RANGE_EPS);
+  const isCollapsed =
+    hasMedianSpread &&
+    lastTwo.n >= 2 &&
+    finiteCount >= 2 &&
+    lastTwo.thisWeek <= collapsedFloor &&
+    !Number.isNaN(collapsedFloor);
+
+  let slopeCondition: Exclude<
+    PerformanceCondition,
+    "insufficient_data" | "power" | "power_change"
+  >;
+  let badgeLabelCustom: string | null = null;
+
+  if (isCollapsed) {
+    slopeCondition = "non_existence";
+    badgeLabelCustom = "Non-Existence (Collapsed)";
+  } else {
+    slopeCondition = relativeSlopeToCondition(rel);
   }
 
-  if (lastTwo.n < 6) {
-    const label = baseConditionLabel(slopeCondition);
+  let condition: PerformanceCondition = slopeCondition;
+  let badgeSuffix = "";
+
+  if (condition === "affluence" && deltaPct < AFFLUENCE_DOWNGRADE_DELTA_PCT) {
+    condition = "normal";
+    badgeSuffix = " (spike vs trend)";
+  }
+
+  const crisisHeadline =
+    condition === "danger" ||
+    condition === "emergency" ||
+    condition === "non_existence";
+
+  const powerStreakLen = granularity === "day" ? POWER_STREAK_BUCKETS_DAILY : 0;
+  const powerStreakOk =
+    powerStreakLen > 0 &&
+    sustainedHighRun(input.teamMedian, end, powerStreakLen, topBandMin);
+
+  const powerEligible =
+    granularity === "day" &&
+    lastTwo.n >= 8 &&
+    deltaPct >= AFFLUENCE_DOWNGRADE_DELTA_PCT &&
+    !isCollapsed &&
+    !crisisHeadline &&
+    powerStreakOk &&
+    (condition === "normal" || condition === "affluence");
+
+  if (powerEligible) {
     return {
-      condition: slopeCondition,
-      confidence: "standard",
-      showTrendLine: false,
-      badgeLabel: label,
+      condition: "power",
+      confidence: "confirmed",
+      showTrendLine: true,
+      badgeLabel: "Power",
       badgeSuffix: "",
       deltaPct,
     };
   }
 
-  const olderAvg = trend.olderAvg;
-  const trendFrac =
-    olderAvg === 0 ? (trend.newerAvg === 0 ? 0 : 1) : (trend.newerAvg - olderAvg) / olderAvg;
+  const label =
+    badgeLabelCustom ??
+    (condition === "normal" && badgeSuffix.trim()
+      ? "Normal"
+      : baseConditionLabel(
+          condition as Exclude<
+            PerformanceCondition,
+            "insufficient_data" | "power" | "power_change"
+          >,
+        ));
 
-  if (lastTwo.n >= 8) {
-    const sustained = sustainedHighTail(input.teamMedian, end, 4, 0.85 * histMax);
-    const trendFlatish = Math.abs(trendFrac) < 0.05;
-    if (sustained && trendFlatish) {
-      return {
-        condition: "power",
-        confidence: "confirmed",
-        showTrendLine: true,
-        badgeLabel: "Power",
-        badgeSuffix: "",
-        deltaPct,
-      };
-    }
+  if (lastTwo.n < 3) {
+    const unconfirmedNote = "(Unconfirmed — need more data)";
+    const suffixMerged = [badgeSuffix.trim(), unconfirmedNote].filter(Boolean).join(" ");
+    return {
+      condition,
+      confidence: "unconfirmed",
+      showTrendLine: false,
+      badgeLabel: label,
+      badgeSuffix: suffixMerged ? ` ${suffixMerged}` : "",
+      deltaPct,
+    };
   }
 
-  const label = baseConditionLabel(slopeCondition);
+  if (lastTwo.n < 6) {
+    return {
+      condition,
+      confidence: "standard",
+      showTrendLine: false,
+      badgeLabel: label,
+      badgeSuffix: badgeSuffix.trim(),
+      deltaPct,
+    };
+  }
+
   return {
-    condition: slopeCondition,
+    condition,
     confidence: "confirmed",
     showTrendLine: true,
     badgeLabel: label,
-    badgeSuffix: "",
+    badgeSuffix: badgeSuffix.trim(),
     deltaPct,
   };
 }
