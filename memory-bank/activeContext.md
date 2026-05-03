@@ -2,6 +2,15 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-02 PM — CI: deploy npm-ci + Node 20 warning fixes)
+
+- **Symptom:** **`Deploy fub-isa-api`** GH Action red — `Install dependencies` step failed `npm ci` with **`Missing: @emnapi/runtime@1.10.0 from lock file`**, plus a Node 20 deprecation warning naming **`actions/checkout@v4`** + **`actions/setup-node@v4`**.
+- **Root cause:** Lockfile referenced **`@emnapi/runtime@1.10.0`** as a transitive of **`@rolldown/binding-wasm32-wasi`** (and as a peer of **`@napi-rs/wasm-runtime`**) but lacked a top-level **`node_modules/@emnapi/runtime`** entry. macOS arm64 hosts skip those Linux/wasm bindings, so npm 11 silently accepted the lockfile locally; Linux x64 runners hit the missing entry. Local regen on darwin/npm 11 stripped the cross-platform Rolldown binaries (host-only resolver), so neither in-place fix worked from the dev box.
+- **Fix:** [`package-lock.json`](package-lock.json) — surgical injection of the **`node_modules/@emnapi/runtime`** entry exactly as npm would generate it (verified via clean local regen + **`npm ci --dry-run`** which now reports "added 2 packages" instead of erroring); preserves all platform-specific Rolldown bindings. [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml) + [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — bumped **`actions/checkout`** v4→v5, **`actions/setup-node`** v4→v5 (both ship native Node 24), **`actions/setup-python`** v5→v6 (also Node 24); bumped **`node-version`** "22"→"24" in both Node jobs to match the lockfile generator's npm 11; dropped the now-redundant **`FORCE_JAVASCRIPT_ACTIONS_TO_NODE24`** opt-in env block.
+- **Verification (CI run [25267149834](https://github.com/johnbarry-tpg/follow-up-boss/actions/runs/25267149834)):** Linux x64 / Node v24.14.1 / npm 11.11.0 — **`Install dependencies`** ✅, **`Typecheck`** ✅, **`Test API (Vitest)`** ✅, **`Test web (Vitest)`** ✅, **`Setup Python 3.11`** ✅, **`Install Python dev extras`** ✅. Annotations contain **zero** Node 20 warnings.
+- **Residual (out-of-scope):** **`Pytest`** step still red because the SDK live-API tests need **`FOLLOW_UP_BOSS_API_KEY`** / **`X_SYSTEM`** / **`X_SYSTEM_KEY`** secrets that aren't wired into Actions. This blocks the actual **`Deploy Worker (Cloudflare)`** step; track separately if remote auto-deploy on push is desired (alternatives: gate pytest behind those secrets, mark the live tests as `requires_api_key` and skip in CI, or run pytest in a separate workflow). Manual **`npm run deploy:api`** / **`npm run deploy:web`** from a developer machine is unaffected.
+- **Commits:** **`f12f2a7`** (workflow bumps) → **`f0bb4f5`** (lockfile entry) → **`5dcf8a3`** (setup-python v6).
+
 ## Reflection (2026-05-02 PM — Cloudflare deploy: condition rewrite live)
 
 - **Git:** **`main`** **`548c6b2`** already on **`origin/main`** ("Hephaestus: complete rewrite of performance condition assignment logic"); working tree clean at deploy time.
