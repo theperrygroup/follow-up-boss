@@ -22,6 +22,8 @@ interface FormState {
   commDailyCalls: string;
   commDailyEmails: string;
   commDailySms: string;
+  managerIsaDailyGoal: string;
+  managerTeamDailyTarget: string;
 }
 
 /**
@@ -160,6 +162,10 @@ export function SettingsModal({ open, onClose }: Props) {
               value={form.minCallDurationSeconds}
               onChange={(v) => update({ minCallDurationSeconds: v })}
             />
+            <p className="col-span-2 text-[11px] leading-snug text-slate-500">
+              Also drives the manager dashboard &quot;conversation&quot; counts
+              (calls at or above this duration).
+            </p>
             <label className="col-span-2 flex items-center gap-2 text-sm text-slate-200">
               <input
                 type="checkbox"
@@ -171,6 +177,25 @@ export function SettingsModal({ open, onClose }: Props) {
               />
               Only count QA-approved transfers in the funnel
             </label>
+          </Group>
+
+          <Group title="Manager dashboard targets">
+            <p className="col-span-2 text-[11px] leading-snug text-slate-500">
+              Used on <code className="text-slate-400">/manager</code>: per-ISA
+              transfer badge threshold and team-wide transfer gauge cap (both are{" "}
+              <strong className="text-slate-400">counts per calendar day</strong>
+              ).
+            </p>
+            <NumberField
+              label="Per-ISA daily transfer goal (badge)"
+              value={form.managerIsaDailyGoal}
+              onChange={(v) => update({ managerIsaDailyGoal: v })}
+            />
+            <NumberField
+              label="Team daily transfer gauge target"
+              value={form.managerTeamDailyTarget}
+              onChange={(v) => update({ managerTeamDailyTarget: v })}
+            />
           </Group>
 
           <Group title="Communication volume targets (per ISA / day)">
@@ -284,6 +309,8 @@ function fromSettings(s: DashboardSettings): FormState {
     commDailyCalls: String(s.communicationTargets.dailyCalls),
     commDailyEmails: String(s.communicationTargets.dailyEmails),
     commDailySms: String(s.communicationTargets.dailySms),
+    managerIsaDailyGoal: String(s.managerTargets.isaDailyTransferGoal),
+    managerTeamDailyTarget: String(s.managerTargets.teamDailyTransferTarget),
   };
 }
 
@@ -309,6 +336,10 @@ function toPatch(f: FormState): Partial<DashboardSettings> {
       dailyCalls: intnum(f.commDailyCalls),
       dailyEmails: intnum(f.commDailyEmails),
       dailySms: intnum(f.commDailySms),
+    },
+    managerTargets: {
+      isaDailyTransferGoal: intnum(f.managerIsaDailyGoal),
+      teamDailyTransferTarget: intnum(f.managerTeamDailyTarget),
     },
   };
 }
@@ -369,6 +400,18 @@ function validate(patch: Partial<DashboardSettings>): string | null {
     ct.dailySms > 50000
   ) {
     return "Communication targets must be integers from 0 to 50000.";
+  }
+  const mt = patch.managerTargets;
+  if (
+    !mt ||
+    !Number.isInteger(mt.isaDailyTransferGoal) ||
+    !Number.isInteger(mt.teamDailyTransferTarget) ||
+    mt.isaDailyTransferGoal < 0 ||
+    mt.isaDailyTransferGoal > 100000 ||
+    mt.teamDailyTransferTarget < 0 ||
+    mt.teamDailyTransferTarget > 100000
+  ) {
+    return "Manager targets must be integers from 0 to 100000.";
   }
   return null;
 }

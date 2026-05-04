@@ -5,6 +5,7 @@ import {
   type DashboardSettings,
   type DashboardThresholds,
   type FunnelEntryDedupRule,
+  type ManagerTargets,
   type RollingAverageWindows,
 } from "@fub-isa/shared/dashboard-config";
 
@@ -17,6 +18,9 @@ const DEFAULT_ROLLING: RollingAverageWindows = {
 };
 const DEFAULT_COMM_TARGETS: CommunicationTargets = {
   ...DEFAULT_DASHBOARD_SETTINGS.communicationTargets,
+};
+const DEFAULT_MANAGER_TARGETS: ManagerTargets = {
+  ...DEFAULT_DASHBOARD_SETTINGS.managerTargets,
 };
 
 /**
@@ -50,6 +54,7 @@ export async function loadSettings(env: Env): Promise<DashboardSettings> {
     funnelHandoffRetentionMinutesForAccepted:
       DEFAULT_DASHBOARD_SETTINGS.funnelHandoffRetentionMinutesForAccepted,
     communicationTargets: { ...DEFAULT_COMM_TARGETS },
+    managerTargets: { ...DEFAULT_MANAGER_TARGETS },
   };
 
   for (const row of result.results ?? []) {
@@ -139,6 +144,15 @@ function applySettingRow(
           key,
         );
         settings.communicationTargets = sanitized;
+      }
+      return;
+    case "managerTargets":
+      if (parsed && typeof parsed === "object") {
+        const sanitized = sanitizeManagerTargets(
+          { ...settings.managerTargets, ...(parsed as Partial<ManagerTargets>) },
+          key,
+        );
+        settings.managerTargets = sanitized;
       }
       return;
     default:
@@ -254,6 +268,29 @@ const COMM_TARGET_FIELDS: Array<keyof CommunicationTargets> = [
   "dailyEmails",
   "dailySms",
 ];
+
+const MANAGER_TARGET_FIELDS: Array<keyof ManagerTargets> = [
+  "isaDailyTransferGoal",
+  "teamDailyTransferTarget",
+];
+
+function sanitizeManagerTargets(
+  raw: ManagerTargets,
+  rowKey: string,
+): ManagerTargets {
+  const out: ManagerTargets = { ...DEFAULT_MANAGER_TARGETS };
+  for (const f of MANAGER_TARGET_FIELDS) {
+    const v = raw[f];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 100000) {
+      console.warn(
+        `settings: ignoring invalid ${rowKey} field ${String(f)}=${String(v)}`,
+      );
+      continue;
+    }
+    out[f] = Math.floor(v);
+  }
+  return out;
+}
 
 function sanitizeCommunicationTargets(
   raw: CommunicationTargets,

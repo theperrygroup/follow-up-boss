@@ -4,6 +4,7 @@ import type {
   CommunicationVolumeResponse,
   CommunicationVolumeRow,
 } from "@fub-isa/shared/types";
+import { DEFAULT_APP_TZ } from "../lib/buckets.js";
 import { communicationWindowBounds } from "../lib/communication-window.js";
 import { loadSettings } from "./settings.js";
 
@@ -15,7 +16,7 @@ export async function computeCommunicationVolume(
     isaIds: number[];
   },
 ): Promise<CommunicationVolumeResponse> {
-  const appTz = env.APP_TZ || "UTC";
+  const appTz = env.APP_TZ || DEFAULT_APP_TZ;
   const { fromIso, toIsoExclusive, anchorDayKey } = communicationWindowBounds(
     opts.toIso,
     opts.period,

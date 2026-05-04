@@ -17,6 +17,7 @@
 import type { Env } from "../env.js";
 import type { HeatmapMetric, TrendDirection } from "@fub-isa/shared/types";
 import { METRIC_TO_TAGS } from "@fub-isa/shared";
+import { DEFAULT_APP_TZ } from "../lib/buckets.js";
 import { classifyTrend, olsTrend, type Numlike } from "../lib/series.js";
 import { loadSettings } from "./settings.js";
 import {
@@ -63,7 +64,7 @@ export async function computeHourlyHeatmap(
   env: Env,
   input: HeatmapInput,
 ): Promise<HeatmapResponse> {
-  const tz = env.APP_TZ || "UTC";
+  const tz = env.APP_TZ || DEFAULT_APP_TZ;
   const settings = await loadSettings(env);
   const filterIsaIds = (input.isaIds ?? []).filter((id) => Number.isFinite(id));
 

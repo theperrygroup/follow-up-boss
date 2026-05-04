@@ -6,6 +6,7 @@ import {
   type CommunicationTargets,
   type DashboardSettings,
   type DashboardThresholds,
+  type ManagerTargets,
   type RollingAverageWindows,
   type SettingsKey,
 } from "@fub-isa/shared/dashboard-config";
@@ -114,6 +115,8 @@ function validateSettingValue(
       return validateNonNegativeInt(raw, 0, 24 * 60 * 30);
     case "communicationTargets":
       return validateCommunicationTargets(raw);
+    case "managerTargets":
+      return validateManagerTargets(raw);
     default: {
       const _missing: never = key;
       return { ok: false, error: `unsupported settings key: ${String(_missing)}` };
@@ -189,6 +192,30 @@ function validateNonNegativeInt(
     return { ok: false, error: `must be in [${min}, ${max}]` };
   }
   return { ok: true, value: raw };
+}
+
+function validateManagerTargets(raw: unknown): ValidateResult<ManagerTargets> {
+  if (!raw || typeof raw !== "object") {
+    return { ok: false, error: "expected object" };
+  }
+  const merged: ManagerTargets = {
+    ...DEFAULT_DASHBOARD_SETTINGS.managerTargets,
+    ...(raw as Partial<ManagerTargets>),
+  };
+  const fields: Array<keyof ManagerTargets> = [
+    "isaDailyTransferGoal",
+    "teamDailyTransferTarget",
+  ];
+  for (const f of fields) {
+    const v = merged[f];
+    if (typeof v !== "number" || !Number.isFinite(v) || !Number.isInteger(v) || v < 0 || v > 100000) {
+      return {
+        ok: false,
+        error: `${String(f)} must be an integer 0..100000`,
+      };
+    }
+  }
+  return { ok: true, value: merged };
 }
 
 function validateCommunicationTargets(raw: unknown): ValidateResult<CommunicationTargets> {

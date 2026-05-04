@@ -3,7 +3,7 @@ import type { AppContext } from "../env.js";
 import { Db } from "../services/d1.js";
 import { FubClient, type FubEvent, type FubTextMessage } from "../services/fub.js";
 import { nowIso } from "../lib/time.js";
-import { readSignedPayload, settleAll } from "./handlers.js";
+import { deferWebhookWork, readSignedPayload, settleAll } from "./handlers.js";
 
 function normalizeResourceIds(raw: unknown): number[] {
   if (!Array.isArray(raw)) return [];
@@ -98,20 +98,31 @@ export async function handleEmailsCreated(c: Context<AppContext>): Promise<Respo
 
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "emailsCreated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "emailsCreated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("emailsCreated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
 
   const ids = normalizeResourceIds(body.resourceIds);
   const fub = new FubClient(c.env);
-  const result = await settleAll("emailsCreated", ids, (id) =>
-    ingestOutboundEmail(db, fub, id),
+  deferWebhookWork(
+    c,
+    "emailsCreated",
+    settleAll("emailsCreated", ids, (id) => ingestOutboundEmail(db, fub, id)).then(
+      (r) => console.log("emailsCreated processed", r),
+    ),
   );
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }
 
 export async function handleTextMessagesCreated(c: Context<AppContext>): Promise<Response> {
@@ -120,18 +131,29 @@ export async function handleTextMessagesCreated(c: Context<AppContext>): Promise
 
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "textMessagesCreated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "textMessagesCreated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("textMessagesCreated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
 
   const ids = normalizeResourceIds(body.resourceIds);
   const fub = new FubClient(c.env);
-  const result = await settleAll("textMessagesCreated", ids, (id) =>
-    ingestOutboundSms(db, fub, id),
+  deferWebhookWork(
+    c,
+    "textMessagesCreated",
+    settleAll("textMessagesCreated", ids, (id) => ingestOutboundSms(db, fub, id)).then(
+      (r) => console.log("textMessagesCreated processed", r),
+    ),
   );
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }

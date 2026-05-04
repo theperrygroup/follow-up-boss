@@ -629,7 +629,7 @@ export interface ValidationReport {
   conflict_log: ValidationConflict[];
   confirmation: string;
   tag_integrity: TagIntegritySnapshot;
-  /** Same numbers as `GET /api/stats/isa-outcomes` for the active range. */
+  /** Same cohort as `computeIsaOutcomes()` (internal service; no dedicated HTTP route). */
   isa_outcomes: IsaOutcomesResponse;
 }
 

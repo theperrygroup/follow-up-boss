@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import type { AppContext } from "../env.js";
-import { bucketKey, enumerateBuckets } from "../lib/buckets.js";
+import { bucketKey, DEFAULT_APP_TZ, enumerateBuckets } from "../lib/buckets.js";
 import {
   communicationWindowBounds,
   findLocalDayStartIso,
 } from "../lib/communication-window.js";
 import { messageFromUnknown } from "../lib/errors.js";
+import { loadSettings } from "../services/settings.js";
 
 export const managerRoute = new Hono<AppContext>();
 
@@ -14,6 +15,11 @@ const SQL_OUTBOUND_CALL =
   "(c.call_type = 'outbound' OR (c.call_type IS NULL AND c.is_incoming = 0))";
 
 const SQL_CALL_TS = "COALESCE(c.created_at, c.called_at)";
+
+/** Caller must be an active ISA (same attribution as leaderboard / channels). */
+const SQL_CALLS_FROM_ACTIVE_ISA = `calls c
+  INNER JOIN isas i ON i.fub_user_id = CAST(json_extract(c.raw_json, '$.userId') AS INTEGER)
+    AND i.active = 1`;
 
 function parseDayKey(dayKey: string): { y: number; m: number; d: number } {
   const m = /^(\d{4})-(\d{2})-(\d{2})T/.exec(dayKey);
@@ -68,7 +74,9 @@ function round1(n: number): number {
 
 managerRoute.get("/overview", async (c) => {
   try {
-    const appTz = c.env.APP_TZ || "America/Denver";
+    const settings = await loadSettings(c.env);
+    const minConvDur = Math.max(0, Math.floor(settings.minCallDurationSeconds));
+    const appTz = c.env.APP_TZ || DEFAULT_APP_TZ;
     const nowIso = new Date().toISOString();
     const today = communicationWindowBounds(nowIso, "day", appTz);
     const yest = yesterdayWindow(nowIso, appTz);
@@ -81,7 +89,7 @@ managerRoute.get("/overview", async (c) => {
     const bindYest = [yest.fromIso, yest.toIsoExclusive];
 
     const dialsRow = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM calls c
+      `SELECT COUNT(*) AS n FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
        WHERE ${SQL_OUTBOUND_CALL}
          AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?`,
     )
@@ -89,7 +97,7 @@ managerRoute.get("/overview", async (c) => {
       .first<{ n: number }>();
 
     const dialsYesterdayRow = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM calls c
+      `SELECT COUNT(*) AS n FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
        WHERE ${SQL_OUTBOUND_CALL}
          AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?`,
     )
@@ -97,24 +105,25 @@ managerRoute.get("/overview", async (c) => {
       .first<{ n: number }>();
 
     const convRow = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM calls c
+      `SELECT COUNT(*) AS n FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
        WHERE ${SQL_OUTBOUND_CALL}
-         AND COALESCE(c.duration, c.duration_seconds, 0) >= 60
+         AND COALESCE(c.duration, c.duration_seconds, 0) >= ?
          AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?`,
     )
-      .bind(...bindToday)
+      .bind(minConvDur, ...bindToday)
       .first<{ n: number }>();
 
     const transfersRow = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM transfer_events
-       WHERE transferred_at >= ? AND transferred_at < ?`,
+      `SELECT COUNT(*) AS n FROM transfer_events te
+       INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
+       WHERE te.transferred_at >= ? AND te.transferred_at < ?`,
     )
       .bind(...bindToday)
       .first<{ n: number }>();
 
     const talkRow = await c.env.DB.prepare(
       `SELECT COALESCE(SUM(COALESCE(c.duration, c.duration_seconds, 0)), 0) AS s
-       FROM calls c
+       FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
        WHERE ${SQL_OUTBOUND_CALL}
          AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?`,
     )
@@ -158,7 +167,9 @@ managerRoute.get("/overview", async (c) => {
 
 managerRoute.get("/leaderboard", async (c) => {
   try {
-    const appTz = c.env.APP_TZ || "America/Denver";
+    const settings = await loadSettings(c.env);
+    const minConvDur = Math.max(0, Math.floor(settings.minCallDurationSeconds));
+    const appTz = c.env.APP_TZ || DEFAULT_APP_TZ;
     const nowIso = new Date().toISOString();
     const today = communicationWindowBounds(nowIso, "day", appTz);
     const bind = [today.fromIso, today.toIsoExclusive];
@@ -166,7 +177,7 @@ managerRoute.get("/leaderboard", async (c) => {
     const callAgg = await c.env.DB.prepare(
       `SELECT CAST(json_extract(c.raw_json, '$.userId') AS INTEGER) AS isa_id,
               COUNT(*) AS dials,
-              SUM(CASE WHEN COALESCE(c.duration, c.duration_seconds, 0) >= 60 THEN 1 ELSE 0 END) AS conversations,
+              SUM(CASE WHEN COALESCE(c.duration, c.duration_seconds, 0) >= ? THEN 1 ELSE 0 END) AS conversations,
               SUM(COALESCE(c.duration, c.duration_seconds, 0)) AS talk_seconds,
               MAX(${SQL_CALL_TS}) AS last_call
        FROM calls c
@@ -177,7 +188,7 @@ managerRoute.get("/leaderboard", async (c) => {
        GROUP BY isa_id
        HAVING isa_id IS NOT NULL`,
     )
-      .bind(...bind)
+      .bind(minConvDur, ...bind)
       .all<{
         isa_id: number;
         dials: number;
@@ -283,7 +294,9 @@ managerRoute.get("/leaderboard", async (c) => {
 
 managerRoute.get("/funnel", async (c) => {
   try {
-    const appTz = c.env.APP_TZ || "America/Denver";
+    const settings = await loadSettings(c.env);
+    const minConvDur = Math.max(0, Math.floor(settings.minCallDurationSeconds));
+    const appTz = c.env.APP_TZ || DEFAULT_APP_TZ;
     const nowIso = new Date().toISOString();
     const today = communicationWindowBounds(nowIso, "day", appTz);
     const { startUnix: todayStartUx, endExclusiveUnix: todayEndUx } = todayUnixRange(
@@ -294,7 +307,7 @@ managerRoute.get("/funnel", async (c) => {
 
     const dialed = await c.env.DB.prepare(
       `SELECT COUNT(DISTINCT c.fub_person_id) AS n
-       FROM calls c
+       FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
        WHERE ${SQL_OUTBOUND_CALL}
          AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?`,
     )
@@ -302,17 +315,18 @@ managerRoute.get("/funnel", async (c) => {
       .first<{ n: number }>();
 
     const conversations = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM calls c
+      `SELECT COUNT(*) AS n FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
        WHERE ${SQL_OUTBOUND_CALL}
-         AND COALESCE(c.duration, c.duration_seconds, 0) >= 60
+         AND COALESCE(c.duration, c.duration_seconds, 0) >= ?
          AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?`,
     )
-      .bind(...bind)
+      .bind(minConvDur, ...bind)
       .first<{ n: number }>();
 
     const transfers = await c.env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM transfer_events
-       WHERE transferred_at >= ? AND transferred_at < ?`,
+      `SELECT COUNT(*) AS n FROM transfer_events te
+       INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
+       WHERE te.transferred_at >= ? AND te.transferred_at < ?`,
     )
       .bind(...bind)
       .first<{ n: number }>();
@@ -390,7 +404,7 @@ managerRoute.get("/funnel", async (c) => {
 
 managerRoute.get("/channels", async (c) => {
   try {
-    const appTz = c.env.APP_TZ || "America/Denver";
+    const appTz = c.env.APP_TZ || DEFAULT_APP_TZ;
     const nowIso = new Date().toISOString();
     const today = communicationWindowBounds(nowIso, "day", appTz);
     const bind = [today.fromIso, today.toIsoExclusive];
@@ -500,7 +514,9 @@ managerRoute.get("/channels", async (c) => {
 
 managerRoute.get("/hourly", async (c) => {
   try {
-    const appTz = c.env.APP_TZ || "America/Denver";
+    const settings = await loadSettings(c.env);
+    const minConvDur = Math.max(0, Math.floor(settings.minCallDurationSeconds));
+    const appTz = c.env.APP_TZ || DEFAULT_APP_TZ;
     const nowIso = new Date().toISOString();
     const today = communicationWindowBounds(nowIso, "day", appTz);
     const workKeys = workHourBuckets(nowIso, appTz);
@@ -592,7 +608,7 @@ managerRoute.get("/hourly", async (c) => {
         SELECT COALESCE(c.created_at, c.called_at) AS ts,
                CAST(json_extract(c.raw_json, '$.userId') AS INTEGER) AS uid,
                COALESCE(c.duration, c.duration_seconds, 0) AS dur
-        FROM calls c
+        FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
         WHERE ${SQL_OUTBOUND_CALL}
           AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?
       `;
@@ -613,15 +629,15 @@ managerRoute.get("/hourly", async (c) => {
         const row = byBucket.get(key);
         if (!row) continue;
         row.dials += 1;
-        if ((r.dur ?? 0) >= 60) row.conversations += 1;
+        if ((r.dur ?? 0) >= minConvDur) row.conversations += 1;
         row.talk_time_seconds += r.dur ?? 0;
       }
 
       let teSql = `
-        SELECT transferred_at AS ts, isa_user_id AS uid
-        FROM transfer_events
-        WHERE transferred_at >= ? AND transferred_at < ?
-          AND isa_user_id IS NOT NULL
+        SELECT te.transferred_at AS ts, te.isa_user_id AS uid
+        FROM transfer_events te
+        INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
+        WHERE te.transferred_at >= ? AND te.transferred_at < ?
       `;
       const teBinds: (string | number)[] = [today.fromIso, today.toIsoExclusive];
       if (isaOk) {
@@ -658,14 +674,16 @@ managerRoute.get("/hourly", async (c) => {
 
 managerRoute.get("/sources", async (c) => {
   try {
-    const appTz = c.env.APP_TZ || "America/Denver";
+    const settings = await loadSettings(c.env);
+    const minConvDur = Math.max(0, Math.floor(settings.minCallDurationSeconds));
+    const appTz = c.env.APP_TZ || DEFAULT_APP_TZ;
     const nowIso = new Date().toISOString();
     const today = communicationWindowBounds(nowIso, "day", appTz);
     const bind = [today.fromIso, today.toIsoExclusive];
 
     const dialRows = await c.env.DB.prepare(
       `SELECT TRIM(l.source) AS source, COUNT(*) AS n
-       FROM calls c
+       FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
        INNER JOIN leads l ON l.fub_person_id = c.fub_person_id
        WHERE ${SQL_OUTBOUND_CALL}
          AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?
@@ -679,21 +697,22 @@ managerRoute.get("/sources", async (c) => {
 
     const convRows = await c.env.DB.prepare(
       `SELECT TRIM(l.source) AS source, COUNT(*) AS n
-       FROM calls c
+       FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
        INNER JOIN leads l ON l.fub_person_id = c.fub_person_id
        WHERE ${SQL_OUTBOUND_CALL}
-         AND COALESCE(c.duration, c.duration_seconds, 0) >= 60
+         AND COALESCE(c.duration, c.duration_seconds, 0) >= ?
          AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?
          AND l.source IS NOT NULL AND TRIM(l.source) != ''
        GROUP BY TRIM(l.source)
        LIMIT 100`,
     )
-      .bind(...bind)
+      .bind(minConvDur, ...bind)
       .all<{ source: string; n: number }>();
 
     const xferRows = await c.env.DB.prepare(
       `SELECT TRIM(l.source) AS source, COUNT(*) AS n
        FROM transfer_events te
+       INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
        INNER JOIN leads l ON l.fub_person_id = te.fub_person_id
        WHERE te.transferred_at >= ? AND te.transferred_at < ?
          AND l.source IS NOT NULL AND TRIM(l.source) != ''

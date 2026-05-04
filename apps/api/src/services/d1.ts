@@ -2,7 +2,7 @@ import type { Env } from "../env.js";
 import type { FubPerson } from "./fub.js";
 import { normalizeTagListForStorage, type IsaTag } from "@fub-isa/shared/tags";
 import type { TransferQaStatus } from "@fub-isa/shared/types";
-import { bucketKey } from "../lib/buckets.js";
+import { bucketKey, DEFAULT_APP_TZ } from "../lib/buckets.js";
 import { isoPlusMinutes } from "../lib/time.js";
 
 export class Db {
@@ -582,7 +582,7 @@ export class Db {
     isaUserId: number;
     durationSeconds: number;
   }): Promise<void> {
-    const appTz = this.env.APP_TZ || "America/Denver";
+    const appTz = this.env.APP_TZ || DEFAULT_APP_TZ;
     const hourBucket = bucketKey(args.calledAtIso, "hour", appTz);
     const conversations = args.durationSeconds >= 60 ? 1 : 0;
     const talk = Math.max(0, Math.floor(args.durationSeconds));
@@ -603,7 +603,7 @@ export class Db {
     transferredAtIso: string;
     isaUserId: number;
   }): Promise<void> {
-    const appTz = this.env.APP_TZ || "America/Denver";
+    const appTz = this.env.APP_TZ || DEFAULT_APP_TZ;
     const hourBucket = bucketKey(args.transferredAtIso, "hour", appTz);
     await this.env.DB.prepare(
       `INSERT INTO hourly_stats (hour_bucket, isa_id, dials, conversations, transfers, talk_time_seconds)

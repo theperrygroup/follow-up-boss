@@ -21,7 +21,7 @@ import type {
 } from "@fub-isa/shared/types";
 import { PACE_METRIC_TO_TAG } from "@fub-isa/shared";
 import { countsToDailyPace } from "@fub-isa/shared/normalization";
-import { bucketKey, enumerateBuckets, type Granularity } from "../lib/buckets.js";
+import { bucketKey, DEFAULT_APP_TZ, enumerateBuckets, type Granularity } from "../lib/buckets.js";
 import {
   classifyTrend,
   olsTrend,
@@ -61,7 +61,7 @@ export async function computeIsaPace(
   const tag = PACE_METRIC_TO_TAG[paceMetric];
   const filterIsaIds = (input.isaIds ?? []).filter((id) => Number.isFinite(id));
 
-  const tz = env.APP_TZ || "UTC";
+  const tz = env.APP_TZ || DEFAULT_APP_TZ;
   const settings = await loadSettings(env);
   const rawWindow =
     granularity === "hour"

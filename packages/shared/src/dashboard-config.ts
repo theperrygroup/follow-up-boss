@@ -49,12 +49,28 @@ export interface CommunicationTargets {
   dailySms: number;
 }
 
+/**
+ * Manager Dashboard targets (per-ISA daily transfer goal + team-wide daily
+ * transfer gauge max). Replaces the magic numbers previously hard-coded in
+ * `apps/web/src/pages/ManagerDashboard.tsx` (audit AUD-2026-05-04 §B2). The
+ * Worker echoes these via `GET /api/settings` so the SPA gauge and
+ * leaderboard badge highlights stay in lockstep with admin overrides.
+ */
+export interface ManagerTargets {
+  /** Per-ISA daily transfer goal used by the leaderboard badge highlight. */
+  isaDailyTransferGoal: number;
+  /** Team-wide daily transfer count that fills the manager command-bar gauge. */
+  teamDailyTransferTarget: number;
+}
+
 export interface DashboardSettings {
   thresholds: DashboardThresholds;
   rollingAverageWindows: RollingAverageWindows;
   /**
    * Minimum sustained call length (seconds) used by the funnel's
-   * `qualifying_call` stage. Defaults to 60s.
+   * `qualifying_call` stage **and** the manager dashboard's "conversation"
+   * threshold (calls >= this duration count as conversations in
+   * `/api/manager/overview` and `/api/manager/leaderboard`). Defaults to 60s.
    */
   minCallDurationSeconds: number;
   /**
@@ -80,6 +96,7 @@ export interface DashboardSettings {
    */
   funnelHandoffRetentionMinutesForAccepted: number;
   communicationTargets: CommunicationTargets;
+  managerTargets: ManagerTargets;
 }
 
 export const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
@@ -105,6 +122,10 @@ export const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
     dailyEmails: 15,
     dailySms: 20,
   },
+  managerTargets: {
+    isaDailyTransferGoal: 4,
+    teamDailyTransferTarget: 20,
+  },
 };
 
 /**
@@ -120,6 +141,7 @@ export const SETTINGS_KEYS = [
   "funnelHandoffAssignmentWindowMinutes",
   "funnelHandoffRetentionMinutesForAccepted",
   "communicationTargets",
+  "managerTargets",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 

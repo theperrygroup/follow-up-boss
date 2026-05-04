@@ -1,8 +1,7 @@
 import { Hono } from "hono";
 import type { AppContext } from "../env.js";
 import { Db } from "../services/d1.js";
-import { ISA_TAGS, isIsaTag, TAG_API_SLUGS } from "@fub-isa/shared/tags";
-import type { IsaTag } from "@fub-isa/shared/tags";
+import { ISA_TAGS, TAG_API_SLUGS } from "@fub-isa/shared/tags";
 import type {
   AgentReceiveLeaderboardRow,
   CommunicationVolumePeriod,
@@ -11,12 +10,10 @@ import type {
   PaceResponse,
   TransferQaStatus,
   TransferEventDetail,
-  TransferStatBucket,
 } from "@fub-isa/shared/types";
 import { daysInRangeIso, totalToDailyPace } from "@fub-isa/shared/normalization";
 import { clampRange } from "../lib/time.js";
 import { messageFromUnknown } from "../lib/errors.js";
-import { bucketKey } from "../lib/buckets.js";
 import { reconcileTransfers } from "../services/reconcile-transfers.js";
 import { parseHeatmapMetric, parsePaceChartMetric } from "@fub-isa/shared";
 import { computeIsaPace, trendDirectionOrNull } from "../services/pace.js";
@@ -39,9 +36,7 @@ import type { FunnelEntryKind } from "@fub-isa/shared/types";
 import {
   computeIsaLeaderboardCounts,
   computeSummaryCounts,
-  selectFirstOccurrenceRows,
 } from "../services/tag-events-log.js";
-import { computeIsaOutcomes } from "../services/isa-outcomes.js";
 import { computeQaSummary } from "../services/qa-summary.js";
 import { computeCommunicationVolume } from "../services/communication-volume.js";
 
@@ -285,91 +280,12 @@ function buildTransferExportFilename(fromIso: string, toIso: string): string {
   return `transfer-detail-${fromPart}_to_${toPart}.csv`;
 }
 
-statsRoute.get("/transfers", async (c) => {
-  const url = new URL(c.req.url);
-  const fromParam = url.searchParams.get("from") ?? undefined;
-  const toParam = url.searchParams.get("to") ?? undefined;
-  const granularity =
-    url.searchParams.get("granularity") === "hour" ? "hour" : "day";
-  const isaIdParam = url.searchParams.get("isaId");
-  const tagParam = url.searchParams.get("tag");
-
-  let range: { from: string; to: string };
-  try {
-    range = clampRange(fromParam, toParam);
-  } catch (err) {
-    return c.json({ error: messageFromUnknown(err) }, 400);
-  }
-
-  const tag: IsaTag =
-    tagParam && isIsaTag(tagParam) ? tagParam : "ISA_TRANSFER_SUCCESSFUL";
-
-  const isaIds: number[] = [];
-  if (isaIdParam) {
-    const id = parseInt(isaIdParam, 10);
-    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
-    isaIds.push(id);
-  }
-
-  // Use first-occurrence semantics from `tag_event_log` so a remove +
-  // re-add cycle on FUB's side doesn't re-bucket the lead into "today";
-  // the lead first observed under this tag on day X stays in day X's
-  // bucket forever. Source rows include `isa_name` from the active-ISA
-  // join, matching the legacy LEFT JOIN behavior modulo the active
-  // filter (we deliberately keep the JOIN here as a LEFT outer to
-  // preserve historical visibility into rows orphaned from inactive
-  // ISAs; the bucket aggregation below already groups by isa_user_id
-  // so an inactive-ISA bucket simply renders without a name).
-  const firstOccurrenceRows = await selectFirstOccurrenceRows(
-    c.env,
-    { fromIso: range.from, toIso: range.to, tag },
-    { isaIds },
-  );
-  const isaNamesById = new Map<number, string | null>();
-  if (firstOccurrenceRows.length > 0) {
-    const isaIdsInRange = new Set<number>();
-    for (const r of firstOccurrenceRows) {
-      if (r.isa_user_id != null) isaIdsInRange.add(r.isa_user_id);
-    }
-    if (isaIdsInRange.size > 0) {
-      const placeholders = [...isaIdsInRange].map(() => "?").join(",");
-      const namesRow = await c.env.DB.prepare(
-        `SELECT fub_user_id, name FROM isas WHERE fub_user_id IN (${placeholders})`,
-      )
-        .bind(...isaIdsInRange)
-        .all<{ fub_user_id: number; name: string | null }>();
-      for (const n of namesRow.results ?? []) {
-        isaNamesById.set(n.fub_user_id, n.name);
-      }
-    }
-  }
-
-  const tz = c.env.APP_TZ || "UTC";
-  const agg = new Map<string, TransferStatBucket>();
-  for (const row of firstOccurrenceRows) {
-    const bucket = bucketKey(row.first_at, granularity, tz);
-    const isaName = row.isa_user_id != null ? isaNamesById.get(row.isa_user_id) ?? null : null;
-    const key = `${bucket}|${row.isa_user_id ?? "null"}|${isaName ?? ""}`;
-    const existing = agg.get(key);
-    if (existing) {
-      existing.count += 1;
-    } else {
-      agg.set(key, {
-        bucket,
-        isa_user_id: row.isa_user_id,
-        isa_name: isaName,
-        count: 1,
-      });
-    }
-  }
-
-  const rows = [...agg.values()].sort((a, b) => {
-    if (a.bucket !== b.bucket) return a.bucket < b.bucket ? -1 : 1;
-    return b.count - a.count;
-  });
-
-  return c.json({ from: range.from, to: range.to, granularity, tag, rows });
-});
+// Removed: `GET /api/stats/transfers` (audit AUD-2026-05-04 §B1). The SPA
+// no longer consumes a per-tag bucket aggregation; per-ISA pace and
+// transfer counts are served by `/stats/leaderboard` + `/stats/pace`,
+// which compute from the same `tag_event_log` source via
+// `selectFirstOccurrenceRows()`. If a future caller needs the bucketed
+// shape back, restore from git history at this hash and re-export.
 
 /**
  * `GET /api/stats/leaderboard`
@@ -627,32 +543,12 @@ statsRoute.get("/summary", async (c) => {
   return c.json(summary);
 });
 
-statsRoute.get("/isa-outcomes", async (c) => {
-  const url = new URL(c.req.url);
-  const fromParam = url.searchParams.get("from") ?? undefined;
-  const toParam = url.searchParams.get("to") ?? undefined;
-  const isaIdParam = url.searchParams.get("isaId");
-  const isaIdsParam = url.searchParams.get("isaIds");
-  let range: { from: string; to: string };
-  try {
-    range = clampRange(fromParam, toParam);
-  } catch (err) {
-    return c.json({ error: messageFromUnknown(err) }, 400);
-  }
-  const filterIsaIds: number[] = [];
-  if (isaIdsParam) {
-    for (const part of isaIdsParam.split(",")) {
-      const id = Number.parseInt(part.trim(), 10);
-      if (Number.isFinite(id)) filterIsaIds.push(id);
-    }
-  } else if (isaIdParam) {
-    const id = Number.parseInt(isaIdParam, 10);
-    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
-    filterIsaIds.push(id);
-  }
-  const out = await computeIsaOutcomes(c.env, range.from, range.to, filterIsaIds);
-  return c.json(out);
-});
+// Removed: `GET /api/stats/isa-outcomes` (audit AUD-2026-05-04 §B1). The SPA
+// has no caller; outcome math (transferred / not_transferred / no_outcome
+// per ISA) is reported via the manager funnel and reconciliation views.
+// The `computeIsaOutcomes` service stays for internal use by
+// `services/validation.ts`; restore the route from git history if a future
+// admin tool needs it.
 
 /**
  * `GET /api/stats/qa-summary` — counts of `transfer_events` by `qa_status` for
@@ -741,6 +637,11 @@ statsRoute.patch("/transfer-events/:id/qa-status", async (c) => {
   return c.json(updated);
 });
 
+// `GET /api/stats/tags` — DIAGNOSTIC. Returns the canonical ISA tag list
+// and API slugs. Not consumed by the SPA (the same constants ship in
+// @fub-isa/shared and are imported directly by the frontend), but kept as
+// a cheap reflection endpoint for ad-hoc verification that the deployed
+// Worker matches the deployed shared package version. Audit AUD-2026-05-04 §B1.
 statsRoute.get("/tags", (c) =>
   c.json({ tags: [...ISA_TAGS], slugs: TAG_API_SLUGS }),
 );

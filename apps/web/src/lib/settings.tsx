@@ -90,6 +90,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         communicationTargets: patch.communicationTargets
           ? { ...settings.communicationTargets, ...patch.communicationTargets }
           : settings.communicationTargets,
+        managerTargets: patch.managerTargets
+          ? { ...settings.managerTargets, ...patch.managerTargets }
+          : settings.managerTargets,
       };
       setSettings(optimistic);
       try {

@@ -11,6 +11,22 @@
 
 ---
 
+### 2026-05-04: Webhook handlers defer FUB fetch + D1 writes via `executionCtx.waitUntil`
+
+**Decided:** All eight Worker webhook entrypoints (`peopleTagsCreated`, `peopleUpdated`, `callsCreated`, `emailsCreated`, `textMessagesCreated`, `appointmentsCreated`/`Updated`, `dealsCreated`/`Updated`, `peopleStageUpdated`) perform **`Db.logWebhook` first** inside **try/catch** (on failure log + treat as **non-duplicate** so background work still queues — matches audit remediation plan), return **200** with **`{ ok: true, queued: true }`**, and move **`settleAll` + FUB REST + downstream D1** into **`c.executionCtx.waitUntil(...)`** via **`deferWebhookWork`** in [`apps/api/src/webhooks/handlers.ts`](../apps/api/src/webhooks/handlers.ts). **`deferWebhookWork`** catches missing **`executionCtx`** (bare handler tests) and uses a floating promise so Vitest still observes async side effects.
+
+**Reason:** Acknowledge webhooks immediately so FUB retry behavior stays bounded; **`webhook_log`** remains the dedupe gate when the insert succeeds.
+
+**Rejected alternatives:** Cloudflare Queues (explicitly rejected by operator). Holding 200 until all **`getPerson`/`getCall`** completes (previous behavior).
+
+**Mitigations already in place:** `sweepMonitoring` (minute), `sweepFunnelOutcomes` (hourly safety net), `runScheduledTeBackfill` (daily D1 TE gap fill), subtractive tag diff on `peopleUpdated`.
+
+**Known residual gap:** **`callsCreated`** has **no** recovery cron — if the background **`ingestCall`** promise is dropped after the Worker responds **200**, that single event is **permanently lost** in D1 unless replayed manually; **do not** add an automated calls replay job unless operators report systematic drift.
+
+**Do not suggest:** Moving **`logWebhook` after** the FUB fetch; removing try/catch around **`logWebhook`** without an ADR.
+
+---
+
 ### 2026-05-03: Manager `hourly_stats` — webhook-side rollup + lead `created_at`
 
 **Decided:** Populate **`hourly_stats`** incrementally from Workers webhooks (not a cron replay): **`callsCreated`** calls **`Db.incrementHourlyStatsFromOutboundCall`** when the call is outbound (`!isIncoming`) and **`userId`** is numeric — **`dials += 1`**, **`conversations += 1`** when **`durationSeconds ≥ 60`** (aligned with manager **`calls_fallback`**), **`talk_time_seconds += floor(duration)`**. **`openTransferEvent`** calls **`Db.incrementHourlyStatsTransfer`** after a successful **`transfer_events` INSERT** when **`isa_user_id`** is non-null — **`transfers += 1`**. Both use **`bucketKey(iso, "hour", APP_TZ)`** to match **`GET /api/manager/hourly`**. Errors are logged and swallowed at the webhook boundary (HTTP 200 preserved). **`upsertLeadFromPerson`** / **`upsertLeadProfile`** set **`leads.created_at`** on first insert only via **`COALESCE(leads.created_at, excluded.created_at)`** for manager speed-to-lead.

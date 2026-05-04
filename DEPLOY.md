@@ -122,7 +122,12 @@ WORKER_URL=https://fub-isa-api.<sub>.workers.dev npm run register:webhooks
 ```
 
 This script reads `FOLLOW_UP_BOSS_API_KEY` / `FOLLOW_UP_BOSS_X_SYSTEM_KEY` from
-`apps/api/.dev.vars` (or the shell env), then idempotently creates subscriptions
+`apps/api/.dev.vars` (or the shell env). If FUB returns **403 owner-only** on
+`/webhooks`, set **`FOLLOW_UP_BOSS_OWNER_API_KEY`** in **`apps/api/.env`** (see
+[`.env.example`](.env.example)) — that key is **script-only** (register-webhooks)
+and is **not** a Worker runtime secret.
+
+The script then idempotently creates subscriptions
 pointing at the Worker, including **`peopleTagsCreated`**, **`peopleUpdated`**,
 **`callsCreated`**, funnel/outcome events (**`appointmentsCreated`/`Updated`**,
 **`dealsCreated`/`Updated`**, **`peopleStageUpdated`**), and **ISA Communication
@@ -207,6 +212,67 @@ If you ever decide to turn Access back on, do not `wrangler secret put` the
 yourself out until you create the matching Access application + policy in the
 Cloudflare Zero Trust dashboard first.
 
+### 9a. Confirm `cookieGuard` is live in production
+
+After any Worker deploy, run this three-line smoke to confirm `/api/*` is
+gated and that the boot warning did **not** report the kill-switch as engaged:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' https://isa-web.theperry.group/api/auth/me
+# expect: 401
+
+curl -sS https://isa-web.theperry.group/healthz
+# expect: {"ok":true}
+
+npx wrangler tail --format=pretty | grep -E 'Cookie auth disabled|cookieGuard self-disabled' || echo 'cookieGuard active'
+```
+
+If you see **`Cookie auth disabled`** or **`cookieGuard self-disabled`** in
+`wrangler tail`, the Worker booted with empty `AUTH_COOKIE_SECRET` /
+`AUTH_USERS_JSON` and `/api/*` is wide open. Set the secrets per §9b and
+redeploy immediately.
+
+### 9b. `AUTH_USERS_JSON` shape and `AUTH_COOKIE_SECRET` rotation
+
+**`AUTH_USERS_JSON`** is a JSON array of `{ email, passwordHash }` records.
+`passwordHash` is the `pbkdf2$<iter>$<salt-hex>$<hash-hex>` string emitted by
+[apps/api/scripts/hash-password.mjs](apps/api/scripts/hash-password.mjs):
+
+```bash
+# Mint a hash for one user.
+node apps/api/scripts/hash-password.mjs 'correct-horse-battery-staple'
+# pbkdf2$100000$<salt>$<hash>
+
+# Combine into the secret payload (all users at once; secret is fully
+# overwritten by each `wrangler secret put`).
+printf '%s' '[
+  {"email":"alice@example.com","passwordHash":"pbkdf2$100000$..."},
+  {"email":"bob@example.com","passwordHash":"pbkdf2$100000$..."}
+]' | npx wrangler secret put AUTH_USERS_JSON
+```
+
+To **add or remove a user** you must `wrangler secret put AUTH_USERS_JSON`
+again with the *full* updated array — there is no per-record patch.
+
+**`AUTH_COOKIE_SECRET` rotation** (e.g. on suspected session compromise or
+quarterly cadence):
+
+```bash
+# 1. Generate fresh 32-byte hex.
+NEW_SECRET=$(openssl rand -hex 32)
+
+# 2. Overwrite the secret.
+printf '%s' "$NEW_SECRET" | npx wrangler secret put AUTH_COOKIE_SECRET
+
+# 3. Redeploy (secret takes effect for new Worker isolates).
+npm run deploy:api
+```
+
+Rotation invalidates **every** signed cookie, forcing all dashboard users to
+log in again. This is the intended kill-switch for compromised sessions; do
+not rotate during a busy operating window unless you mean to log everyone
+out.
+
 ## 10. Smoke test
 
 Visit `https://isa-web.theperry.group/` (primary) or
@@ -220,25 +286,50 @@ Visit `https://isa-web.theperry.group/` (primary) or
    (or after the 15-minute monitor window expires), the row will move to
    `resolved` (or `stale`).
 
-## Scheduled `transfer_events` backfill (D1 only; no FUB)
+## 12. Background jobs (cron triggers)
 
-The Worker runs a **second** cron (`0 12 * * *` UTC, see `apps/api/wrangler.toml`
-`[triggers] crons`) that calls
-[`runScheduledTeBackfill`](apps/api/src/cron/backfillTransferEventsScheduled.ts).
-It materializes missing `transfer_events` for KPI successes already in
-`tag_event_log` (same cohort as manual
-`POST /api/admin/backfill-transfer-events-from-log`).
+`apps/api/wrangler.toml` declares cron triggers under `[triggers] crons`:
+
+| Cron expression | Job | Handler | Purpose |
+| --- | --- | --- | --- |
+| `* * * * *` (every minute) | `sweepMonitoring` | [apps/api/src/cron/sweepMonitoring.ts](apps/api/src/cron/sweepMonitoring.ts) | Polls `transfer_events` rows in `monitoring` status; resolves to an agent or marks `stale` after the monitor window. |
+| `* * * * *` (minute === 7) | `sweepFunnelOutcomes` | [apps/api/src/cron/sweepFunnelOutcomes.ts](apps/api/src/cron/sweepFunnelOutcomes.ts) | Hourly safety-net delta against FUB `/appointments` and `/deals` to catch dropped webhooks. Bounded (max 500 rows each). |
+| `0 12 * * *` (daily 12:00 UTC) | `runScheduledTeBackfill` | [apps/api/src/cron/backfillTransferEventsScheduled.ts](apps/api/src/cron/backfillTransferEventsScheduled.ts) | D1-only gap fill for `transfer_events` from `tag_event_log`. Same cohort as manual `POST /api/admin/backfill-transfer-events-from-log`. **Does not consume FUB API quota.** |
+
+**Concurrency / overlap:** Cloudflare's scheduled trigger guarantee is
+**at-most-once per scheduled instant** per Worker. There is no in-Worker
+distributed mutex; if a sweep runs longer than the next slot, the next
+invocation simply does its own pass over a fresh `listDueMonitoring`
+window. Each cron handler is bounded (`MAX_PER_RUN = 50` for monitoring,
+500 for funnel outcomes, `TE_BACKFILL_MAX_INSERTS_PER_RUN` for TE), so a
+slow run cannot exhaust the Worker CPU budget for the next one.
+
+### TE backfill enable / runtime knobs
 
 | Var | Role |
 | --- | --- |
-| `TE_BACKFILL_SCHEDULED_ENABLED` | Must be `"true"` to run. Default shipped `false` until you enable. |
+| `TE_BACKFILL_SCHEDULED_ENABLED` | Must be `"true"` to run. Default shipped `false` until you verify. |
 | `TE_BACKFILL_WINDOW_DAYS` | Rolling lookback (default `35`). |
 | `TE_BACKFILL_MAX_INSERTS_PER_RUN` | Cap per run (default `400`); remaining gaps wait for the next day. |
 
-- Skipped when `ENVIRONMENT=development` (e.g. local `wrangler dev` with that var).
+- Skipped when `ENVIRONMENT=development` (local `wrangler dev`).
 - Logs one JSON line per run (`job: te_backfill_scheduled`); use
   `npx wrangler tail` after setting `TE_BACKFILL_SCHEDULED_ENABLED=true`.
-- Does **not** consume Follow Up Boss API quota.
+
+## 13. Manager dashboard — D1-only backfill scripts (no FUB quota)
+
+Run from `apps/api` after **`migrate:remote`** and a Worker deploy. All scripts default to **dry-run**
+(print counts / config only); pass **`--apply`** to write. Remote D1 is the default (`wrangler d1 execute --remote`);
+use **`--local`** where supported for Miniflare.
+
+| npm script | Purpose |
+| --- | --- |
+| `npm run backfill:leads-first-call -- --days=365 --apply` | Sets `leads.first_call_time` from earliest call per person when **NULL**. |
+| `npm run backfill:hourly-stats -- --days=90 --apply` | Rebuilds `hourly_stats` from `calls` + `transfer_events` (Denver hour buckets; conversation threshold from `settings.minCallDurationSeconds`). |
+| `npm run seed:dashboard-counters -- --days=90 --apply` | Upserts `dashboard_counters` snapshot metrics for the window. |
+| `npm run backfill:appointment-attendance -- --apply` | Loops **`POST /api/manager/infer-appointments`** until idle (100 rows/call). Set **`AUTH_DEV_COOKIE`** in **`apps/api/.dev.vars`** (full cookie header value) or pass **`--cookie=`**. Optional **`API_BASE_URL`** (default production Pages origin). |
+
+Recommended order for go-live: **leads-first-call → hourly-stats → dashboard-counters → appointment-attendance**, then reload **`/manager`** and walk the verification matrix in **[AUDIT_REPORT_MANAGER_AREA.md](AUDIT_REPORT_MANAGER_AREA.md)** / audit remediation plan.
 
 ## Troubleshooting
 

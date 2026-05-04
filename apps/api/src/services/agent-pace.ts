@@ -13,7 +13,7 @@
 import type { Env } from "../env.js";
 import type { TrendDirection } from "@fub-isa/shared/types";
 import { countsToDailyPace } from "@fub-isa/shared/normalization";
-import { bucketKey, enumerateBuckets, type Granularity } from "../lib/buckets.js";
+import { bucketKey, DEFAULT_APP_TZ, enumerateBuckets, type Granularity } from "../lib/buckets.js";
 import { classifyTrend, olsTrend, rollingMean, type Numlike } from "../lib/series.js";
 import { loadSettings } from "./settings.js";
 
@@ -37,7 +37,7 @@ export async function computeAgentPace(
 ): Promise<{ buckets: string[]; rows: AgentPaceRow[] }> {
   const { fromIso, toIso, granularity } = input;
   const filterIsaIds = (input.isaIds ?? []).filter((id) => Number.isFinite(id));
-  const tz = env.APP_TZ || "UTC";
+  const tz = env.APP_TZ || DEFAULT_APP_TZ;
   const settings = await loadSettings(env);
   const smoothingWindow =
     granularity === "hour"

@@ -4,6 +4,7 @@ import { Db } from "../services/d1.js";
 import { FubClient, type FubDeal } from "../services/fub.js";
 import { nowIso } from "../lib/time.js";
 import { verifyFubSignature } from "./verify.js";
+import { deferWebhookWork } from "./handlers.js";
 
 interface FubWebhookPayload {
   eventId?: string;
@@ -176,19 +177,30 @@ export async function handleAppointmentsCreated(
   if (!parsed.ok) return c.json({ error: parsed.reason }, parsed.status as 400 | 401);
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "appointmentsCreated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "appointmentsCreated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("appointmentsCreated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
   const ids = Array.isArray(body.resourceIds) ? body.resourceIds : [];
   const fub = new FubClient(c.env);
-  const result = await settleAll("appointmentsCreated", ids, (id) =>
-    ingestAppointment(c.env, db, fub, id),
+  deferWebhookWork(
+    c,
+    "appointmentsCreated",
+    settleAll("appointmentsCreated", ids, (id) =>
+      ingestAppointment(c.env, db, fub, id),
+    ).then((r) => console.log("appointmentsCreated processed", r)),
   );
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }
 
 export async function handleAppointmentsUpdated(
@@ -198,19 +210,30 @@ export async function handleAppointmentsUpdated(
   if (!parsed.ok) return c.json({ error: parsed.reason }, parsed.status as 400 | 401);
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "appointmentsUpdated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "appointmentsUpdated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("appointmentsUpdated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
   const ids = Array.isArray(body.resourceIds) ? body.resourceIds : [];
   const fub = new FubClient(c.env);
-  const result = await settleAll("appointmentsUpdated", ids, (id) =>
-    ingestAppointment(c.env, db, fub, id),
+  deferWebhookWork(
+    c,
+    "appointmentsUpdated",
+    settleAll("appointmentsUpdated", ids, (id) =>
+      ingestAppointment(c.env, db, fub, id),
+    ).then((r) => console.log("appointmentsUpdated processed", r)),
   );
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }
 
 export async function handleDealsCreated(
@@ -220,19 +243,30 @@ export async function handleDealsCreated(
   if (!parsed.ok) return c.json({ error: parsed.reason }, parsed.status as 400 | 401);
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "dealsCreated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "dealsCreated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("dealsCreated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
   const ids = Array.isArray(body.resourceIds) ? body.resourceIds : [];
   const fub = new FubClient(c.env);
-  const result = await settleAll("dealsCreated", ids, (id) =>
-    ingestDeal(c.env, db, fub, id),
+  deferWebhookWork(
+    c,
+    "dealsCreated",
+    settleAll("dealsCreated", ids, (id) => ingestDeal(c.env, db, fub, id)).then((r) =>
+      console.log("dealsCreated processed", r),
+    ),
   );
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }
 
 export async function handleDealsUpdated(
@@ -242,19 +276,30 @@ export async function handleDealsUpdated(
   if (!parsed.ok) return c.json({ error: parsed.reason }, parsed.status as 400 | 401);
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "dealsUpdated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "dealsUpdated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("dealsUpdated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
   const ids = Array.isArray(body.resourceIds) ? body.resourceIds : [];
   const fub = new FubClient(c.env);
-  const result = await settleAll("dealsUpdated", ids, (id) =>
-    ingestDeal(c.env, db, fub, id),
+  deferWebhookWork(
+    c,
+    "dealsUpdated",
+    settleAll("dealsUpdated", ids, (id) => ingestDeal(c.env, db, fub, id)).then((r) =>
+      console.log("dealsUpdated processed", r),
+    ),
   );
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }
 
 /**
@@ -271,12 +316,19 @@ export async function handlePeopleStageUpdated(
   if (!parsed.ok) return c.json({ error: parsed.reason }, parsed.status as 400 | 401);
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "peopleStageUpdated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "peopleStageUpdated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("peopleStageUpdated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
 
   const ids = Array.isArray(body.resourceIds) ? body.resourceIds : [];
@@ -287,24 +339,28 @@ export async function handlePeopleStageUpdated(
   const toStageHint =
     (body.newStage as string | null) ?? (body.stage as string | null) ?? null;
 
-  const result = await settleAll("peopleStageUpdated", ids, async (pid) => {
-    let toStage = toStageHint;
-    const fromStage = fromStageHint;
-    if (toStage == null) {
-      const person = (await fub.getPerson(pid).catch(() => null)) as
-        | { stage?: string | null }
-        | null;
-      toStage = person?.stage ?? null;
-    }
-    if (toStage == null) return;
-    await db.appendLeadStageEvent({
-      fubPersonId: pid,
-      fromStage,
-      toStage,
-      occurredAt,
-      eventId: eventId != null ? `${eventId}:${pid}` : null,
-      raw: { eventId, body },
-    });
-  });
-  return c.json({ ok: true, ...result });
+  deferWebhookWork(
+    c,
+    "peopleStageUpdated",
+    settleAll("peopleStageUpdated", ids, async (pid) => {
+      let toStage = toStageHint;
+      const fromStage = fromStageHint;
+      if (toStage == null) {
+        const person = (await fub.getPerson(pid).catch(() => null)) as
+          | { stage?: string | null }
+          | null;
+        toStage = person?.stage ?? null;
+      }
+      if (toStage == null) return;
+      await db.appendLeadStageEvent({
+        fubPersonId: pid,
+        fromStage,
+        toStage,
+        occurredAt,
+        eventId: eventId != null ? `${eventId}:${pid}` : null,
+        raw: { eventId, body },
+      });
+    }).then((r) => console.log("peopleStageUpdated processed", r)),
+  );
+  return c.json({ ok: true, queued: true });
 }

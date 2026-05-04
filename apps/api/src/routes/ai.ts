@@ -1,3 +1,13 @@
+/**
+ * `/api/ai/*` — EXPERIMENTAL. These endpoints exercise the Workers AI binding
+ * and the Cloudflare AI Gateway unified-API; they are not consumed by the
+ * production dashboard SPA. Mounted under `/api/*` so `cookieGuard` already
+ * gates them. Do not promote to a user-facing surface without first deciding
+ * on a rate-limit story (Workers AI calls are billed per-token).
+ *
+ * Audit AUD-2026-05-04 §B1: kept-but-marked-experimental rather than removed
+ * so AI fallbacks remain reachable for ad-hoc operator diagnostics.
+ */
 import { Hono } from "hono";
 import type { AppContext } from "../env.js";
 import { messageFromUnknown } from "../lib/errors.js";

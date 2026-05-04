@@ -1,5 +1,14 @@
 export type Granularity = "hour" | "day";
 
+/**
+ * Default IANA tz used when `env.APP_TZ` is empty / undefined. Matches the
+ * value shipped in `apps/api/wrangler.toml [vars]` so dev/preview falls back
+ * to the same calendar bucketing as production. Audit AUD-2026-05-04: every
+ * APP_TZ consumer now imports this constant so a missing binding cannot
+ * produce a `UTC`-vs-`America/Denver` mismatch between manager and ISA paths.
+ */
+export const DEFAULT_APP_TZ = "America/Denver";
+
 const formatterCache = new Map<string, Intl.DateTimeFormat>();
 
 function getFormatter(

@@ -13,6 +13,7 @@ The repository root [`README.md`](../README.md) is the primary landing page (pur
 | [Runbooks](runbooks.md) | Deploy, rollback, smoke checks, incidents |
 | [Roadmap and technical debt](roadmap.md) | Maintenance, debt, and feature backlog with priorities |
 | [Glossary and onboarding](glossary-onboarding.md) | Domain terms, env vars, 3-day ramp-up |
+| [Janus Chrome extension (spec)](readme-janus-extension.md) | Planned MV3 extension: ISA disposition enforcement, FUB overlay, proposed `/api/janus/*` contract with Hephaestus |
 
 ## Related repo docs
 

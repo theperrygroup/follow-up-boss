@@ -17,11 +17,9 @@ import {
 } from "recharts";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
+import { useSettings } from "../lib/settings.js";
 
 const POLL_MS = 15_000;
-/** Default per-ISA daily transfer goal for badge highlighting. */
-const ISA_DAILY_TRANSFER_GOAL = 4;
-const TRANSFER_GAUGE_TARGET = 20;
 
 type Overview = Awaited<ReturnType<typeof api.manager.overview>>;
 type LbRow = Awaited<
@@ -288,6 +286,10 @@ function SourceDotShape(props: {
 }
 
 export function ManagerDashboard() {
+  const { settings } = useSettings();
+  const isaDailyTransferGoal = settings.managerTargets.isaDailyTransferGoal;
+  const teamDailyTransferTarget = settings.managerTargets.teamDailyTransferTarget;
+
   const [overview, setOverview] = useState<Overview | null>(null);
   const [leaderboard, setLeaderboard] = useState<LbRow[]>([]);
   const [funnel, setFunnel] = useState<FunnelResp | null>(null);
@@ -523,13 +525,18 @@ export function ManagerDashboard() {
           <div
             className={`rounded-xl border border-slate-800 bg-slate-900/60 p-4 ${loading && !overview ? "animate-pulse" : ""}`}
           >
-            <p className="text-xs uppercase tracking-wide text-slate-500">
+            <abbr
+              className="block cursor-help text-xs uppercase tracking-wide text-slate-500 no-underline"
+              title={
+                "Raw count of transfer_events today (D1). This is not the same as ISA-successful tag tallies used elsewhere on the pace chart—compare side-by-side before inferring funnel health."
+              }
+            >
               Transfers today
-            </p>
+            </abbr>
             {overview ? (
               <TransferTargetGauge
                 transfers={overview.transfers}
-                target={TRANSFER_GAUGE_TARGET}
+                target={teamDailyTransferTarget}
               />
             ) : (
               <div className="mt-2 h-28 rounded bg-slate-800/80" />
@@ -628,7 +635,7 @@ export function ManagerDashboard() {
                           {row.conversations}
                         </td>
                         <td className="px-2 py-2">
-                          {row.transfers >= ISA_DAILY_TRANSFER_GOAL ? (
+                          {row.transfers >= isaDailyTransferGoal ? (
                             <span className="rounded-full bg-emerald-900/60 px-2 py-0.5 text-xs font-medium text-emerald-300">
                               {row.transfers}
                             </span>

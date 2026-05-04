@@ -75,24 +75,37 @@ app.get("/api/auth/me", meHandler);
 
 let warnedAccessDisabled = false;
 let warnedCookieAuthDisabled = false;
+// Per-isolate counter incremented for every `/api/*` request that succeeds
+// while `cookieGuard` is in self-disabled mode in production. We log the
+// running count on every request so a wide-open production deploy is loud
+// and durable in `wrangler tail` (not just a one-shot warning at boot).
+let wideOpenRequestCount = 0;
 app.use("/api/*", async (c, next) => {
-  if (c.env.ENVIRONMENT === "production") {
+  const isProd = c.env.ENVIRONMENT === "production";
+  const cookieAuthDisabled =
+    !c.env.AUTH_COOKIE_SECRET || !c.env.AUTH_USERS_JSON;
+  if (isProd) {
     if (
       !warnedAccessDisabled &&
       (!c.env.CF_ACCESS_TEAM_DOMAIN || !c.env.CF_ACCESS_AUD)
     ) {
       warnedAccessDisabled = true;
       console.warn(
-        "Access guard disabled: CF_ACCESS_TEAM_DOMAIN / CF_ACCESS_AUD not set.",
+        "accessGuard self-disabled: CF_ACCESS_TEAM_DOMAIN / CF_ACCESS_AUD not set (intentional kill-switch shape; see DEPLOY.md §9).",
       );
     }
-    if (
-      !warnedCookieAuthDisabled &&
-      (!c.env.AUTH_COOKIE_SECRET || !c.env.AUTH_USERS_JSON)
-    ) {
+    if (!warnedCookieAuthDisabled && cookieAuthDisabled) {
       warnedCookieAuthDisabled = true;
-      console.warn(
-        "Cookie auth disabled: AUTH_COOKIE_SECRET / AUTH_USERS_JSON not set. /api/* is wide open.",
+      // console.error so the line shows up under any tail format and any
+      // alerting rule keyed on level=error fires on accidental wide-open.
+      console.error(
+        "cookieGuard self-disabled in production: AUTH_COOKIE_SECRET / AUTH_USERS_JSON not set. /api/* IS WIDE OPEN. Set both via `wrangler secret put` and redeploy. See DEPLOY.md §9a-§9b.",
+      );
+    }
+    if (cookieAuthDisabled) {
+      wideOpenRequestCount += 1;
+      console.error(
+        `cookieGuard self-disabled: serving ${c.req.method} ${c.req.path} unauthenticated (count=${wideOpenRequestCount}).`,
       );
     }
   }

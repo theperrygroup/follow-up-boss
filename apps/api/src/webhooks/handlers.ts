@@ -22,6 +22,27 @@ export interface FubWebhookPayload {
   [key: string]: unknown;
 }
 
+/**
+ * Queue post-response work on the Workers `ExecutionContext.waitUntil`. Falls back
+ * to a floating promise when `executionCtx` is absent (e.g. bare `Context`
+ * construction in Vitest) so unit tests that only exercise `readSignedPayload`
+ * paths stay green.
+ */
+export function deferWebhookWork(
+  c: Context<AppContext>,
+  label: string,
+  promise: Promise<unknown>,
+): void {
+  const wrapped = promise.catch((err) =>
+    console.error(`${label} background failed`, err),
+  );
+  try {
+    c.executionCtx.waitUntil(wrapped);
+  } catch {
+    void wrapped;
+  }
+}
+
 export async function settleAll<T>(
   label: string,
   ids: T[],
@@ -81,12 +102,19 @@ export async function handlePeopleTagsCreated(
 
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "peopleTagsCreated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "peopleTagsCreated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("peopleTagsCreated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
 
   const occurredAt = body.eventCreated ?? nowIso();
@@ -94,11 +122,15 @@ export async function handlePeopleTagsCreated(
   const personIds = Array.isArray(body.resourceIds) ? body.resourceIds : [];
   const fub = new FubClient(c.env);
 
-  const result = await settleAll("peopleTagsCreated", personIds, (pid) =>
-    processPersonTagsChange(c.env, db, fub, pid, occurredAt, eventId),
+  deferWebhookWork(
+    c,
+    "peopleTagsCreated",
+    settleAll("peopleTagsCreated", personIds, (pid) =>
+      processPersonTagsChange(c.env, db, fub, pid, occurredAt, eventId),
+    ).then((r) => console.log("peopleTagsCreated processed", r)),
   );
 
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }
 
 export async function processPersonTagsChange(
@@ -209,23 +241,34 @@ export async function handlePeopleUpdated(
 
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "peopleUpdated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "peopleUpdated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("peopleUpdated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
 
   const occurredAt = body.eventCreated ?? nowIso();
   const personIds = Array.isArray(body.resourceIds) ? body.resourceIds : [];
   const fub = new FubClient(c.env);
 
-  const result = await settleAll("peopleUpdated", personIds, (pid) =>
-    maybeResolveTransfer(db, fub, pid, occurredAt),
+  deferWebhookWork(
+    c,
+    "peopleUpdated",
+    settleAll("peopleUpdated", personIds, (pid) =>
+      maybeResolveTransfer(db, fub, pid, occurredAt),
+    ).then((r) => console.log("peopleUpdated processed", r)),
   );
 
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }
 
 async function maybeResolveTransfer(
@@ -343,22 +386,33 @@ export async function handleCallsCreated(
 
   const { body, signatureOk } = parsed;
   const db = new Db(c.env);
-  const dedup = await db.logWebhook({
-    event: "callsCreated",
-    eventId: body.eventId ?? null,
-    signatureOk,
-    body,
-  });
+
+  let dedup: { duplicate: boolean };
+  try {
+    dedup = await db.logWebhook({
+      event: "callsCreated",
+      eventId: body.eventId ?? null,
+      signatureOk,
+      body,
+    });
+  } catch (err) {
+    console.error("callsCreated logWebhook failed", err);
+    dedup = { duplicate: false };
+  }
   if (dedup.duplicate) return c.json({ ok: true, deduplicated: true });
 
   const callIds = Array.isArray(body.resourceIds) ? body.resourceIds : [];
   const fub = new FubClient(c.env);
 
-  const result = await settleAll("callsCreated", callIds, (id) =>
-    ingestCall(db, fub, id),
+  deferWebhookWork(
+    c,
+    "callsCreated",
+    settleAll("callsCreated", callIds, (id) => ingestCall(db, fub, id)).then((r) =>
+      console.log("callsCreated processed", r),
+    ),
   );
 
-  return c.json({ ok: true, ...result });
+  return c.json({ ok: true, queued: true });
 }
 
 async function ingestCall(

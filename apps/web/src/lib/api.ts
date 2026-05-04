@@ -35,6 +35,22 @@ function httpStatusLine(res: Response): string {
   return `${res.status} ${res.statusText}`.replace(/\s+$/, "");
 }
 
+/**
+ * Session expired or cookie rejected on a gated `/api/*` call — send the user
+ * back to `/` so {@link AuthGate} renders login instead of leaving widgets in a
+ * perpetual error state. Skips `/api/auth/me` (anonymous probe) and
+ * `/api/auth/login` (invalid-credentials responses).
+ */
+async function maybeRedirectUnauthorized(
+  apiPath: string,
+  res: Response,
+): Promise<void> {
+  if (res.status !== 401 || typeof window === "undefined") return;
+  const base = apiPath.split("?")[0] ?? apiPath;
+  if (base === "/api/auth/login" || base === "/api/auth/me") return;
+  window.location.assign("/");
+}
+
 /** Prefer JSON `error` / `message` from the Worker when the response is not ok. */
 async function httpErrorMessage(res: Response): Promise<string> {
   const base = httpStatusLine(res);
@@ -58,6 +74,7 @@ async function httpErrorMessage(res: Response): Promise<string> {
 async function get<T>(path: string): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, FETCH_OPTS);
   if (!res.ok) {
+    await maybeRedirectUnauthorized(path, res);
     throw new Error(await httpErrorMessage(res));
   }
   return (await res.json()) as T;
@@ -71,6 +88,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
+    await maybeRedirectUnauthorized(path, res);
     throw new Error(await httpErrorMessage(res));
   }
   if (res.status === 204) {
@@ -167,11 +185,10 @@ export const api = {
     if (opts.isaIds && opts.isaIds.length > 0) {
       sp.set("isaIds", opts.isaIds.join(","));
     }
-    const res = await fetch(
-      `${API_BASE}/api/stats/transfer-events/export.csv?${sp.toString()}`,
-      FETCH_OPTS,
-    );
+    const csvPath = `/api/stats/transfer-events/export.csv?${sp.toString()}`;
+    const res = await fetch(`${API_BASE}${csvPath}`, FETCH_OPTS);
     if (!res.ok) {
+      await maybeRedirectUnauthorized(csvPath, res);
       throw new Error(await httpErrorMessage(res));
     }
 
