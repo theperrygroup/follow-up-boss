@@ -23,18 +23,63 @@ export function d1ExecuteJson(sql, opts = {}) {
       cwd: API_ROOT,
       encoding: "utf8",
       maxBuffer: 100 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(`wrangler d1 execute failed: ${msg}`);
   }
-  const trimmed = stdout.trim();
-  const start = trimmed.lastIndexOf("[");
-  const end = trimmed.lastIndexOf("]");
-  if (start === -1 || end === -1 || end <= start) {
-    throw new Error(`unexpected wrangler stdout (no JSON array): ${trimmed.slice(0, 400)}`);
+  return parseWranglerJsonStdout(stdout);
+}
+
+/**
+ * Wrangler 3.x mixes its deprecation banner into stdout. The actual `--json`
+ * payload is the LAST balanced top-level `[...]` document in the buffer.
+ * Walk from the end, count `]` vs `[` ignoring strings, and slice once both
+ * counters meet at zero.
+ * @param {string} raw
+ */
+export function parseWranglerJsonStdout(raw) {
+  const text = raw.replace(/\r\n/g, "\n");
+  const end = text.lastIndexOf("]");
+  if (end === -1) {
+    throw new Error(`unexpected wrangler stdout (no closing bracket): ${text.slice(0, 400)}`);
   }
-  return JSON.parse(trimmed.slice(start, end + 1));
+  let depth = 0;
+  let inString = false;
+  let escape = false;
+  let start = -1;
+  for (let i = end; i >= 0; i--) {
+    const ch = text[i];
+    if (escape) {
+      escape = false;
+      continue;
+    }
+    if (inString) {
+      if (ch === "\\") {
+        escape = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === "]") depth++;
+    else if (ch === "[") {
+      depth--;
+      if (depth === 0) {
+        start = i;
+        break;
+      }
+    }
+  }
+  if (start === -1) {
+    throw new Error(`unexpected wrangler stdout (no balanced JSON array): ${text.slice(0, 400)}`);
+  }
+  return JSON.parse(text.slice(start, end + 1));
 }
 
 /** @param {unknown} parsed */
