@@ -387,5 +387,27 @@ async function ingestCall(
     recordingUrl: call.recordingUrl ?? null,
     raw: call,
   });
+
+  try {
+    const t = new Date(calledAt).getTime();
+    if (Number.isFinite(t)) {
+      await db.setLeadFirstCallTimeIfUnset(personId, Math.floor(t / 1000));
+    }
+  } catch (err) {
+    console.error("callsCreated: first_call_time side-effect failed", err);
+  }
+
+  const isaUserId = typeof call.userId === "number" ? call.userId : null;
+  if (!call.isIncoming && isaUserId != null) {
+    try {
+      await db.incrementHourlyStatsFromOutboundCall({
+        calledAtIso: calledAt,
+        isaUserId,
+        durationSeconds: call.duration ?? 0,
+      });
+    } catch (err) {
+      console.error("callsCreated: hourly_stats rollup failed", err);
+    }
+  }
 }
 

@@ -376,4 +376,90 @@ export const api = {
       return request("PUT", "/api/settings", patch);
     },
   },
+  manager: {
+    overview(): Promise<{
+      dials: number;
+      dials_yesterday: number;
+      conversations: number;
+      transfers: number;
+      speed_to_lead_seconds_avg: number | null;
+      total_talk_time_seconds: number;
+      connect_rate_percent: number | null;
+      window: { from: string; to_exclusive: string };
+    }> {
+      return get("/api/manager/overview");
+    },
+    leaderboard(): Promise<{
+      rows: Array<{
+        isa_id: number;
+        name: string | null;
+        dials: number;
+        conversations: number;
+        transfers: number;
+        talk_time_seconds: number;
+        connect_rate: number;
+        transfer_rate: number;
+        last_activity_at: string | null;
+      }>;
+      window: { from: string; to_exclusive: string };
+    }> {
+      return get("/api/manager/leaderboard");
+    },
+    funnel(): Promise<{
+      primary: Array<{
+        key: string;
+        count: number;
+        pct_to_next: number | null;
+      }>;
+      informational: Array<{ key: string; count: number }>;
+      window: { from: string; to_exclusive: string };
+    }> {
+      return get("/api/manager/funnel");
+    },
+    channels(): Promise<{
+      rows: Array<{
+        isa_id: number;
+        name: string | null;
+        calls: number;
+        sms: number;
+        email: number;
+      }>;
+      team_sms_response_rate?: number | null;
+      window: { from: string; to_exclusive: string };
+    }> {
+      return get("/api/manager/channels");
+    },
+    hourly(isaId?: number): Promise<{
+      hours: Array<{
+        hour_bucket: string;
+        dials: number;
+        conversations: number;
+        transfers: number;
+        talk_time_seconds: number;
+      }>;
+      source: string;
+      isa_id: number | null;
+      window: { from: string; to_exclusive: string };
+    }> {
+      const q =
+        isaId != null && Number.isFinite(isaId)
+          ? `?isa_id=${encodeURIComponent(String(isaId))}`
+          : "";
+      return get(`/api/manager/hourly${q}`);
+    },
+    sources(): Promise<{
+      rows: Array<{
+        source: string;
+        dials: number;
+        conversations: number;
+        transfers: number;
+      }>;
+      window: { from: string; to_exclusive: string };
+    }> {
+      return get("/api/manager/sources");
+    },
+    inferAppointments(): Promise<{ processed: number; showed: number; noShow: number }> {
+      return request("POST", "/api/manager/infer-appointments");
+    },
+  },
 };

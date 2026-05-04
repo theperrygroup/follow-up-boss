@@ -53,31 +53,43 @@ function textMsgOccurredAt(msg: FubTextMessage): string {
 }
 
 async function ingestOutboundEmail(db: Db, fub: FubClient, eventId: number): Promise<void> {
-  const ev = await fub.getEvent(eventId);
-  if (!isOutboundEmailEvent(ev)) return;
-  const userId = typeof ev.userId === "number" ? ev.userId : null;
-  if (userId == null) return;
-  await db.insertIsaOutboundMessage({
-    channel: "email",
-    fubResourceId: ev.id ?? eventId,
-    isaUserId: userId,
-    occurredAt: eventOccurredAt(ev),
-    raw: ev,
-  });
+  try {
+    const ev = await fub.getEvent(eventId);
+    if (!isOutboundEmailEvent(ev)) return;
+    const userId = typeof ev.userId === "number" ? ev.userId : null;
+    if (userId == null) return;
+    await db.insertIsaOutboundMessage({
+      channel: "email",
+      fubResourceId: ev.id ?? eventId,
+      isaUserId: userId,
+      occurredAt: eventOccurredAt(ev),
+      raw: ev,
+      direction: "outbound",
+      userId,
+    });
+  } catch (err) {
+    console.error("emailsCreated: ingestOutboundEmail side-effect failed", err);
+  }
 }
 
 async function ingestOutboundSms(db: Db, fub: FubClient, msgId: number): Promise<void> {
-  const msg = await fub.getTextMessage(msgId);
-  if (msg.isIncoming === true) return;
-  const userId = typeof msg.userId === "number" ? msg.userId : null;
-  if (userId == null) return;
-  await db.insertIsaOutboundMessage({
-    channel: "sms",
-    fubResourceId: msg.id ?? msgId,
-    isaUserId: userId,
-    occurredAt: textMsgOccurredAt(msg),
-    raw: msg,
-  });
+  try {
+    const msg = await fub.getTextMessage(msgId);
+    if (msg.isIncoming === true) return;
+    const userId = typeof msg.userId === "number" ? msg.userId : null;
+    if (userId == null) return;
+    await db.insertIsaOutboundMessage({
+      channel: "sms",
+      fubResourceId: msg.id ?? msgId,
+      isaUserId: userId,
+      occurredAt: textMsgOccurredAt(msg),
+      raw: msg,
+      direction: "outbound",
+      userId,
+    });
+  } catch (err) {
+    console.error("textMessagesCreated: ingestOutboundSms side-effect failed", err);
+  }
 }
 
 export async function handleEmailsCreated(c: Context<AppContext>): Promise<Response> {

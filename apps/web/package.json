@@ -18,6 +18,7 @@
     "@fub-isa/shared": "*",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-router-dom": "^7.14.2",
     "recharts": "^2.15.0"
   },
   "devDependencies": {

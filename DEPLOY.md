@@ -136,17 +136,30 @@ After deploy, send a test outbound email and SMS in FUB and confirm D1 rows in
 
 ## 8. Build & deploy the dashboard (Pages)
 
-The dashboard calls the Worker **cross-origin via CORS**. Set the API base URL
-the SPA bakes in:
+### Production (same-origin on `isa-web.theperry.group`)
+
+Ship **[`apps/web/.env.production`](apps/web/.env.production)** with **`VITE_API_BASE_URL=`** (empty). The browser then calls **`/api/*`** on the **same host** as the SPA; [`apps/api/wrangler.toml`](apps/api/wrangler.toml) binds the Worker to **`isa-web.theperry.group/api/*`** (`[[routes]]` on zone **`theperry.group`**), so the HttpOnly auth cookie and **`credentials: "include"`** work without CORS.
+
+Webhooks continue to target **`https://fub-isa-api.<sub>.workers.dev`** (see §7); only dashboard traffic uses the custom-domain `/api/*` route.
+
+### Pages preview / `*.pages.dev` fallback
+
+[`apps/web/public/_redirects`](apps/web/public/_redirects) proxies **`/api/*`**, **`/webhooks/*`**, and **`/healthz`** to the deployed Worker URL with **`200`** so the SPA stays same-origin relative URLs while preview hosts proxy API traffic. Adjust the Worker hostname in `_redirects` if your Workers subdomain differs. A final **`/* → /index.html 200`** line preserves SPA routing for routes such as **`/manager`**.
+
+### Optional: explicit API URL (local or alternate hosting)
+
+If you run the SPA on an origin **without** the Worker route or `_redirects` proxy, set a full Worker base URL at build time:
 
 ```bash
-# apps/web/.env.production
+# apps/web/.env.production (alternate layouts only)
 VITE_API_BASE_URL=https://fub-isa-api.<sub>.workers.dev
 ```
 
-Optional: set **`VITE_FUB_APP_BASE`** (e.g. `https://yourteam.followupboss.com`) so in-app “Open in FUB” links target the correct FUB web hostname. When unset, the SPA uses the same default host as before.
+The client sends **`credentials: "include"`**; cross-origin setups require correct CORS on the Worker.
 
-Then build and deploy:
+Optional: set **`VITE_FUB_APP_BASE`** (e.g. `https://yourteam.followupboss.com`) so in-app “Open in FUB” links target the correct FUB web hostname.
+
+### Build and deploy
 
 ```bash
 npm run build:web
@@ -154,12 +167,6 @@ npm run deploy:web
 ```
 
 (First-time only: when prompted, accept the project name `fub-isa-web`.)
-
-`apps/web/public/_redirects` is intentionally a no-op today: Pages on
-`*.pages.dev` (or on a custom domain in a different zone from the Worker)
-cannot proxy `_redirects 200` to a Worker on `*.workers.dev` — see the
-2026-04-25 entry in `memory-bank/decisions.md`. The file is preserved for a
-future same-origin setup where the Worker is also on `theperry.group`.
 
 ## 9. Authentication / Cloudflare Access
 

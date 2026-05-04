@@ -6,6 +6,19 @@ from follow_up_boss.people import People
 
 
 @pytest.mark.unit
+def test_list_people_calls_get_with_people_segment(mock_client: Any) -> None:
+    """Regression guard: list people must stay mapped to GET …/people (AUD-019)."""
+    people_api = People(mock_client)
+    mock_client._get.return_value = {"people": []}
+
+    people_api.list_people({"limit": 1})
+
+    mock_client._get.assert_called_once()
+    call_args = mock_client._get.call_args
+    assert call_args[0][0] == "people"
+
+
+@pytest.mark.unit
 def test_list_people_consistent_shape_without_metadata(mock_client: Any) -> None:
     people_api = People(mock_client)
 

@@ -7,6 +7,7 @@ import { eventsRoute } from "./routes/events.js";
 import { aiRoute } from "./routes/ai.js";
 import { adminRoute } from "./routes/admin.js";
 import { settingsRoute } from "./routes/settings.js";
+import { managerRoute } from "./routes/manager.js";
 import {
   handleCallsCreated,
   handlePeopleTagsCreated,
@@ -114,6 +115,7 @@ app.route("/api/events", eventsRoute);
 app.route("/api/ai", aiRoute);
 app.route("/api/admin", adminRoute);
 app.route("/api/settings", settingsRoute);
+app.route("/api/manager", managerRoute);
 
 export default {
   fetch: app.fetch,

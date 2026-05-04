@@ -2,6 +2,7 @@ import type { Env } from "../env.js";
 import type { FubPerson } from "./fub.js";
 import { normalizeTagListForStorage, type IsaTag } from "@fub-isa/shared/tags";
 import type { TransferQaStatus } from "@fub-isa/shared/types";
+import { bucketKey } from "../lib/buckets.js";
 import { isoPlusMinutes } from "../lib/time.js";
 
 export class Db {
@@ -96,9 +97,10 @@ export class Db {
       }
     }
 
+    const createdAtUnix = Math.floor(Date.now() / 1000);
     await this.env.DB.prepare(
-      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
        ON CONFLICT(fub_person_id) DO UPDATE SET
          phone = COALESCE(excluded.phone, leads.phone),
          email = COALESCE(excluded.email, leads.email),
@@ -107,7 +109,8 @@ export class Db {
          lead_url = COALESCE(excluded.lead_url, leads.lead_url),
          last_seen_assigned_user_id = excluded.last_seen_assigned_user_id,
          tag_state_json = excluded.tag_state_json,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at,
+         created_at = COALESCE(leads.created_at, excluded.created_at)`,
     )
       .bind(
         person.id,
@@ -118,6 +121,7 @@ export class Db {
         leadUrl,
         assignedUserId,
         JSON.stringify(currentTags),
+        createdAtUnix,
       )
       .run();
 
@@ -146,9 +150,10 @@ export class Db {
     const assignedUserId =
       typeof person.assignedUserId === "number" ? person.assignedUserId : null;
 
+    const createdAtUnix = Math.floor(Date.now() / 1000);
     await this.env.DB.prepare(
-      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
        ON CONFLICT(fub_person_id) DO UPDATE SET
          phone = COALESCE(excluded.phone, leads.phone),
          email = COALESCE(excluded.email, leads.email),
@@ -156,9 +161,10 @@ export class Db {
          source_id = COALESCE(excluded.source_id, leads.source_id),
          lead_url = COALESCE(excluded.lead_url, leads.lead_url),
          last_seen_assigned_user_id = excluded.last_seen_assigned_user_id,
-         updated_at = excluded.updated_at`,
+         updated_at = excluded.updated_at,
+         created_at = COALESCE(leads.created_at, excluded.created_at)`,
     )
-      .bind(person.id, phone, email, source, sourceId, leadUrl, assignedUserId)
+      .bind(person.id, phone, email, source, sourceId, leadUrl, assignedUserId, createdAtUnix)
       .run();
   }
 
@@ -329,6 +335,18 @@ export class Db {
       )
       .first<{ id: number }>();
     if (!result) throw new Error("Failed to insert transfer_events row");
+
+    if (args.isaUserId != null) {
+      try {
+        await this.incrementHourlyStatsTransfer({
+          transferredAtIso: args.transferredAt,
+          isaUserId: args.isaUserId,
+        });
+      } catch (err) {
+        console.error("hourly_stats transfer rollup failed", err);
+      }
+    }
+
     return result.id;
   }
 
@@ -463,9 +481,14 @@ export class Db {
     recordingUrl: string | null;
     raw: unknown;
   }): Promise<void> {
+    const callType = args.isIncoming ? "inbound" : "outbound";
     await this.env.DB.prepare(
-      `INSERT INTO calls (fub_call_id, fub_person_id, transfer_event_id, called_at, duration_seconds, outcome, is_incoming, recording_url, raw_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO calls (
+         fub_call_id, fub_person_id, transfer_event_id, called_at, duration_seconds,
+         outcome, is_incoming, recording_url, raw_json,
+         duration, call_type, created_at, person_id
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(fub_call_id) DO UPDATE SET
          transfer_event_id = COALESCE(excluded.transfer_event_id, calls.transfer_event_id),
          called_at = excluded.called_at,
@@ -473,7 +496,11 @@ export class Db {
          outcome = COALESCE(excluded.outcome, calls.outcome),
          is_incoming = excluded.is_incoming,
          recording_url = COALESCE(excluded.recording_url, calls.recording_url),
-         raw_json = excluded.raw_json`,
+         raw_json = excluded.raw_json,
+         duration = excluded.duration,
+         call_type = excluded.call_type,
+         created_at = excluded.created_at,
+         person_id = excluded.person_id`,
     )
       .bind(
         args.fubCallId,
@@ -485,7 +512,109 @@ export class Db {
         args.isIncoming ? 1 : 0,
         args.recordingUrl,
         JSON.stringify(args.raw),
+        args.durationSeconds,
+        callType,
+        args.calledAt,
+        args.fubPersonId,
       )
+      .run();
+  }
+
+  /** First outbound/inbound call timestamp (Unix seconds); only fills when currently NULL. */
+  async setLeadFirstCallTimeIfUnset(
+    fubPersonId: number,
+    firstCallUnixSeconds: number,
+  ): Promise<void> {
+    await this.env.DB.prepare(
+      `UPDATE leads
+       SET first_call_time = ?
+       WHERE fub_person_id = ?
+         AND first_call_time IS NULL`,
+    )
+      .bind(firstCallUnixSeconds, fubPersonId)
+      .run();
+  }
+
+  /**
+   * Latest outbound call for a person in [windowStartIso, windowEndIso] (ISO strings, inclusive bounds).
+   */
+  async findLatestOutboundCallForPersonInRange(
+    fubPersonId: number,
+    windowStartIso: string,
+    windowEndIso: string,
+  ): Promise<{ fub_call_id: number } | null> {
+    const row = await this.env.DB.prepare(
+      `SELECT fub_call_id FROM calls
+       WHERE fub_person_id = ?
+         AND (
+           call_type = 'outbound'
+           OR (call_type IS NULL AND is_incoming = 0)
+         )
+         AND called_at >= ?
+         AND called_at <= ?
+       ORDER BY called_at DESC
+       LIMIT 1`,
+    )
+      .bind(fubPersonId, windowStartIso, windowEndIso)
+      .first<{ fub_call_id: number }>();
+    return row ?? null;
+  }
+
+  async setAppointmentAttributedCall(
+    fubAppointmentId: number,
+    attributedFubCallId: number,
+  ): Promise<void> {
+    await this.env.DB.prepare(
+      `UPDATE fub_appointments
+       SET attributed_call_id = ?
+       WHERE fub_appointment_id = ?`,
+    )
+      .bind(attributedFubCallId, fubAppointmentId)
+      .run();
+  }
+
+  /**
+   * Roll up outbound calls into `hourly_stats` for manager pacing (Denver buckets).
+   * Best-effort; callers typically wrap in try/catch so webhooks stay non-fatal.
+   */
+  async incrementHourlyStatsFromOutboundCall(args: {
+    calledAtIso: string;
+    isaUserId: number;
+    durationSeconds: number;
+  }): Promise<void> {
+    const appTz = this.env.APP_TZ || "America/Denver";
+    const hourBucket = bucketKey(args.calledAtIso, "hour", appTz);
+    const conversations = args.durationSeconds >= 60 ? 1 : 0;
+    const talk = Math.max(0, Math.floor(args.durationSeconds));
+    await this.env.DB.prepare(
+      `INSERT INTO hourly_stats (hour_bucket, isa_id, dials, conversations, transfers, talk_time_seconds)
+       VALUES (?, ?, 1, ?, 0, ?)
+       ON CONFLICT(hour_bucket, isa_id) DO UPDATE SET
+         dials = hourly_stats.dials + excluded.dials,
+         conversations = hourly_stats.conversations + excluded.conversations,
+         transfers = hourly_stats.transfers,
+         talk_time_seconds = hourly_stats.talk_time_seconds + excluded.talk_time_seconds`,
+    )
+      .bind(hourBucket, args.isaUserId, conversations, talk)
+      .run();
+  }
+
+  async incrementHourlyStatsTransfer(args: {
+    transferredAtIso: string;
+    isaUserId: number;
+  }): Promise<void> {
+    const appTz = this.env.APP_TZ || "America/Denver";
+    const hourBucket = bucketKey(args.transferredAtIso, "hour", appTz);
+    await this.env.DB.prepare(
+      `INSERT INTO hourly_stats (hour_bucket, isa_id, dials, conversations, transfers, talk_time_seconds)
+       VALUES (?, ?, 0, 0, 1, 0)
+       ON CONFLICT(hour_bucket, isa_id) DO UPDATE SET
+         dials = hourly_stats.dials + excluded.dials,
+         conversations = hourly_stats.conversations + excluded.conversations,
+         transfers = hourly_stats.transfers + excluded.transfers,
+         talk_time_seconds = hourly_stats.talk_time_seconds + excluded.talk_time_seconds`,
+    )
+      .bind(hourBucket, args.isaUserId)
       .run();
   }
 
@@ -495,11 +624,20 @@ export class Db {
     isaUserId: number;
     occurredAt: string;
     raw: unknown;
+    direction?: "outbound" | "inbound";
+    /** Mirrors isa_user_id for manager queries; defaults to isaUserId. */
+    userId?: number;
   }): Promise<void> {
+    const direction = args.direction ?? "outbound";
+    const userId = args.userId ?? args.isaUserId;
     await this.env.DB.prepare(
-      `INSERT INTO isa_outbound_messages (channel, fub_resource_id, isa_user_id, occurred_at, raw_json)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(channel, fub_resource_id) DO NOTHING`,
+      `INSERT INTO isa_outbound_messages (
+         channel, fub_resource_id, isa_user_id, occurred_at, raw_json, direction, user_id
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(channel, fub_resource_id) DO UPDATE SET
+         direction = COALESCE(isa_outbound_messages.direction, excluded.direction),
+         user_id = COALESCE(isa_outbound_messages.user_id, excluded.user_id)`,
     )
       .bind(
         args.channel,
@@ -507,6 +645,8 @@ export class Db {
         args.isaUserId,
         args.occurredAt,
         JSON.stringify(args.raw),
+        direction,
+        userId,
       )
       .run();
   }

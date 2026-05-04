@@ -2,6 +2,16 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-03 — audit remediation AUD-017 / AUD-019)
+
+- **Shipped:** [`README.md`](../README.md) — documents that root **`npm test`** is **`apps/api`** Vitest only; Contributing quick path includes **`npm --workspace apps/web run test`** when touching the SPA. [`tests/test_people_shapes.py`](../tests/test_people_shapes.py) — **`test_list_people_calls_get_with_people_segment`** (AUD-019 parity guard; docstring in [`people.py`](../follow_up_boss/people.py) already referenced official List People docs). AUD-018 (`mcp_server` uvloop message) already uses **`logger.warning`** — no code change.
+
+## Reflection (2026-05-03 — ISA Manager View `/manager`)
+
+- **Shipped:** Migration [`0013_manager_dashboard.sql`](../apps/api/migrations/0013_manager_dashboard.sql); webhook side-effects ([`handlers.ts`](../apps/api/src/webhooks/handlers.ts), [`handlers-outcomes.ts`](../apps/api/src/webhooks/handlers-outcomes.ts), [`handlers-comms.ts`](../apps/api/src/webhooks/handlers-comms.ts)); [`routes/manager.ts`](../apps/api/src/routes/manager.ts) (`/api/manager/*` + infer); SPA [`App.tsx`](../apps/web/src/App.tsx) + [`AppShellNav.tsx`](../apps/web/src/components/AppShellNav.tsx) + [`ManagerDashboard.tsx`](../apps/web/src/pages/ManagerDashboard.tsx); [`api.manager`](../apps/web/src/lib/api.ts); Pages [`_redirects`](../apps/web/public/_redirects) catch-all **`/* /index.html 200`**.
+- **Follow-up shipped (same rollout):** [`d1.ts`](../apps/api/src/services/d1.ts) **`incrementHourlyStatsFromOutboundCall`** / **`incrementHourlyStatsTransfer`** — `callsCreated` outbound path + **`openTransferEvent`** (when `isa_user_id` present) upsert **`hourly_stats`** using [`bucketKey`](../apps/api/src/lib/buckets.ts) + **`APP_TZ`** (try/catch so webhooks stay 200). Lead upserts set **`leads.created_at`** on first insert via **`COALESCE(leads.created_at, excluded.created_at)`** for manager speed-to-lead.
+- **Operator:** Run **`npm run migrate:remote`** then **`deploy:api`** / **`deploy:web`** when releasing; **`dashboard_counters`** remains schema-only until a writer exists.
+
 ## Reflection (2026-05-02 — Hephaestus docs-as-code knowledge transfer)
 
 - **Shipped:** [`docs/README.md`](../docs/README.md) hub + [`architecture.md`](../docs/architecture.md), [`runbooks.md`](../docs/runbooks.md), [`roadmap.md`](../docs/roadmap.md), [`glossary-onboarding.md`](../docs/glossary-onboarding.md); [`docs/adr/README.md`](../docs/adr/README.md) and **ADR 0001–0005**; root [`CONTRIBUTING.md`](../CONTRIBUTING.md). Root [`README.md`](../README.md) — documentation index table, **Key contacts** placeholders (`<!-- TODO: VERIFY -->`), SDK features bullet aligned to sync **`requests`** default. [`DEPLOY.md`](../DEPLOY.md) prerequisites + [`package.json`](../package.json) **`engines.node: ">=24"`** aligned with CI Node **24** / npm **11**.

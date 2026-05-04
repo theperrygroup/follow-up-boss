@@ -15,6 +15,8 @@ interface FakeEnv {
 
 function makeFakeEnv(opts: {
   selectFirst?: (sql: string, params: unknown[]) => unknown | null;
+  /** When set, {@link Db} hour-bucket helpers see a stable tz (e.g. hourly_stats tests). */
+  appTz?: string;
 } = {}): FakeEnv {
   const queries: CapturedQuery[] = [];
 
@@ -50,6 +52,7 @@ function makeFakeEnv(opts: {
 
   const env = {
     DB: { prepare: (sql: string) => stmt(sql) },
+    ...(opts.appTz != null ? { APP_TZ: opts.appTz } : {}),
   } as unknown as Env;
 
   return { env, queries };
@@ -102,6 +105,16 @@ describe("Db.upsertLeadProfile (no tag_state_json clobber)", () => {
     expect(params).toContain(samplePerson.source);
     expect(params).toContain(samplePerson.assignedUserId);
   });
+
+  it("writes created_at on insert with COALESCE on conflict", async () => {
+    const { env, queries } = makeFakeEnv();
+    await new Db(env).upsertLeadProfile(samplePerson);
+    const { sql, params } = queries[0]!;
+    expect(sql).toMatch(/created_at/);
+    expect(sql).toMatch(/COALESCE\(leads\.created_at/);
+    expect(params).toHaveLength(8);
+    expect(typeof params[7]).toBe("number");
+  });
 });
 
 describe("Db.upsertLeadFromPerson (tag-aware path, regression guard)", () => {
@@ -139,5 +152,61 @@ describe("Db.upsertLeadFromPerson (tag-aware path, regression guard)", () => {
       samplePerson,
     );
     expect(previousAssignedUserId).toBe(priorAssignee);
+  });
+
+  it("includes created_at bind on tag-aware upsert insert", async () => {
+    const { env, queries } = makeFakeEnv({
+      selectFirst: () => ({
+        tag_state_json: JSON.stringify(["ISA-Viewed"]),
+        last_seen_assigned_user_id: null,
+      }),
+    });
+    await new Db(env).upsertLeadFromPerson(samplePerson);
+    const insert = queries.find((q) => /^\s*INSERT INTO leads/i.test(q.sql));
+    expect(insert?.sql).toMatch(/created_at/);
+    expect(insert?.sql).toMatch(/COALESCE\(leads\.created_at/);
+    expect(typeof insert?.params?.at(-1)).toBe("number");
+  });
+});
+
+describe("Db hourly_stats rollup helpers", () => {
+  it("incrementHourlyStatsFromOutboundCall binds bucket, isa, conversations, talk", async () => {
+    const { env, queries } = makeFakeEnv({ appTz: "America/Denver" });
+    await new Db(env).incrementHourlyStatsFromOutboundCall({
+      calledAtIso: "2026-05-03T15:30:00.000Z",
+      isaUserId: 42,
+      durationSeconds: 90,
+    });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]!.sql).toMatch(/INSERT INTO hourly_stats/);
+    const [, isaId, conv, talk] = queries[0]!.params;
+    expect(typeof queries[0]!.params[0]).toBe("string");
+    expect(isaId).toBe(42);
+    expect(conv).toBe(1);
+    expect(talk).toBe(90);
+  });
+
+  it("incrementHourlyStatsFromOutboundCall uses zero conversations when duration < 60s", async () => {
+    const { env, queries } = makeFakeEnv({ appTz: "America/Denver" });
+    await new Db(env).incrementHourlyStatsFromOutboundCall({
+      calledAtIso: "2026-05-03T15:30:00.000Z",
+      isaUserId: 1,
+      durationSeconds: 45,
+    });
+    expect(queries[0]!.params[2]).toBe(0);
+    expect(queries[0]!.params[3]).toBe(45);
+  });
+
+  it("incrementHourlyStatsTransfer binds bucket and isa only", async () => {
+    const { env, queries } = makeFakeEnv({ appTz: "America/Denver" });
+    await new Db(env).incrementHourlyStatsTransfer({
+      transferredAtIso: "2026-05-03T16:00:00.000Z",
+      isaUserId: 99,
+    });
+    expect(queries).toHaveLength(1);
+    expect(queries[0]!.sql).toMatch(/INSERT INTO hourly_stats/);
+    expect(queries[0]!.sql).toMatch(/VALUES \(\?, \?, 0, 0, 1, 0\)/);
+    expect(queries[0]!.params).toHaveLength(2);
+    expect(queries[0]!.params[1]).toBe(99);
   });
 });

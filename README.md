@@ -358,6 +358,8 @@ pip install -e ".[dev]"
 pytest
 ```
 
+At the repository root, **`npm test`** runs **Vitest for `apps/api` only** (see [`package.json`](package.json)). Run **`npm --workspace apps/web run test`** for the SPA and keep using **`pytest`** for the Python SDK (see [ISA Live Transfer Dashboard](#isa-live-transfer-dashboard) quick reference).
+
 The default pytest configuration in `pyproject.toml` includes **coverage** flags (`pytest-cov`). Install **[dev]** extras first (`pip install -e ".[dev]"` above) so `pytest` runs cleanly. If you invoke pytest without those deps, either install `pytest-cov` or override options, e.g. `pytest -o addopts=` plus marker filters as needed.
 
 ### Code Formatting
@@ -375,7 +377,7 @@ mypy follow_up_boss
 
 ## Contributing
 
-See **[`CONTRIBUTING.md`](CONTRIBUTING.md)** for branching (`origin` / `upstream`), PR checklist, CI/CD, and links to runbooks. Quick path: branch from `main`, run `pytest`, `npm run typecheck`, and `npm test`, then open a PR.
+See **[`CONTRIBUTING.md`](CONTRIBUTING.md)** for branching (`origin` / `upstream`), PR checklist, CI/CD, and links to runbooks. Quick path: branch from `main`, run `pytest`, `npm run typecheck`, **`npm test`** (API Worker Vitest), **`npm --workspace apps/web run test`** when you touch the SPA, then open a PR.
 
 ## License
 
@@ -470,7 +472,7 @@ packages/shared   # Shared TypeScript types and tag enums
 ```bash
 npm install
 npm run typecheck
-npm test
+npm test                            # Vitest (apps/api Worker only)
 npm --workspace apps/web run test   # Vitest (SPA)
 npm run dev:api    # http://localhost:8787
 npm run dev:web    # http://localhost:5173

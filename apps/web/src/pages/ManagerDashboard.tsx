@@ -1,0 +1,901 @@
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  ReferenceArea,
+  ResponsiveContainer,
+  Scatter,
+  ScatterChart,
+  Tooltip,
+  XAxis,
+  YAxis,
+  ZAxis,
+} from "recharts";
+import { api } from "../lib/api.js";
+import { getErrorMessage } from "../lib/errors.js";
+
+const POLL_MS = 15_000;
+/** Default per-ISA daily transfer goal for badge highlighting. */
+const ISA_DAILY_TRANSFER_GOAL = 4;
+const TRANSFER_GAUGE_TARGET = 20;
+
+type Overview = Awaited<ReturnType<typeof api.manager.overview>>;
+type LbRow = Awaited<
+  ReturnType<typeof api.manager.leaderboard>
+>["rows"][number];
+type FunnelResp = Awaited<ReturnType<typeof api.manager.funnel>>;
+type ChannelsResp = Awaited<ReturnType<typeof api.manager.channels>>;
+type HourlyResp = Awaited<ReturnType<typeof api.manager.hourly>>;
+type SourcesResp = Awaited<ReturnType<typeof api.manager.sources>>;
+
+type SortKey = keyof Pick<
+  LbRow,
+  | "name"
+  | "dials"
+  | "conversations"
+  | "transfers"
+  | "talk_time_seconds"
+  | "connect_rate"
+  | "transfer_rate"
+  | "last_activity_at"
+>;
+
+function formatTalkSecs(s: number): string {
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return `${h}:${m.toString().padStart(2, "0")}`;
+}
+
+function formatRelative(iso: string | null): string {
+  if (!iso) return "—";
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return "—";
+  let sec = Math.floor((Date.now() - t) / 1000);
+  if (sec < 0) sec = 0;
+  if (sec < 60) return `${sec}s ago`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 48) return `${hr}h ago`;
+  return `${Math.floor(hr / 24)}d ago`;
+}
+
+function isStaleActivity(iso: string | null, staleMinutes = 30): boolean {
+  if (!iso) return true;
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return true;
+  return Date.now() - t > staleMinutes * 60 * 1000;
+}
+
+function hourLabelFromBucket(bucket: string): string {
+  const seg = bucket.split("T")[1];
+  if (!seg) return bucket;
+  return seg.slice(0, 5);
+}
+
+/** Radial arc gauge — same strokeDasharray pattern as IsaCommunicationVolume. */
+const TransferTargetGauge = memo(function TransferTargetGauge({
+  transfers,
+  target,
+}: {
+  transfers: number;
+  target: number;
+}) {
+  const pct = target > 0 ? Math.min(1, transfers / target) : 0;
+  const pctDisplay = Math.round(pct * 100);
+  const strokeClass =
+    pctDisplay < 40
+      ? "stroke-red-500"
+      : pctDisplay < 80
+        ? "stroke-amber-400"
+        : "stroke-emerald-400";
+  const r = 22;
+  const c = 2 * Math.PI * r;
+  const dash = pct * c;
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <div className="relative flex h-[120px] w-[120px] items-center justify-center">
+        <svg width="120" height="120" viewBox="0 0 56 56" className="shrink-0">
+          <circle
+            cx="28"
+            cy="28"
+            r={r}
+            fill="none"
+            strokeWidth="4"
+            className="stroke-slate-800"
+          />
+          <circle
+            cx="28"
+            cy="28"
+            r={r}
+            fill="none"
+            strokeWidth="4"
+            strokeLinecap="round"
+            strokeDasharray={`${dash} ${c}`}
+            transform="rotate(-90 28 28)"
+            className={strokeClass}
+          />
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <span className="text-2xl font-bold tabular-nums text-slate-100">
+            {transfers}
+          </span>
+          <span className="text-[10px] uppercase tracking-wide text-slate-500">
+            / {target} goal
+          </span>
+        </div>
+      </div>
+      <span className="text-xs tabular-nums text-slate-400">{pctDisplay}%</span>
+    </div>
+  );
+});
+
+function ConnectRateBar({ rate }: { rate: number }) {
+  const pct = Math.min(100, Math.max(0, rate * 100));
+  return (
+    <div className="flex min-w-[120px] items-center gap-2">
+      <div className="h-2 w-full max-w-[100px] overflow-hidden rounded-full bg-slate-800">
+        <div
+          className="h-full rounded-full bg-sky-500"
+          style={{ width: `${pct}%` }}
+        />
+      </div>
+      <span className="shrink-0 text-xs tabular-nums text-slate-300">
+        {(rate * 100).toFixed(1)}%
+      </span>
+    </div>
+  );
+}
+
+function SmsResponseRadial({ rate }: { rate: number }) {
+  const pct = Math.min(1, Math.max(0, rate));
+  const r = 15;
+  const c = 2 * Math.PI * r;
+  const dash = pct * c;
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <svg width="56" height="56" viewBox="0 0 40 40" className="shrink-0">
+        <circle
+          cx="20"
+          cy="20"
+          r={r}
+          fill="none"
+          strokeWidth="3"
+          className="stroke-slate-800"
+        />
+        <circle
+          cx="20"
+          cy="20"
+          r={r}
+          fill="none"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeDasharray={`${dash} ${c}`}
+          transform="rotate(-90 20 20)"
+          className="stroke-emerald-400"
+        />
+      </svg>
+      <span className="text-center text-[11px] font-semibold tabular-nums text-slate-200">
+        {(pct * 100).toFixed(1)}%
+      </span>
+      <span className="text-[9px] text-slate-500">SMS reply ratio</span>
+    </div>
+  );
+}
+
+const PRIMARY_FUNNEL_LABEL: Record<string, string> = {
+  new_leads_dialed: "New leads dialed",
+  conversations: "Conversations",
+  transfers: "Transfers",
+  stage_advanced: "Stage advanced",
+};
+
+function ManagerPipelineFunnel({ funnel }: { funnel: FunnelResp }) {
+  const primary = funnel.primary;
+  const max = Math.max(1, ...primary.map((p) => p.count));
+
+  return (
+    <div className="flex flex-wrap gap-6">
+      <div className="min-w-[280px] flex-1">
+        <h3 className="mb-3 text-sm font-semibold text-slate-200">
+          ISA pipeline (today)
+        </h3>
+        <ol className="space-y-2" aria-label="Manager pipeline funnel">
+          {primary.map((stage, idx) => {
+            const ratio = stage.count / max;
+            const barWidth =
+              stage.count === 0 ? "0%" : `min(100%, max(4px, ${ratio * 100}%))`;
+            const pct =
+              stage.pct_to_next != null ? `${stage.pct_to_next.toFixed(1)}%` : "—";
+            return (
+              <li
+                key={stage.key}
+                className="grid grid-cols-[11rem_minmax(0,1fr)_4rem] items-center gap-2"
+              >
+                <div className="truncate text-xs font-medium text-slate-200">
+                  {PRIMARY_FUNNEL_LABEL[stage.key] ?? stage.key}
+                </div>
+                <div className="flex h-7 w-full items-center rounded bg-slate-800/60">
+                  <div
+                    className="relative mx-auto h-full overflow-hidden rounded bg-slate-800/60 transition-[width]"
+                    style={{ width: barWidth }}
+                  >
+                    <div className="h-full w-full bg-emerald-600/70" />
+                  </div>
+                </div>
+                <div className="text-right text-xs tabular-nums text-slate-300">
+                  {stage.count.toLocaleString()}
+                  {idx < primary.length - 1 && (
+                    <div className="text-[10px] text-slate-500">→ {pct}</div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+      <aside className="max-w-xs shrink-0 rounded-lg border border-dashed border-slate-700 bg-slate-900/40 p-3">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+          Informational only — not an ISA target
+        </p>
+        <ul className="mt-2 space-y-1 text-xs text-slate-400">
+          {funnel.informational.map((row) => (
+            <li key={row.key} className="flex justify-between gap-4">
+              <span className="text-slate-500">
+                {row.key === "appointments_set"
+                  ? "Appointments set"
+                  : row.key === "appointments_showed"
+                    ? "Appointments showed (inferred)"
+                    : row.key}
+              </span>
+              <span className="tabular-nums text-slate-300">{row.count}</span>
+            </li>
+          ))}
+        </ul>
+      </aside>
+    </div>
+  );
+}
+
+function SourceDotShape(props: {
+  cx?: number;
+  cy?: number;
+  payload?: SourcesResp["rows"][number];
+}) {
+  const { cx, cy, payload } = props;
+  if (cx == null || cy == null || !payload) return null;
+  const r = Math.min(22, 8 + Math.sqrt(payload.conversations + 1));
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={r} fill="#6366f1" fillOpacity={0.85} />
+      <text
+        x={cx}
+        y={cy - r - 4}
+        textAnchor="middle"
+        fill="#cbd5e1"
+        fontSize={10}
+      >
+        {payload.source.length > 14
+          ? `${payload.source.slice(0, 12)}…`
+          : payload.source}
+      </text>
+    </g>
+  );
+}
+
+export function ManagerDashboard() {
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LbRow[]>([]);
+  const [funnel, setFunnel] = useState<FunnelResp | null>(null);
+  const [channels, setChannels] = useState<ChannelsResp | null>(null);
+  const [hourly, setHourly] = useState<HourlyResp | null>(null);
+  const [sources, setSources] = useState<SourcesResp | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [inferBusy, setInferBusy] = useState(false);
+  const [inferMsg, setInferMsg] = useState<string | null>(null);
+
+  const [sortKey, setSortKey] = useState<SortKey>("transfers");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const refresh = useCallback(async () => {
+    setError(null);
+    try {
+      const [o, l, f, ch, h, s] = await Promise.all([
+        api.manager.overview(),
+        api.manager.leaderboard(),
+        api.manager.funnel(),
+        api.manager.channels(),
+        api.manager.hourly(),
+        api.manager.sources(),
+      ]);
+      setOverview(o);
+      setLeaderboard(l.rows);
+      setFunnel(f);
+      setChannels(ch);
+      setHourly(h);
+      setSources(s);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const id = window.setInterval(() => void refresh(), POLL_MS);
+    return () => window.clearInterval(id);
+  }, [refresh]);
+
+  const teamAvgConversations = useMemo(() => {
+    if (leaderboard.length === 0) return 0;
+    const sum = leaderboard.reduce((a, r) => a + r.conversations, 0);
+    return sum / leaderboard.length;
+  }, [leaderboard]);
+
+  const sortedLeaderboard = useMemo(() => {
+    const dir = sortDir === "asc" ? 1 : -1;
+    const rows = [...leaderboard];
+    rows.sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case "name":
+          cmp = (a.name ?? "").localeCompare(b.name ?? "");
+          break;
+        case "last_activity_at": {
+          const ta = a.last_activity_at
+            ? Date.parse(a.last_activity_at)
+            : 0;
+          const tb = b.last_activity_at
+            ? Date.parse(b.last_activity_at)
+            : 0;
+          cmp = ta - tb;
+          break;
+        }
+        default: {
+          const va = a[sortKey] as number;
+          const vb = b[sortKey] as number;
+          cmp = va - vb;
+        }
+      }
+      return cmp * dir;
+    });
+    return rows;
+  }, [leaderboard, sortKey, sortDir]);
+
+  const toggleSort = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "name" ? "asc" : "desc");
+    }
+  };
+
+  const paceChartData = useMemo(() => {
+    if (!hourly?.hours.length || !overview) return [];
+    let cumD = 0;
+    let cumT = 0;
+    const n = hourly.hours.length;
+    const dialGoalEnd = Math.max(
+      1,
+      overview.dials_yesterday,
+      overview.dials,
+      Math.ceil(overview.dials * 1.25),
+    );
+    const xferGoalEnd = Math.max(1, overview.transfers, 5);
+    return hourly.hours.map((h, i) => {
+      cumD += h.dials;
+      cumT += h.transfers;
+      const t = (i + 1) / n;
+      return {
+        hourLabel: hourLabelFromBucket(h.hour_bucket),
+        cumulativeDials: cumD,
+        cumulativeTransfers: cumT,
+        goalDials: t * dialGoalEnd,
+        goalTransfers: t * xferGoalEnd,
+      };
+    });
+  }, [hourly, overview]);
+
+  const speedDisplay = useMemo(() => {
+    const avg = overview?.speed_to_lead_seconds_avg;
+    if (avg == null || !Number.isFinite(avg)) {
+      return { text: "--", cls: "text-slate-500" as const };
+    }
+    const m = Math.floor(avg / 60);
+    const s = Math.floor(avg % 60);
+    const text = `${m}:${s.toString().padStart(2, "0")}`;
+    let cls: string;
+    if (avg < 300) cls = "text-emerald-400";
+    else if (avg <= 900) cls = "text-amber-300";
+    else cls = "text-red-400";
+    return { text, cls };
+  }, [overview]);
+
+  const handleInfer = async () => {
+    setInferBusy(true);
+    setInferMsg(null);
+    try {
+      const r = await api.manager.inferAppointments();
+      setInferMsg(
+        `Processed ${r.processed} · showed ${r.showed} · no-show ${r.noShow}`,
+      );
+      void refresh();
+    } catch (err) {
+      setInferMsg(getErrorMessage(err));
+    } finally {
+      setInferBusy(false);
+    }
+  };
+
+  const dialDelta =
+    overview != null ? overview.dials - overview.dials_yesterday : 0;
+
+  return (
+    <div className="min-h-screen bg-slate-950 text-slate-100">
+      <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 lg:px-8">
+        <header className="flex flex-col gap-3 border-b border-slate-800 pb-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight">
+              ISA Manager View
+            </h1>
+            <p className="text-sm text-slate-400">
+              Denver-day metrics · refreshes every {POLL_MS / 1000}s
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={inferBusy}
+            onClick={() => void handleInfer()}
+            className="rounded-lg border border-slate-600 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-50"
+          >
+            {inferBusy ? "Inferring…" : "Infer appointment attendance"}
+          </button>
+        </header>
+        {inferMsg && (
+          <p className="text-xs text-slate-400" role="status">
+            {inferMsg}
+          </p>
+        )}
+        {error && (
+          <div className="rounded-lg border border-rose-800 bg-rose-950/40 px-3 py-2 text-sm text-rose-200">
+            {error}
+          </div>
+        )}
+
+        {/* Zone 1 — Command bar */}
+        <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div
+            className={`rounded-xl border border-slate-800 bg-slate-900/60 p-4 ${loading && !overview ? "animate-pulse" : ""}`}
+          >
+            <p className="text-xs uppercase tracking-wide text-slate-500">
+              Dials today
+            </p>
+            {overview ? (
+              <>
+                <p className="mt-1 text-3xl font-bold tabular-nums">
+                  {overview.dials.toLocaleString()}
+                </p>
+                <p
+                  className={`mt-1 flex items-center gap-1 text-xs tabular-nums ${
+                    dialDelta >= 0 ? "text-emerald-400" : "text-red-400"
+                  }`}
+                >
+                  <span aria-hidden>{dialDelta >= 0 ? "↑" : "↓"}</span>
+                  {dialDelta >= 0 ? "+" : ""}
+                  {dialDelta} vs yesterday ({overview.dials_yesterday})
+                </p>
+              </>
+            ) : (
+              <div className="mt-2 h-12 rounded bg-slate-800/80" />
+            )}
+          </div>
+          <div
+            className={`rounded-xl border border-slate-800 bg-slate-900/60 p-4 ${loading && !overview ? "animate-pulse" : ""}`}
+          >
+            <p className="text-xs uppercase tracking-wide text-slate-500">
+              Conversations today
+            </p>
+            {overview ? (
+              <>
+                <p className="mt-1 text-3xl font-bold tabular-nums">
+                  {overview.conversations.toLocaleString()}
+                </p>
+                <p className="mt-1 text-xs text-slate-400">
+                  Connect rate{" "}
+                  <span className="font-semibold text-slate-200">
+                    {overview.connect_rate_percent != null
+                      ? `${overview.connect_rate_percent.toFixed(1)}%`
+                      : "—"}
+                  </span>
+                </p>
+              </>
+            ) : (
+              <div className="mt-2 h-12 rounded bg-slate-800/80" />
+            )}
+          </div>
+          <div
+            className={`rounded-xl border border-slate-800 bg-slate-900/60 p-4 ${loading && !overview ? "animate-pulse" : ""}`}
+          >
+            <p className="text-xs uppercase tracking-wide text-slate-500">
+              Transfers today
+            </p>
+            {overview ? (
+              <TransferTargetGauge
+                transfers={overview.transfers}
+                target={TRANSFER_GAUGE_TARGET}
+              />
+            ) : (
+              <div className="mt-2 h-28 rounded bg-slate-800/80" />
+            )}
+          </div>
+          <div
+            className={`rounded-xl border border-slate-800 bg-slate-900/60 p-4 ${loading && !overview ? "animate-pulse" : ""}`}
+          >
+            <p className="text-xs uppercase tracking-wide text-slate-500">
+              Speed to lead (avg)
+            </p>
+            {overview ? (
+              <>
+                <p
+                  className={`mt-2 font-mono text-4xl font-bold tabular-nums ${speedDisplay.cls}`}
+                >
+                  {speedDisplay.text}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  MM:SS from lead created → first call (today cohort)
+                </p>
+              </>
+            ) : (
+              <div className="mt-2 h-12 rounded bg-slate-800/80" />
+            )}
+          </div>
+        </section>
+
+        {/* Zone 2 — Leaderboard */}
+        <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          <h2 className="mb-3 text-sm font-semibold text-slate-200">
+            ISA leaderboard
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-slate-800 text-xs uppercase text-slate-500">
+                  {(
+                    [
+                      ["name", "Name"],
+                      ["dials", "Dials"],
+                      ["conversations", "Convs"],
+                      ["transfers", "Transfers"],
+                      ["talk_time_seconds", "Talk"],
+                      ["connect_rate", "Connect"],
+                      ["transfer_rate", "Xfer rate"],
+                      ["last_activity_at", "Last activity"],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <th key={key} className="px-2 py-2 font-medium">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 hover:text-slate-300"
+                        onClick={() => toggleSort(key)}
+                      >
+                        {label}
+                        {sortKey === key ? (sortDir === "desc" ? " ▼" : " ▲") : ""}
+                      </button>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {loading && leaderboard.length === 0 ? (
+                  Array.from({ length: 6 }).map((_, i) => (
+                    <tr key={i}>
+                      {Array.from({ length: 8 }).map((__, j) => (
+                        <td key={j} className="px-2 py-2">
+                          <div className="h-5 animate-pulse rounded bg-slate-800/80" />
+                        </td>
+                      ))}
+                    </tr>
+                  ))
+                ) : (
+                  sortedLeaderboard.map((row) => {
+                    const stale = isStaleActivity(row.last_activity_at);
+                    return (
+                      <tr
+                        key={row.isa_id}
+                        className="border-b border-slate-800/80 hover:bg-slate-800/40"
+                      >
+                        <td className="px-2 py-2">
+                          <span className="inline-flex items-center gap-2">
+                            <span
+                              className={`inline-block h-2 w-2 rounded-full ${stale ? "bg-red-500" : "bg-emerald-500"}`}
+                              title={stale ? "Stale (>30m)" : "Active"}
+                              aria-hidden
+                            />
+                            {row.name ?? `ISA ${row.isa_id}`}
+                          </span>
+                        </td>
+                        <td className="px-2 py-2 tabular-nums">{row.dials}</td>
+                        <td
+                          className={`px-2 py-2 tabular-nums ${row.conversations > teamAvgConversations ? "font-bold text-slate-50" : ""}`}
+                        >
+                          {row.conversations}
+                        </td>
+                        <td className="px-2 py-2">
+                          {row.transfers >= ISA_DAILY_TRANSFER_GOAL ? (
+                            <span className="rounded-full bg-emerald-900/60 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                              {row.transfers}
+                            </span>
+                          ) : (
+                            <span className="tabular-nums">{row.transfers}</span>
+                          )}
+                        </td>
+                        <td className="px-2 py-2 tabular-nums">
+                          {formatTalkSecs(row.talk_time_seconds)}
+                        </td>
+                        <td className="px-2 py-2">
+                          <ConnectRateBar rate={row.connect_rate} />
+                        </td>
+                        <td
+                          className={`px-2 py-2 tabular-nums ${
+                            row.transfer_rate >= 0.2
+                              ? "text-emerald-400"
+                              : row.transfer_rate >= 0.1
+                                ? "text-amber-300"
+                                : "text-red-400"
+                          }`}
+                        >
+                          {(row.transfer_rate * 100).toFixed(1)}%
+                        </td>
+                        <td
+                          className={`px-2 py-2 text-xs tabular-nums ${stale ? "text-red-400" : "text-slate-300"}`}
+                        >
+                          {formatRelative(row.last_activity_at)}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Zone 3 & 4 */}
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+          <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4 xl:col-span-2">
+            <h2 className="mb-2 text-sm font-semibold text-slate-200">
+              Pipeline funnel
+            </h2>
+            {funnel && !loading ? (
+              <ManagerPipelineFunnel funnel={funnel} />
+            ) : (
+              <div className="h-56 animate-pulse rounded-lg bg-slate-800/60" />
+            )}
+          </section>
+          <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <h2 className="mb-2 text-sm font-semibold text-slate-200">
+              Channel mixer
+            </h2>
+            {channels && channels.rows.length > 0 ? (
+              <>
+                <div className="h-72 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      layout="vertical"
+                      data={channels.rows.slice(0, 16).map((r) => ({
+                        ...r,
+                        isaLabel: (r.name ?? `#${r.isa_id}`).slice(0, 16),
+                      }))}
+                      margin={{ left: 8, right: 8, top: 8, bottom: 8 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                      <XAxis type="number" stroke="#94a3b8" />
+                      <YAxis
+                        type="category"
+                        dataKey="isaLabel"
+                        width={100}
+                        stroke="#94a3b8"
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          background: "#0f172a",
+                          border: "1px solid #334155",
+                        }}
+                      />
+                      <Legend />
+                      <Bar
+                        dataKey="calls"
+                        stackId="mix"
+                        fill="#3b82f6"
+                        name="Calls"
+                      />
+                      <Bar
+                        dataKey="sms"
+                        stackId="mix"
+                        fill="#22c55e"
+                        name="SMS"
+                      />
+                      <Bar
+                        dataKey="email"
+                        stackId="mix"
+                        fill="#a855f7"
+                        name="Email"
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+                {channels.team_sms_response_rate != null && (
+                  <div className="mt-4 flex justify-center border-t border-slate-800 pt-4">
+                    <SmsResponseRadial rate={channels.team_sms_response_rate} />
+                  </div>
+                )}
+              </>
+            ) : loading ? (
+              <div className="h-72 animate-pulse rounded-lg bg-slate-800/60" />
+            ) : (
+              <p className="text-sm text-slate-500">No channel data.</p>
+            )}
+          </section>
+        </div>
+
+        {/* Zone 5 */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <h2 className="mb-2 text-sm font-semibold text-slate-200">
+              Hourly pacing (08:00–18:00 Denver)
+            </h2>
+            <p className="mb-2 text-[11px] text-slate-500">
+              Solid: cumulative dials / transfers · Dashed: linear goals · Shaded:
+              gap vs dial goal
+            </p>
+            {paceChartData.length > 0 ? (
+              <div className="h-80 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={paceChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                    <XAxis dataKey="hourLabel" stroke="#94a3b8" />
+                    <YAxis stroke="#94a3b8" />
+                    <Tooltip
+                      contentStyle={{
+                        background: "#0f172a",
+                        border: "1px solid #334155",
+                      }}
+                    />
+                    <Legend />
+                    {paceChartData.slice(0, -1).map((row, i) => {
+                      const next = paceChartData[i + 1];
+                      if (!next) return null;
+                      const hi = Math.max(row.cumulativeDials, row.goalDials);
+                      const lo = Math.min(row.cumulativeDials, row.goalDials);
+                      return (
+                        <ReferenceArea
+                          key={row.hourLabel}
+                          x1={row.hourLabel}
+                          x2={next.hourLabel}
+                          y1={lo}
+                          y2={hi}
+                          strokeOpacity={0}
+                          fill={
+                            row.cumulativeDials >= row.goalDials
+                              ? "rgba(34,197,94,0.18)"
+                              : "rgba(239,68,68,0.18)"
+                          }
+                        />
+                      );
+                    })}
+                    <Line
+                      type="monotone"
+                      dataKey="cumulativeDials"
+                      name="Cumulative dials"
+                      stroke="#3b82f6"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="goalDials"
+                      name="Dial goal (linear)"
+                      stroke="#64748b"
+                      strokeWidth={2}
+                      strokeDasharray="6 4"
+                      dot={false}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="cumulativeTransfers"
+                      name="Cumulative transfers"
+                      stroke="#22c55e"
+                      strokeWidth={2}
+                      dot={{ r: 3 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="goalTransfers"
+                      name="Transfer goal (linear)"
+                      stroke="#78716c"
+                      strokeWidth={1.5}
+                      strokeDasharray="4 4"
+                      dot={false}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            ) : loading ? (
+              <div className="h-80 animate-pulse rounded-lg bg-slate-800/60" />
+            ) : (
+              <p className="text-sm text-slate-500">No hourly buckets.</p>
+            )}
+          </section>
+          <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+            <h2 className="mb-2 text-sm font-semibold text-slate-200">
+              Source performance
+            </h2>
+            {sources && sources.rows.length > 0 ? (
+              <div className="h-80 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ScatterChart margin={{ top: 24, right: 16, bottom: 8, left: 8 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                    <XAxis
+                      type="number"
+                      dataKey="dials"
+                      name="Dials"
+                      stroke="#94a3b8"
+                    />
+                    <YAxis
+                      type="number"
+                      dataKey="transfers"
+                      name="Transfers"
+                      stroke="#94a3b8"
+                    />
+                    <ZAxis
+                      type="number"
+                      dataKey="conversations"
+                      range={[60, 400]}
+                      name="Conversations"
+                    />
+                    <Tooltip
+                      cursor={{ strokeDasharray: "3 3" }}
+                      contentStyle={{
+                        background: "#0f172a",
+                        border: "1px solid #334155",
+                      }}
+                      formatter={(value: number, name: string) => [
+                        value,
+                        name,
+                      ]}
+                    />
+                    <Scatter
+                      name="Sources"
+                      data={sources.rows}
+                      fill="#6366f1"
+                      shape={(p: unknown) => (
+                        <SourceDotShape
+                          {...(p as {
+                            cx?: number;
+                            cy?: number;
+                            payload?: SourcesResp["rows"][number];
+                          })}
+                        />
+                      )}
+                    />
+                  </ScatterChart>
+                </ResponsiveContainer>
+              </div>
+            ) : loading ? (
+              <div className="h-80 animate-pulse rounded-lg bg-slate-800/60" />
+            ) : (
+              <p className="text-sm text-slate-500">No source breakdown.</p>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}

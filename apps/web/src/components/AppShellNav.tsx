@@ -1,0 +1,31 @@
+import { NavLink } from "react-router-dom";
+
+function navClass(isActive: boolean): string {
+  return [
+    "rounded-md px-3 py-2 text-sm font-medium transition-colors",
+    isActive
+      ? "bg-slate-800 text-emerald-300"
+      : "text-slate-300 hover:bg-slate-800/80 hover:text-slate-100",
+  ].join(" ");
+}
+
+export function AppShellNav() {
+  return (
+    <nav
+      className="border-b border-slate-800 bg-slate-900"
+      aria-label="Primary"
+    >
+      <div className="mx-auto flex max-w-7xl gap-1 px-4 py-2 lg:px-8">
+        <NavLink to="/" end className={({ isActive }) => navClass(isActive)}>
+          ISA Dashboard
+        </NavLink>
+        <NavLink
+          to="/manager"
+          className={({ isActive }) => navClass(isActive)}
+        >
+          Manager View
+        </NavLink>
+      </div>
+    </nav>
+  );
+}

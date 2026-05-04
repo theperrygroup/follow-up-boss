@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-03: Manager `hourly_stats` — webhook-side rollup + lead `created_at`
+
+**Decided:** Populate **`hourly_stats`** incrementally from Workers webhooks (not a cron replay): **`callsCreated`** calls **`Db.incrementHourlyStatsFromOutboundCall`** when the call is outbound (`!isIncoming`) and **`userId`** is numeric — **`dials += 1`**, **`conversations += 1`** when **`durationSeconds ≥ 60`** (aligned with manager **`calls_fallback`**), **`talk_time_seconds += floor(duration)`**. **`openTransferEvent`** calls **`Db.incrementHourlyStatsTransfer`** after a successful **`transfer_events` INSERT** when **`isa_user_id`** is non-null — **`transfers += 1`**. Both use **`bucketKey(iso, "hour", APP_TZ)`** to match **`GET /api/manager/hourly`**. Errors are logged and swallowed at the webhook boundary (HTTP 200 preserved). **`upsertLeadFromPerson`** / **`upsertLeadProfile`** set **`leads.created_at`** on first insert only via **`COALESCE(leads.created_at, excluded.created_at)`** for manager speed-to-lead.
+
+**Reason:** Pre-computed buckets avoid scanning **`calls`** / **`transfer_events`** on every manager poll once rows exist; **`APP_TZ`** keeps rollup and read paths consistent.
+
+**Rejected alternatives:** Only cron backfill — adds lag and duplicate logic vs. live events. Writing **`hourly_stats`** inside **`upsertCall`** without the webhook guard — would double-count if other code paths call **`upsertCall`**.
+
+**Do not suggest:** Removing try/catch around rollup calls on webhook paths.
+
+---
+
 ### 2026-05-02: Docs-as-code onboarding hub (`docs/` + `CONTRIBUTING.md`)
 
 **Decided:** Add human-facing documentation under [`docs/`](../docs/README.md): architecture overview, runbooks, roadmap (maintenance / debt / features), glossary + 3-day onboarding, and numbered ADRs [`docs/adr/0001`](../docs/adr/0001-polyglot-cloudflare-dashboard.md) through [`0005`](../docs/adr/0005-ci-deploy-and-d1-migrations.md) with **Status / Context / Decision / Consequences** plus pointers to dated entries in this file. Add root [`CONTRIBUTING.md`](../CONTRIBUTING.md) (branching, PR checklist, CI tables, link to runbooks). Extend root [`README.md`](../README.md) with a documentation table, key-contact placeholders (`<!-- TODO: VERIFY -->`), and correct the SDK marketing line to **sync `requests` by default**. Align [`DEPLOY.md`](../DEPLOY.md) prerequisites and root [`package.json`](../package.json) **`engines.node`** with **Node 24** / **npm 11** (matches [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).

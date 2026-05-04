@@ -118,6 +118,24 @@ export async function ingestAppointment(
     updatedAt,
     raw: appt,
   });
+
+  try {
+    const endMs = new Date(startsAt).getTime();
+    if (!Number.isFinite(endMs)) return;
+    const windowStartIso = new Date(endMs - 24 * 60 * 60 * 1000).toISOString();
+    const windowEndIso =
+      typeof startsAt === "string" && startsAt.length > 0 ? startsAt : new Date(endMs).toISOString();
+    const latest = await db.findLatestOutboundCallForPersonInRange(
+      personId,
+      windowStartIso,
+      windowEndIso,
+    );
+    if (latest != null) {
+      await db.setAppointmentAttributedCall(appt.id, latest.fub_call_id);
+    }
+  } catch (err) {
+    console.error("appointmentsCreated/Updated: attributed_call_id side-effect failed", err);
+  }
 }
 
 export async function ingestDeal(
