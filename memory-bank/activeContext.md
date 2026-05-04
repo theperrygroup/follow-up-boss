@@ -2,6 +2,10 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-03 — AUD-014: deploy workflows gated on green CI)
+
+- **Shipped:** **[`.github/workflows/deploy-fub-isa-api.yml`](../.github/workflows/deploy-fub-isa-api.yml)** and **[`.github/workflows/deploy-fub-isa-web.yml`](../.github/workflows/deploy-fub-isa-web.yml)** — trigger on **`workflow_run`** completion of **`CI`** (success + **`push`** to **`main`** only), retain **`workflow_dispatch`**, preserve **`paths:`** semantics via post-checkout **`git diff`**. [`DEPLOY.md`](../DEPLOY.md) §6 / §9 corrected for **`cookieGuard`** on **`/api/*`** when **`AUTH_*`** secrets are set. [**`audit-remediation-plan-2026-05-01-round2.md`**](audit-remediation-plan-2026-05-01-round2.md) AUD-014 marked done; ADR [**`decisions.md`**](decisions.md) **2026-05-03: CI-green gate for Cloudflare deploy workflows**.
+
 ## Reflection (2026-05-03 — Cloudflare deploy: manager train live)
 
 - **Git:** **`main`** **`6b9c915`** pushed to **`origin/main`** (manager dashboard + hourly rollup + DEPLOY §8 same-origin).

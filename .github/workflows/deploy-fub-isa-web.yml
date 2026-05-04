@@ -1,17 +1,14 @@
 # Deploy the ISA web SPA (apps/web) to Cloudflare Pages when web/shared code changes.
+# Trigger: successful CI run on push to main (AUD-014) + manual workflow_dispatch.
 # Requires repo secrets: CLOUDFLARE_API_TOKEN (Pages: Edit) + CLOUDFLARE_ACCOUNT_ID.
 # Forks do not inherit secrets from upstream — add them on the fork
 # (Settings → Secrets and variables → Actions) or rely on manual `npm run deploy:web`.
 name: Deploy fub-isa-web
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/web/**"
-      - "packages/**"
-      - "package-lock.json"
-      - ".github/workflows/deploy-fub-isa-web.yml"
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
   workflow_dispatch: {}
 
 concurrency:
@@ -21,32 +18,74 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: >-
+            ${{
+              github.event_name == 'workflow_run'
+                && github.event.workflow_run.head_sha
+                || github.sha
+            }}
+          fetch-depth: >-
+            ${{
+              github.event_name == 'workflow_run' && 2 || 1
+            }}
 
-      # Node 24 ships npm 11, which matches the npm version that generated
-      # package-lock.json. See deploy-fub-isa-api.yml for the full rationale.
+      - name: Path filter (apps/web, shared package, lockfile, this workflow)
+        id: paths
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          FILES=$(git diff --name-only HEAD^ HEAD)
+          echo "Changed:"
+          echo "$FILES"
+          if echo "$FILES" | grep -qE '^(apps/web/|packages/|package-lock\.json|\.github/workflows/deploy-fub-isa-web\.yml)'; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "match=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip Pages deploy (no matching paths)
+        if: steps.paths.outputs.match != 'true'
+        run: echo "Skipping — push did not touch apps/web, packages/, lockfile, or this workflow."
+
+      # Node 24 ships npm 11, which matches the npm version that generated the lockfile.
       - uses: actions/setup-node@v5
+        if: steps.paths.outputs.match == 'true'
         with:
           node-version: "24"
           cache: "npm"
 
       - name: Install dependencies
+        if: steps.paths.outputs.match == 'true'
         run: npm ci
 
       - name: Typecheck
+        if: steps.paths.outputs.match == 'true'
         run: npm run typecheck
 
       - name: Test web (Vitest)
+        if: steps.paths.outputs.match == 'true'
         run: npm --workspace apps/web run test
 
       - name: Build web bundle
+        if: steps.paths.outputs.match == 'true'
         run: npm run build:web
 
       # Fail fast with an explicit message when the fork has no API token.
       - name: Require Cloudflare API token
+        if: steps.paths.outputs.match == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
@@ -56,6 +95,7 @@ jobs:
           fi
 
       - name: Deploy Pages (Cloudflare)
+        if: steps.paths.outputs.match == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

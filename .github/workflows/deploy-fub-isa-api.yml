@@ -1,17 +1,14 @@
 # Deploy the ISA API Worker to Cloudflare when API/shared code changes.
+# Trigger: successful CI run on push to main (AUD-014) + manual workflow_dispatch.
 # Requires repo secret: CLOUDFLARE_API_TOKEN (Workers Scripts Edit + D1 read for bind).
 # Forks do not inherit secrets from upstream — add CLOUDFLARE_API_TOKEN on the fork
 # (Settings → Secrets and variables → Actions) or rely on manual deploys.
 name: Deploy fub-isa-api
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "apps/api/**"
-      - "packages/**"
-      - "package-lock.json"
-      - ".github/workflows/deploy-fub-isa-api.yml"
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
   workflow_dispatch: {}
 
 concurrency:
@@ -21,46 +18,94 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    # Manual run always proceeds to path filter (match=true). CI hook runs only after
+    # a successful push CI run on main — not on pull_request CI.
+    if: |
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: >-
+            ${{
+              github.event_name == 'workflow_run'
+                && github.event.workflow_run.head_sha
+                || github.sha
+            }}
+          fetch-depth: >-
+            ${{
+              github.event_name == 'workflow_run' && 2 || 1
+            }}
+
+      - name: Path filter (apps/api, shared package, lockfile, this workflow)
+        id: paths
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          FILES=$(git diff --name-only HEAD^ HEAD)
+          echo "Changed:"
+          echo "$FILES"
+          if echo "$FILES" | grep -qE '^(apps/api/|packages/|package-lock\.json|\.github/workflows/deploy-fub-isa-api\.yml)'; then
+            echo "match=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "match=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Skip Worker deploy (no matching paths)
+        if: steps.paths.outputs.match != 'true'
+        run: echo "Skipping — push did not touch apps/api, packages/, lockfile, or this workflow."
 
       # Node 24 ships npm 11, which matches the npm version that generated
       # package-lock.json. npm 10 (the default in Node 22) is stricter about
       # transitive optional deps from cross-platform Rolldown bindings and
       # rejects the lockfile with "Missing: @emnapi/runtime@1.10.0".
       - uses: actions/setup-node@v5
+        if: steps.paths.outputs.match == 'true'
         with:
           node-version: "24"
           cache: "npm"
 
       - name: Install dependencies
+        if: steps.paths.outputs.match == 'true'
         run: npm ci
 
       - name: Typecheck
+        if: steps.paths.outputs.match == 'true'
         run: npm run typecheck
 
       - name: Test API (Vitest)
+        if: steps.paths.outputs.match == 'true'
         run: npm run test
 
       - name: Test web (Vitest)
+        if: steps.paths.outputs.match == 'true'
         run: npm --workspace apps/web run test
 
       - name: Setup Python (3.11 only — gate, not full matrix)
+        if: steps.paths.outputs.match == 'true'
         uses: actions/setup-python@v6
         with:
           python-version: "3.11"
 
       - name: Install Python dev extras
+        if: steps.paths.outputs.match == 'true'
         run: pip install -e ".[dev]"
 
       - name: Pytest
+        if: steps.paths.outputs.match == 'true'
         run: pytest -q
 
       # Fail fast with an explicit message when the fork has no API token.
       # (Wrangler’s error alone is easy to misread as a code problem.)
       - name: Require Cloudflare API token
+        if: steps.paths.outputs.match == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
@@ -70,6 +115,7 @@ jobs:
           fi
 
       - name: Deploy Worker (Cloudflare)
+        if: steps.paths.outputs.match == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

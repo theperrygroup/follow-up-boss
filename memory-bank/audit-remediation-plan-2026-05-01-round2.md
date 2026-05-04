@@ -20,13 +20,13 @@
 
 ---
 
-## AUD-014 — P3 — Gate Worker deploy on CI green
+## AUD-014 — P3 — Gate Worker deploy on CI green — **done (2026-05-03)**
 
 | Field | Detail |
 |-------|--------|
-| **Files** | [.github/workflows/deploy-fub-isa-api.yml](.github/workflows/deploy-fub-isa-api.yml), optionally [.github/workflows/ci.yml](.github/workflows/ci.yml) |
-| **Minimal change** | `workflow_run` trigger after successful **`CI`** on `main`, **or** duplicate minimal `npm run typecheck` + `npm run test` + web test + pytest before `wrangler deploy` |
-| **Tests** | N/A (workflow YAML); verify with fork dry-run / Act optional |
+| **Files** | [.github/workflows/deploy-fub-isa-api.yml](.github/workflows/deploy-fub-isa-api.yml), [.github/workflows/deploy-fub-isa-web.yml](.github/workflows/deploy-fub-isa-web.yml) |
+| **Shipped** | Replaced **`push`** triggers with **`workflow_run`** (`workflows: [CI]`, `types: [completed]`) plus **`workflow_dispatch`**. Deploy jobs run only when the triggering CI run **`conclusion == success`**, **`event == push`**, **`head_branch == main`** (not PR CI). Path filters preserve the old **`paths:`** behavior so SDK-only commits skip Worker/Pages upload. Deploy workflows still run typecheck + Vitest + pytest before **`wrangler deploy`**. |
+| **Tests** | N/A (workflow YAML); confirm **`Deploy fub-isa-api`** / **`Deploy fub-isa-web`** fire after a green **`CI`** run on **`main`**. |
 | **Deploy** | Workflow-only |
 
 ---
@@ -101,4 +101,4 @@
 
 - `npm run typecheck` && `npm --workspace apps/api run test` && `npm --workspace apps/web run test`
 - `pytest -q` with `pip install -e ".[dev]"`
-- If **AUD-014** ships: confirm **`deploy-fub-isa-api`** only runs after green **CI** on `main`
+- **AUD-014:** confirm **`Deploy fub-isa-api`** / **`Deploy fub-isa-web`** run after a successful **`CI`** **`workflow_run`** on **`push`** to **`main`** (and skip when path filters match nothing)

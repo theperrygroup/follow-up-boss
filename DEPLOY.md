@@ -98,12 +98,21 @@ and the live D1 schema out of step:
 
 ## 6. Sync the ISA roster from FUB
 
+When **`AUTH_COOKIE_SECRET`** and **`AUTH_USERS_JSON`** are set in production,
+`/api/*` (except the auth endpoints registered before `cookieGuard`) requires a
+valid **`auth`** cookie — anonymous **`curl`** to **`POST /api/isas/sync`** returns **401**
+`auth_required`. Options:
+
+- Call from the browser while logged into the dashboard (same-origin **`/api/*`**).
+- Or obtain a session cookie via **`POST /api/auth/login`** (JSON body **`email`**, **`password`**),
+  then **`curl -b 'auth=…'`** against the Worker URL.
+
 ```bash
-curl -X POST https://fub-isa-api.<sub>.workers.dev/api/isas/sync
+# Example after login (cookie value omitted — copy from browser devtools or login response flow)
+curl -X POST -b 'auth=<cookie>' https://fub-isa-api.<sub>.workers.dev/api/isas/sync
 ```
 
-`/api/*` is intentionally publicly reachable (see §9 — Cloudflare Access is
-not used), so this `curl` works without any extra auth.
+If cookie auth is **not** configured (`AUTH_*` empty), `cookieGuard` self-disables and the POST succeeds without a cookie (wide-open **`/api/*`** — see §9).
 
 ## 7. Register FUB webhooks
 
@@ -176,7 +185,7 @@ deployment. The relevant facts:
 - `apps/api/wrangler.toml` ships with `CF_ACCESS_TEAM_DOMAIN = ""` and
   `CF_ACCESS_AUD = ""` in `[vars]`.
 - `apps/api/src/lib/access.ts` `accessGuard` short-circuits to `next()` when
-  either var is empty, so `/api/*` is publicly reachable.
+  either var is empty (Cloudflare Access is off).
 - The Worker still boots with `ENVIRONMENT=production`, so the
   `verifyFubSignature` HMAC check on `/webhooks/*` remains enforced.
 - `apps/api/src/index.ts` logs `"Access guard disabled: …"` once at boot so
@@ -187,8 +196,9 @@ Threat model with Access off:
 - `/webhooks/*` — protected by FUB's HMAC-SHA256 signature
   (`X-System-Key`, base64(rawBody) → `FUB-Signature`). Spoofed webhooks are
   rejected.
-- `/api/*` — public read API. Anyone who knows the Worker URL can call it.
-  This is the accepted tradeoff for the dashboard.
+- `/api/*` — gated by **`cookieGuard`** when **`AUTH_COOKIE_SECRET`** and **`AUTH_USERS_JSON`**
+  are set (normal production). Without those secrets, the guard self-disables and **`/api/*`**
+  is publicly reachable — intentional kill-switch shape per `memory-bank/decisions.md`.
 - `accessGuard` is **retained in code** as a kill-switch: setting both vars
   (or both as secrets) at any time re-enables Access without a code change.
 

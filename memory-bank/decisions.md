@@ -23,6 +23,18 @@
 
 ---
 
+### 2026-05-03: CI-green gate for Cloudflare deploy workflows (AUD-014)
+
+**Decided:** **[`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml)** and **[`.github/workflows/deploy-fub-isa-web.yml`](.github/workflows/deploy-fub-isa-web.yml)** deploy only after the **`CI`** workflow completes successfully on a **`push`** to **`main`** (`workflow_run`, `workflows: ["CI"]`, `types: [completed]`), plus **`workflow_dispatch`** for manual releases. Each deploy job filters changed files (`git diff HEAD^ HEAD`) so SDK-only or docs-only pushes skip **`wrangler deploy`** while still satisfying “green CI first.” PR **`CI`** runs do not deploy (`head_branch` / `event` guards).
+
+**Reason:** Avoid uploading Workers/Pages artifacts when the canonical **`CI`** workflow has already failed on **`main`**; keeps audit remediation AUD-014 explicit without removing the existing typecheck / Vitest / pytest steps inside deploy jobs.
+
+**Rejected alternatives:** **`workflow_run` only** without path filters — would no-op deploy steps on unrelated pushes but still spin runners (mitigated by cheap skip steps); **`push` + required status checks** — duplicate policy vs. explicit **`workflow_run`** linkage auditors asked for.
+
+**Do not suggest:** Re-adding unconditional **`on.push.paths`** deploy triggers without also tying them to green **`CI`** unless product explicitly accepts deploy-before-verify races.
+
+---
+
 ### 2026-05-02: Docs-as-code onboarding hub (`docs/` + `CONTRIBUTING.md`)
 
 **Decided:** Add human-facing documentation under [`docs/`](../docs/README.md): architecture overview, runbooks, roadmap (maintenance / debt / features), glossary + 3-day onboarding, and numbered ADRs [`docs/adr/0001`](../docs/adr/0001-polyglot-cloudflare-dashboard.md) through [`0005`](../docs/adr/0005-ci-deploy-and-d1-migrations.md) with **Status / Context / Decision / Consequences** plus pointers to dated entries in this file. Add root [`CONTRIBUTING.md`](../CONTRIBUTING.md) (branching, PR checklist, CI tables, link to runbooks). Extend root [`README.md`](../README.md) with a documentation table, key-contact placeholders (`<!-- TODO: VERIFY -->`), and correct the SDK marketing line to **sync `requests` by default**. Align [`DEPLOY.md`](../DEPLOY.md) prerequisites and root [`package.json`](../package.json) **`engines.node`** with **Node 24** / **npm 11** (matches [`.github/workflows/ci.yml`](../.github/workflows/ci.yml)).
