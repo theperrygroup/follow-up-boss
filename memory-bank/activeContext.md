@@ -2,6 +2,10 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-04 — Cloudflare deploy: speed-to-lead modal live)
+
+- **Git:** **`cd040a3`**. **`migrate:remote`** — none (no new migration). **`npm run deploy:api`** → Worker **`fub-isa-api`** Current Version **`4db9f25a-ebed-4d3e-8237-6875beb3cdf2`** (`fub-isa-api.tpg-cloudflare.workers.dev` + `isa-web.theperry.group/api/*`). **`npm run build:web`** + **`npm run deploy:web`** → Pages **`https://ad173762.fub-isa-web.pages.dev`** / production **`isa-web.theperry.group`**. **Smoke:** **`GET https://isa-web.theperry.group/healthz`** **200**; **`GET https://fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **200**; **`GET https://isa-web.theperry.group/api/auth/me`** (no cookie) **401**.
+
 ## Reflection (2026-05-04 — Manager speed-to-lead detail modal)
 
 - **Shipped:** [`GET /api/manager/speed-to-lead-detail`](../apps/api/src/routes/manager.ts) — cohort matches overview **`speed_to_lead_seconds_avg`** (Unix **`created_at`** / **`first_call_time`** window), **`rows`** capped at **500** with **`truncated`** + **`app_tz`** echo. SPA **[`ManagerDashboard.tsx`](../apps/web/src/pages/ManagerDashboard.tsx)** — **`i`** icon (KPI-style chrome) opens **`SpeedToLeadDetailModal`** with Created / First call (**`Intl`** in **`app_tz`**) and response **MM:SS** colored green / amber / orange / red by minute bands; **`api.manager.speedToLeadDetail`** in **[`api.ts`](../apps/web/src/lib/api.ts)**. Vitest **[`manager-speed-to-lead-detail.test.ts`](../apps/api/test/manager-speed-to-lead-detail.test.ts)**.
