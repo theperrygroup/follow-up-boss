@@ -2,6 +2,31 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-04 — ISA pipeline snapshot: D1 **100** bind cap, not SQLite 999)
+
+- **Correction:** Cloudflare D1 documents **`Maximum bound parameters per query | 100`** ([limits](https://developers.cloudflare.com/d1/platform/limits/)). The prior **`ISAS_LOOKUP_CHUNK = 400`** still threw **`too many SQL variables`** in production. **`ISAS_LOOKUP_CHUNK = 100`** in [`isa-pipeline-snapshot.ts`](apps/api/src/services/isa-pipeline-snapshot.ts); Vitest expects **5** chunked **`isas`** prepares for **450** assignees (**100×4 + 50**).
+- **Next:** Redeploy **`fub-isa-api`** so production picks up the chunk size.
+
+## Reflection (2026-05-04 — ISA pipeline snapshot D1 bind limit hot-fix)
+
+- **Cause:** `computeIsaPipelineSnapshot` used one `isas.fub_user_id IN (?,?,…)` with **every** distinct assignee id — SQLite / D1 **`SQLITE_MAX_VARIABLE_NUMBER`** (~**999**) → **`D1_ERROR: too many SQL variables`** when assignee buckets exceeded the cap.
+- **Shipped:** Chunked name lookups (**`ISAS_LOOKUP_CHUNK = 400`**) in [`isa-pipeline-snapshot.ts`](apps/api/src/services/isa-pipeline-snapshot.ts); Vitest regression (**450** assignees ⇒ **2** prepares, binds ≤ **400**) in [`isa-pipeline-snapshot.test.ts`](apps/api/test/isa-pipeline-snapshot.test.ts). **`npm run deploy:api`** → Worker Current Version **`d8bb4509-2d1d-465f-b1ff-48e3ac154804`**.
+
+## Reflection (2026-05-04 — Cloudflare deploy: ISA pipeline snapshot)
+
+- **Git:** **`fecaf5c`**. **`migrate:remote`** — none pending. **`npm run deploy:api`** → Worker **`fub-isa-api`** Current Version **`5f9933c8-be90-418d-b07b-b3d780100f91`** (`fub-isa-api.tpg-cloudflare.workers.dev` + `isa-web.theperry.group/api/*`). **`npm run build:web`** + **`npm run deploy:web`** → Pages **`https://6cf58938.fub-isa-web.pages.dev`** / production **`isa-web.theperry.group`**. **Smoke:** **`GET https://fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **200** **`{"ok":true}`**; **`GET https://isa-web.theperry.group/api/auth/me`** (no cookie) **401** **`auth_required`**; **`GET https://isa-web.theperry.group/api/stats/isa-pipeline-snapshot`** (no cookie) **401** **`auth_required`** (route live behind **`cookieGuard`**). Production bundle includes **`isa-pipeline-snapshot`** API path string.
+
+## Reflection (2026-05-04 — ISA pipeline snapshot on Dashboard)
+
+- **Shipped:** [`computeIsaPipelineSnapshot`](apps/api/src/services/isa-pipeline-snapshot.ts) + **`GET /api/stats/isa-pipeline-snapshot`** ([`stats.ts`](apps/api/src/routes/stats.ts)); shared types in [`packages/shared/src/types.ts`](packages/shared/src/types.ts). SPA **[`IsaPipelineSnapshot.tsx`](apps/web/src/components/IsaPipelineSnapshot.tsx)** on **[`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx)** after **`IsaCommunicationVolume`** — two session-collapsible subsections (team tag totals + by-assignee table with TOTAL footer); **`api.isaPipelineSnapshot`** in **[`api.ts`](apps/web/src/lib/api.ts)**. Vitest **[`isa-pipeline-snapshot.test.ts`](apps/api/test/isa-pipeline-snapshot.test.ts)** + **[`IsaPipelineSnapshot.test.tsx`](apps/web/src/components/IsaPipelineSnapshot.test.tsx)**.
+- **Semantics:** D1 **`leads`** only (not live FUB); **`normalizeIsaTag`** on **`tag_state_json`**; assignee names from **`isas`** when present.
+- **Verification:** **`npm run typecheck`**; API Vitest **330**; web Vitest **20** (includes **`IsaPipelineSnapshot`**).
+
+## Reflection (2026-05-04 — FUB export: ISA-tagged leads per assigned agent)
+
+- **Shipped:** [`apps/api/scripts/export-agent-isa-pipeline-counts.mjs`](../apps/api/scripts/export-agent-isa-pipeline-counts.mjs) — paginates `/people?tags=…` for every canonical ISA tag + aliases (same contract as [`backfill-tag-events.mjs`](../apps/api/scripts/backfill-tag-events.mjs)), dedupes people, buckets by **`assignedUserId`**, joins **`GET /users`** for names. CSV: identity columns + **one column per canonical ISA tag** (counts of assigned leads with that tag; multi-tag leads count in multiple columns) + **`total_distinct_isa_leads`**, plus footer row **`TOTAL (sum across agents)`**. Default **`--out`** → repo-root **`isa-agent-pipeline-counts.csv`**; gitignored (PII).
+- **Next:** None required — operator re-runs export when needed.
+
 ## Reflection (2026-05-04 — Cloudflare deploy: speed-to-lead modal live)
 
 - **Git:** **`cd040a3`**. **`migrate:remote`** — none (no new migration). **`npm run deploy:api`** → Worker **`fub-isa-api`** Current Version **`4db9f25a-ebed-4d3e-8237-6875beb3cdf2`** (`fub-isa-api.tpg-cloudflare.workers.dev` + `isa-web.theperry.group/api/*`). **`npm run build:web`** + **`npm run deploy:web`** → Pages **`https://ad173762.fub-isa-web.pages.dev`** / production **`isa-web.theperry.group`**. **Smoke:** **`GET https://isa-web.theperry.group/healthz`** **200**; **`GET https://fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **200**; **`GET https://isa-web.theperry.group/api/auth/me`** (no cookie) **401**.

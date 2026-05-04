@@ -148,3 +148,6 @@ coverage/
 
 # Generated SQL from one-shot backfill scripts (contains lead PII; never commit).
 apps/api/scripts/*.generated.sql
+
+# Local export from apps/api/scripts/export-agent-isa-pipeline-counts.mjs (agent roster + counts).
+isa-agent-pipeline-counts.csv

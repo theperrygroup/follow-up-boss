@@ -20,6 +20,7 @@ import type {
   TransferReconciliation,
   ValidationReport,
   QaSummaryResponse,
+  IsaPipelineSnapshotResponse,
 } from "@fub-isa/shared/types";
 import type { IsaTag } from "@fub-isa/shared/tags";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
@@ -145,6 +146,9 @@ export const api = {
       sp.set("isaIds", opts.isaIds.join(","));
     }
     return get(`/api/stats/communication-volume?${sp.toString()}`);
+  },
+  isaPipelineSnapshot(): Promise<IsaPipelineSnapshotResponse> {
+    return get(`/api/stats/isa-pipeline-snapshot`);
   },
   qaSummary(
     from: string,

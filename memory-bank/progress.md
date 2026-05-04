@@ -4,6 +4,16 @@
 
 ## Done
 
+- [x] **ISA pipeline snapshot — D1 bind cap **100** (2026-05-04):** Cloudflare D1 allows **≤100 bound parameters per query** ([limits](https://developers.cloudflare.com/d1/platform/limits/)), not SQLite’s higher max; **`ISAS_LOOKUP_CHUNK = 100`** in [`isa-pipeline-snapshot.ts`](apps/api/src/services/isa-pipeline-snapshot.ts); Vitest **450** assignees ⇒ **5** chunked **`isas`** prepares (**100×4 + 50**). *(Prior chunk **400** still failed in prod.)* **Redeploy Worker after change.**
+
+- [x] **ISA pipeline snapshot — chunked `isas` IN query (superseded chunk size):** First attempt used **`ISAS_LOOKUP_CHUNK = 400`** (SQLite-oriented); insufficient for D1 — see item above.
+
+- [x] **Cloudflare deploy — ISA pipeline snapshot live (2026-05-04):** Git **`fecaf5c`**. **`migrate:remote`** — none. Worker **`fub-isa-api`** **`5f9933c8-be90-418d-b07b-b3d780100f91`**; Pages **`https://6cf58938.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. Smoke: **`workers.dev/healthz`** **200**; **`/api/auth/me`** + **`/api/stats/isa-pipeline-snapshot`** same-origin **401** **`auth_required`**.
+
+- [x] **ISA pipeline snapshot — Dashboard UI + API (2026-05-04):** [`computeIsaPipelineSnapshot`](apps/api/src/services/isa-pipeline-snapshot.ts), [`GET /api/stats/isa-pipeline-snapshot`](apps/api/src/routes/stats.ts), [`IsaPipelineSnapshot.tsx`](apps/web/src/components/IsaPipelineSnapshot.tsx) on [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) (two collapsible sections, D1 caveat footer); [`isa-pipeline-snapshot.test.ts`](apps/api/test/isa-pipeline-snapshot.test.ts), [`IsaPipelineSnapshot.test.tsx`](apps/web/src/components/IsaPipelineSnapshot.test.tsx). **`npm run typecheck`**; API Vitest **330**.
+
+- [x] **FUB CSV export — ISA-tagged leads per assigned agent (2026-05-04):** [`apps/api/scripts/export-agent-isa-pipeline-counts.mjs`](apps/api/scripts/export-agent-isa-pipeline-counts.mjs) + **`npm --workspace apps/api run export:agent-isa-pipeline-counts`**; default **`isa-agent-pipeline-counts.csv`** at **repo root**; per–ISA-tag columns + **`total_distinct_isa_leads`** + **`TOTAL (sum across agents)`** footer; [`.gitignore`](.gitignore).
+
 - [x] **Cloudflare deploy — speed-to-lead modal + bundles (2026-05-04):** Git **`cd040a3`**. **`migrate:remote`** — none pending. Worker **`fub-isa-api`** **`4db9f25a-ebed-4d3e-8237-6875beb3cdf2`**; Pages **`https://ad173762.fub-isa-web.pages.dev`** / **`isa-web.theperry.group`**. Smoke: **`/healthz`** **200** (web + workers.dev), **`/api/auth/me`** **401** (cookieGuard).
 
 - [x] **Manager speed-to-lead detail modal (2026-05-04):** [`GET /api/manager/speed-to-lead-detail`](../apps/api/src/routes/manager.ts) (500-row cap + **`truncated`**); **[`ManagerDashboard.tsx`](../apps/web/src/pages/ManagerDashboard.tsx)** modal + KPI-style info icon; **[`api.ts`](../apps/web/src/lib/api.ts)** **`speedToLeadDetail`**; **[`manager-speed-to-lead-detail.test.ts`](../apps/api/test/manager-speed-to-lead-detail.test.ts)**; ADR **[`decisions.md`](decisions.md)** 2026-05-04 speed-to-lead cap. **`npm run typecheck`**; API Vitest **324**; web Vitest **18**.

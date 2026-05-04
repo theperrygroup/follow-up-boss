@@ -16,6 +16,7 @@
     "backfill:appointment-attendance": "node scripts/infer-appointments-historical.mjs",
     "backfill:tags": "node scripts/backfill-tag-events.mjs",
     "backfill:tag-event-log": "node scripts/backfill-tag-event-log.mjs",
+    "export:agent-isa-pipeline-counts": "node scripts/export-agent-isa-pipeline-counts.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "vitest run",

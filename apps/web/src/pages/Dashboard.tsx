@@ -19,6 +19,7 @@ import { getErrorMessage } from "../lib/errors.js";
 import { KpiPatternAlerts } from "../components/KpiPatternAlerts.js";
 import { KpiStrip } from "../components/KpiStrip.js";
 import { IsaCommunicationVolume } from "../components/IsaCommunicationVolume.js";
+import { IsaPipelineSnapshot } from "../components/IsaPipelineSnapshot.js";
 import { Leaderboard } from "../components/Leaderboard.js";
 import { LiveFeed } from "../components/LiveFeed.js";
 import { ManageIsasModal } from "../components/ManageIsasModal.js";
@@ -469,6 +470,8 @@ export function Dashboard() {
       </section>
 
       <IsaCommunicationVolume toIso={range.toIso} isaIds={range.isaIds} />
+
+      <IsaPipelineSnapshot />
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-4">

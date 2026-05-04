@@ -708,3 +708,31 @@ export interface CommunicationVolumeResponse {
   targets: { calls: number; emails: number; sms: number };
   gauge_max: { calls: number; emails: number; sms: number };
 }
+
+/** Per-tag lead counts; keys match canonical `IsaTag` / dashboard ISA_TAGS order. */
+export type IsaPipelineTagCounts = Record<IsaTag, number>;
+
+/** `GET /api/stats/isa-pipeline-snapshot` — one assignee bucket (`assigned_user_id` = FUB assignee). */
+export interface IsaPipelineSnapshotAssigneeRow {
+  assigned_user_id: number | null;
+  assignee_name: string | null;
+  counts_by_tag: IsaPipelineTagCounts;
+  /** Distinct people with ≥1 ISA tag for this assignee. */
+  total_distinct_isa_leads: number;
+}
+
+/** Account-wide sums (per-tag column totals; distinct sum = unique ISA-tagged leads in D1). */
+export interface IsaPipelineSnapshotTotals {
+  counts_by_tag: IsaPipelineTagCounts;
+  total_distinct_isa_leads: number;
+}
+
+/** D1 `leads.tag_state_json` + `last_seen_assigned_user_id` snapshot (not live FUB). */
+export interface IsaPipelineSnapshotResponse {
+  source: "d1_leads";
+  generated_at: string;
+  /** Column order for `counts_by_tag` (canonical ISA tags). */
+  tag_order: IsaTag[];
+  totals: IsaPipelineSnapshotTotals;
+  rows: IsaPipelineSnapshotAssigneeRow[];
+}

@@ -39,6 +39,7 @@ import {
 } from "../services/tag-events-log.js";
 import { computeQaSummary } from "../services/qa-summary.js";
 import { computeCommunicationVolume } from "../services/communication-volume.js";
+import { computeIsaPipelineSnapshot } from "../services/isa-pipeline-snapshot.js";
 
 export const statsRoute = new Hono<AppContext>();
 const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
@@ -485,6 +486,20 @@ statsRoute.get("/communication-volume", async (c) => {
       period,
       isaIds: filterIsaIds,
     });
+    return c.json(out);
+  } catch (err) {
+    return c.json({ error: messageFromUnknown(err) }, 400);
+  }
+});
+
+/**
+ * `GET /api/stats/isa-pipeline-snapshot`
+ *
+ * D1 snapshot: `leads.tag_state_json` + `last_seen_assigned_user_id`. Not live FUB.
+ */
+statsRoute.get("/isa-pipeline-snapshot", async (c) => {
+  try {
+    const out = await computeIsaPipelineSnapshot(c.env);
     return c.json(out);
   } catch (err) {
     return c.json({ error: messageFromUnknown(err) }, 400);
