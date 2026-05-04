@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-04: Manager speed-to-lead detail endpoint caps at 500 rows
+
+**Decided:** [`GET /api/manager/speed-to-lead-detail`](../apps/api/src/routes/manager.ts) returns the same **`leads`** cohort as **`speed_to_lead_seconds_avg`** (today in **`APP_TZ`**, both **`created_at`** and **`first_call_time`** set), ordered by **`created_at`**, with **`LIMIT 501`** and **`truncated: true`** when more than 500 rows exist (response slices to 500).
+
+**Reason:** Keeps Worker responses bounded for managers with large daily cohorts; UI shows an amber truncation notice.
+
+**Rejected alternatives:** Unbounded full cohort — risk of oversized JSON and slow reads on busy days.
+
+**Do not suggest:** Raising the cap without an explicit operator request or pagination design.
+
+---
+
 ### 2026-05-04: Webhook handlers defer FUB fetch + D1 writes via `executionCtx.waitUntil`
 
 **Decided:** All eight Worker webhook entrypoints (`peopleTagsCreated`, `peopleUpdated`, `callsCreated`, `emailsCreated`, `textMessagesCreated`, `appointmentsCreated`/`Updated`, `dealsCreated`/`Updated`, `peopleStageUpdated`) perform **`Db.logWebhook` first** inside **try/catch** (on failure log + treat as **non-duplicate** so background work still queues — matches audit remediation plan), return **200** with **`{ ok: true, queued: true }`**, and move **`settleAll` + FUB REST + downstream D1** into **`c.executionCtx.waitUntil(...)`** via **`deferWebhookWork`** in [`apps/api/src/webhooks/handlers.ts`](../apps/api/src/webhooks/handlers.ts). **`deferWebhookWork`** catches missing **`executionCtx`** (bare handler tests) and uses a floating promise so Vitest still observes async side effects.

@@ -2,6 +2,11 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-04 — Manager speed-to-lead detail modal)
+
+- **Shipped:** [`GET /api/manager/speed-to-lead-detail`](../apps/api/src/routes/manager.ts) — cohort matches overview **`speed_to_lead_seconds_avg`** (Unix **`created_at`** / **`first_call_time`** window), **`rows`** capped at **500** with **`truncated`** + **`app_tz`** echo. SPA **[`ManagerDashboard.tsx`](../apps/web/src/pages/ManagerDashboard.tsx)** — **`i`** icon (KPI-style chrome) opens **`SpeedToLeadDetailModal`** with Created / First call (**`Intl`** in **`app_tz`**) and response **MM:SS** colored green / amber / orange / red by minute bands; **`api.manager.speedToLeadDetail`** in **[`api.ts`](../apps/web/src/lib/api.ts)**. Vitest **[`manager-speed-to-lead-detail.test.ts`](../apps/api/test/manager-speed-to-lead-detail.test.ts)**.
+- **Verification:** **`npm run typecheck`**, API Vitest **324**, web Vitest **18**.
+
 ## Reflection (2026-05-04 — manager overview/funnel dials vs ISA roster)
 
 - **Root cause:** **`GET /api/manager/overview`** and **`/funnel`** (plus **`/sources`** call breakdowns and **`/hourly`** `calls_fallback`) counted **every** outbound row in **`calls`** with only **`SQL_OUTBOUND_CALL`** + time window. **`/leaderboard`** and **`/channels`** already attributed dials via **`INNER JOIN isas`** on **`json_extract(c.raw_json, '$.userId')`** — so top-line KPIs included outbound calls from non-roster FUB users (e.g. agents outside the curated ISA list).

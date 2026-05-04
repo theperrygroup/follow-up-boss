@@ -15,6 +15,7 @@ import {
   YAxis,
   ZAxis,
 } from "recharts";
+import { FubLeadLink } from "../components/FubLeadLink.js";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { useSettings } from "../lib/settings.js";
@@ -259,6 +260,177 @@ function ManagerPipelineFunnel({ funnel }: { funnel: FunnelResp }) {
   );
 }
 
+function responseSecondsToClass(seconds: number): string {
+  if (seconds < 300) return "text-emerald-400";
+  if (seconds < 900) return "text-amber-300";
+  if (seconds <= 1800) return "text-orange-400";
+  return "text-red-400";
+}
+
+function formatResponseMmSs(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r.toString().padStart(2, "0")}`;
+}
+
+type SpeedToLeadDetailResp = Awaited<
+  ReturnType<typeof api.manager.speedToLeadDetail>
+>;
+
+function SpeedToLeadDetailModal({
+  open,
+  onClose,
+}: {
+  open: boolean;
+  onClose: () => void;
+}) {
+  const [data, setData] = useState<SpeedToLeadDetailResp | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    setData(null);
+    api.manager
+      .speedToLeadDetail()
+      .then((r) => {
+        if (!cancelled) setData(r);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(getErrorMessage(err));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  const formatUnix = (unix: number, tz: string) =>
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(unix * 1000));
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 px-4 py-6"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-800 px-5 py-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">
+              Speed to lead — today&apos;s cohort
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              MM:SS from lead created → first call (same rows as the average above).
+            </p>
+            {data && (
+              <p className="mt-1 font-mono text-[11px] text-slate-500">
+                Window {data.window.from.slice(0, 16)}… →{" "}
+                {data.window.to_exclusive.slice(0, 16)}… ({data.app_tz})
+              </p>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-300 hover:bg-slate-800"
+          >
+            ✕
+          </button>
+        </header>
+
+        {error && (
+          <div className="border-b border-red-900/60 bg-red-950/40 px-5 py-2 text-xs text-red-300">
+            {error}
+          </div>
+        )}
+
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+          {loading && !data ? (
+            <p className="text-center text-sm text-slate-500">Loading leads…</p>
+          ) : data && data.rows.length === 0 ? (
+            <p className="text-center text-sm text-slate-500">
+              No leads with first-call timing in this window.
+            </p>
+          ) : data ? (
+            <>
+              {data.truncated && (
+                <p className="mb-3 text-xs text-amber-300/90">
+                  Showing the first {data.rows.length} leads only — cohort is larger.
+                </p>
+              )}
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-800 text-xs uppercase text-slate-500">
+                    <th className="py-2 pr-3 font-medium">Lead</th>
+                    <th className="py-2 pr-3 font-medium">Created</th>
+                    <th className="py-2 pr-3 font-medium">First call</th>
+                    <th className="py-2 font-medium">Response</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.rows.map((row) => (
+                    <tr
+                      key={row.fub_person_id}
+                      className="border-b border-slate-800/80 align-top"
+                    >
+                      <td className="py-2 pr-3">
+                        <span className="font-mono tabular-nums text-slate-200">
+                          {row.fub_person_id}
+                        </span>
+                        <FubLeadLink fubPersonId={row.fub_person_id} />
+                        {(row.phone || row.email) && (
+                          <p className="mt-1 max-w-[220px] truncate text-[11px] text-slate-500">
+                            {[row.phone, row.email].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                      </td>
+                      <td className="py-2 pr-3 tabular-nums text-slate-300">
+                        {formatUnix(row.created_at_unix, data.app_tz)}
+                      </td>
+                      <td className="py-2 pr-3 tabular-nums text-slate-300">
+                        {formatUnix(row.first_call_unix, data.app_tz)}
+                      </td>
+                      <td
+                        className={`py-2 font-mono font-semibold tabular-nums ${responseSecondsToClass(row.response_seconds)}`}
+                      >
+                        {formatResponseMmSs(row.response_seconds)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SourceDotShape(props: {
   cx?: number;
   cy?: number;
@@ -300,6 +472,7 @@ export function ManagerDashboard() {
   const [error, setError] = useState<string | null>(null);
   const [inferBusy, setInferBusy] = useState(false);
   const [inferMsg, setInferMsg] = useState<string | null>(null);
+  const [speedDetailOpen, setSpeedDetailOpen] = useState(false);
 
   const [sortKey, setSortKey] = useState<SortKey>("transfers");
   const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
@@ -545,9 +718,32 @@ export function ManagerDashboard() {
           <div
             className={`rounded-xl border border-slate-800 bg-slate-900/60 p-4 ${loading && !overview ? "animate-pulse" : ""}`}
           >
-            <p className="text-xs uppercase tracking-wide text-slate-500">
-              Speed to lead (avg)
-            </p>
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs uppercase tracking-wide text-slate-500">
+                Speed to lead (avg)
+              </p>
+              <button
+                type="button"
+                aria-label="View leads included in speed to lead average"
+                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-slate-700/60 text-slate-500 transition-colors hover:border-slate-600 hover:text-slate-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
+                onClick={() => setSpeedDetailOpen(true)}
+              >
+                <svg
+                  aria-hidden
+                  className="h-3.5 w-3.5"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
+                  />
+                </svg>
+              </button>
+            </div>
             {overview ? (
               <>
                 <p
@@ -564,6 +760,11 @@ export function ManagerDashboard() {
             )}
           </div>
         </section>
+
+        <SpeedToLeadDetailModal
+          open={speedDetailOpen}
+          onClose={() => setSpeedDetailOpen(false)}
+        />
 
         {/* Zone 2 — Leaderboard */}
         <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">

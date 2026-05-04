@@ -406,6 +406,21 @@ export const api = {
     }> {
       return get("/api/manager/overview");
     },
+    speedToLeadDetail(): Promise<{
+      window: { from: string; to_exclusive: string };
+      app_tz: string;
+      truncated: boolean;
+      rows: Array<{
+        fub_person_id: number;
+        phone: string | null;
+        email: string | null;
+        created_at_unix: number;
+        first_call_unix: number;
+        response_seconds: number;
+      }>;
+    }> {
+      return get("/api/manager/speed-to-lead-detail");
+    },
     leaderboard(): Promise<{
       rows: Array<{
         isa_id: number;

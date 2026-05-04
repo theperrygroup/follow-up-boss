@@ -165,6 +165,65 @@ managerRoute.get("/overview", async (c) => {
   }
 });
 
+const SPEED_TO_LEAD_DETAIL_LIMIT = 500;
+
+managerRoute.get("/speed-to-lead-detail", async (c) => {
+  try {
+    const appTz = c.env.APP_TZ || DEFAULT_APP_TZ;
+    const nowIso = new Date().toISOString();
+    const today = communicationWindowBounds(nowIso, "day", appTz);
+    const { startUnix: todayStartUx, endExclusiveUnix: todayEndUx } = todayUnixRange(
+      nowIso,
+      appTz,
+    );
+
+    const q = await c.env.DB.prepare(
+      `SELECT fub_person_id,
+              phone,
+              email,
+              created_at AS created_at_unix,
+              first_call_time AS first_call_unix,
+              (first_call_time - created_at) AS response_seconds
+       FROM leads
+       WHERE created_at IS NOT NULL
+         AND first_call_time IS NOT NULL
+         AND created_at >= ? AND created_at < ?
+       ORDER BY created_at ASC
+       LIMIT ?`,
+    )
+      .bind(todayStartUx, todayEndUx, SPEED_TO_LEAD_DETAIL_LIMIT + 1)
+      .all<{
+        fub_person_id: number;
+        phone: string | null;
+        email: string | null;
+        created_at_unix: number;
+        first_call_unix: number;
+        response_seconds: number;
+      }>();
+
+    const batch = q.results ?? [];
+    const truncated = batch.length > SPEED_TO_LEAD_DETAIL_LIMIT;
+    const rows = truncated ? batch.slice(0, SPEED_TO_LEAD_DETAIL_LIMIT) : batch;
+
+    return c.json({
+      window: { from: today.fromIso, to_exclusive: today.toIsoExclusive },
+      app_tz: appTz,
+      truncated,
+      rows: rows.map((r) => ({
+        fub_person_id: r.fub_person_id,
+        phone: r.phone,
+        email: r.email,
+        created_at_unix: r.created_at_unix,
+        first_call_unix: r.first_call_unix,
+        response_seconds: r.response_seconds,
+      })),
+    });
+  } catch (err) {
+    console.error("manager/speed-to-lead-detail", err);
+    return c.json({ error: messageFromUnknown(err) }, 500);
+  }
+});
+
 managerRoute.get("/leaderboard", async (c) => {
   try {
     const settings = await loadSettings(c.env);
