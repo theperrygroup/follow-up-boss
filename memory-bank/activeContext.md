@@ -2,6 +2,17 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-03 — Cloudflare deploy: manager train live)
+
+- **Git:** **`main`** **`6b9c915`** pushed to **`origin/main`** (manager dashboard + hourly rollup + DEPLOY §8 same-origin).
+- **D1:** **`npm run migrate:remote`** applied **`0013_manager_dashboard.sql`** to remote **`fub-isa`**; ledger shows **`0013`** at head.
+- **Secrets:** **`wrangler secret list`** confirms **`FOLLOW_UP_BOSS_API_KEY`**, **`FOLLOW_UP_BOSS_X_SYSTEM_KEY`**, **`AUTH_COOKIE_SECRET`**, **`AUTH_USERS_JSON`** (plus legacy **`FOLLOW_UP_BOSS_WEBHOOK_SECRET`** — unused by Worker verify path per `.cursorrules`).
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`007cd2cc-1e47-4246-88b7-3eaa0a8469b4`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → preview **`https://aa171641.fub-isa-web.pages.dev`**; production **`https://isa-web.theperry.group`** unchanged.
+- **Docs:** [`DEPLOY.md`](../DEPLOY.md) §8 rewritten for empty **`VITE_API_BASE_URL`**, Worker **`[[routes]]`**, and **`_redirects`** proxy on **`*.pages.dev`**.
+- **Smoke:** **`GET /healthz`** workers.dev → **200**; **`GET https://isa-web.theperry.group/api/auth/me`** → **401** **`{"error":"auth_required"}`**; **`/`** and **`/manager`** → **200**.
+- **Webhooks:** Worker **`workers.dev`** URL unchanged — **`register:webhooks`** not re-run.
+
 ## Reflection (2026-05-03 — audit remediation AUD-017 / AUD-019)
 
 - **Shipped:** [`README.md`](../README.md) — documents that root **`npm test`** is **`apps/api`** Vitest only; Contributing quick path includes **`npm --workspace apps/web run test`** when touching the SPA. [`tests/test_people_shapes.py`](../tests/test_people_shapes.py) — **`test_list_people_calls_get_with_people_segment`** (AUD-019 parity guard; docstring in [`people.py`](../follow_up_boss/people.py) already referenced official List People docs). AUD-018 (`mcp_server` uvloop message) already uses **`logger.warning`** — no code change.
