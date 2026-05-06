@@ -11,9 +11,35 @@
 
 ---
 
+### 2026-05-06: Dependabot version updates + Linux lockfile verification
+
+**Decided:** Commit **[`.github/dependabot.yml`](.github/dependabot.yml)** with **`version: 2`** and three **`updates`** entries (**`npm`**, **`pip`**, **`github-actions`**) at **`directory: "/"`**, **`schedule.interval: weekly`**, **`day: monday`**, **`open-pull-requests-limit: 5`**. Enable Dependabot alerts + automated security fixes on the operator fork via GitHub API (**`PUT …/vulnerability-alerts`**, **`PUT …/automated-security-fixes`**). When **`npm ci`** fails on Linux with **`Missing: @emnapi/runtime@… from lock file`**, refresh **`package-lock.json`** using **`npm install`** on **Linux x64** (verified in-agent with **`docker run … node:24-bookworm-slim`**) so hoisted **`node_modules/@emnapi/runtime`** entries exist — same constraint as **2026-05-02 (PM)** lockfile ADR; do not strip those entries from macOS-only lockfile regens.
+
+**Reason:** Scheduled dependency PRs + alerts without manual polling; **`npm ci`** in **CI** must match **`ubuntu-latest`**, not only darwin arm64 lockfile generation.
+
+**Rejected alternatives:** Dependabot alerts-only (no **`dependabot.yml`**) — misses routine semver bumps.
+
+**Do not suggest:** Removing **`github-actions`** ecosystem while workflows pin **`@v5`**/**`@v6`** — keep Actions bumps reviewable via PRs.
+
+---
+
+### 2026-05-04: Speed-to-lead cohort — FUB `created`, smart list snapshot, max age
+
+**Decided:** Migration **[`0014_speed_leads_fub_created.sql`](../apps/api/migrations/0014_speed_leads_fub_created.sql)** adds **`leads.fub_created_at`** (Unix) and **`speed_leads_list_members`**. **`Db.upsertLeadFromPerson`**, **`upsertLeadProfile`**, and reconcile lead upserts set **`fub_created_at`** from FUB **`created`/`createdAt`** via **`COALESCE(leads.fub_created_at, …)`**. Manager **`speed_to_lead_seconds_avg`** and **`GET /api/manager/speed-to-lead-detail`** require **`fub_created_at`** and **`first_call_time`**, bucket **`fub_created_at`** in today’s **`APP_TZ`** window with lower bound **`max(day_start, now − SPEED_LEADS_MAX_AGE_DAYS)`** (default **3** days). When **`SPEED_LEADS_SMART_LIST_ID`** is set ([`wrangler.toml`](../apps/api/wrangler.toml) production **`277`**), both endpoints **`INNER JOIN`** **`speed_leads_list_members`** for that list id; **`syncSpeedLeadsList`** runs on the **minute** Worker cron, replaces membership from **`GET /people?listId=…&fields=id,created`**, and **`mergeSpeedLeadsFromSmartList`** upserts **`leads.fub_created_at`** so queue people appear before ISA webhooks. Speed **detail** lists leads **without** a first call yet (**Pending** / **`response_seconds` null**); **overview average** uses **`AVG(CASE WHEN first_call_time IS NOT NULL THEN … END)`** only. When the list id env is **unset**, there is **no** membership filter (local dev). **`leads.created_at`** stays first-ingest Unix for debugging.
+
+**Reason:** Ingestion-time **`created_at`** misclassified long-weekend / cleanup leads as “born today”; smart list membership aligns KPIs with the ISA new-lead queue.
+
+**Rejected alternatives:** Single timestamp column repurposed without migration (would confuse historical rows).
+
+**Do not suggest:** Dropping **`SPEED_LEADS_SMART_LIST_ID`** in production without operator approval.
+
+**Backfill:** Existing **`leads`** rows pick up **`fub_created_at`** on the next webhook **`getPerson`** path or **`reconcileTagEvents`** lead upsert (reconcile already requests **`created`** in **`FUB_FIELDS`**).
+
+---
+
 ### 2026-05-04: Manager speed-to-lead detail endpoint caps at 500 rows
 
-**Decided:** [`GET /api/manager/speed-to-lead-detail`](../apps/api/src/routes/manager.ts) returns the same **`leads`** cohort as **`speed_to_lead_seconds_avg`** (today in **`APP_TZ`**, both **`created_at`** and **`first_call_time`** set), ordered by **`created_at`**, with **`LIMIT 501`** and **`truncated: true`** when more than 500 rows exist (response slices to 500).
+**Decided:** [`GET /api/manager/speed-to-lead-detail`](../apps/api/src/routes/manager.ts) returns the same **`leads`** cohort as **`speed_to_lead_seconds_avg`** (see ADR **Speed-to-lead cohort — FUB `created`, smart list snapshot, max age** above), ordered by **`fub_created_at`**, with **`LIMIT 501`** and **`truncated: true`** when more than 500 rows exist (response slices to 500).
 
 **Reason:** Keeps Worker responses bounded for managers with large daily cohorts; UI shows an amber truncation notice.
 

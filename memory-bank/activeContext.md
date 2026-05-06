@@ -2,10 +2,40 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-06 — Dependabot + CI lockfile)
+
+- **Shipped:** [`.github/dependabot.yml`](.github/dependabot.yml) — weekly Monday version updates for **`npm`** (`/`), **`pip`** (`/`), **`github-actions`** (`/`); **`open-pull-requests-limit: 5`** each. **`gh api PUT repos/johnbarry-tpg/follow-up-boss/vulnerability-alerts`** + **`…/automated-security-fixes`** enabled Dependabot alerts / security updates on **`origin`** (GitHub UI: **`johnbarry-tpg/Project_Hephaestus`** rename redirect). **`theperrygroup/follow-up-boss`**: no API access from this token (**404** on alerts PUT) — org admins enable Settings → Code security there if needed.
+- **CI:** Remote **`npm ci`** was failing (**`Missing: @emnapi/runtime@1.10.0`** on Linux); refreshed **[`package-lock.json`](package-lock.json)** via **`docker … node:24-bookworm-slim npm install`** so **`node_modules/@emnapi/runtime`** is hoisted (matches existing ADR on Linux **`npm ci`**). Push **`f376d3a`** → **CI** run **`25446067113`** **success** (`apps/api` + web Vitest + pytest matrix).
+- **Next:** Review Dependabot PRs on **`main`**; merge after CI green. Regenerate lockfile on **Linux** if **`npm ci`** drifts again after macOS-only **`npm install`**.
+
+## Reflection (2026-05-04 — Cloudflare deploy: speed-to-lead + D1 **0014** live)
+
+- **`npm run migrate:remote`** — applied **`0014_speed_leads_fub_created.sql`** to remote **fub-isa**.
+- **`npm run deploy:api`** → **`fub-isa-api`** Current Version **`7a60395e-53dc-4b17-8ee6-268d8bb648cf`** (`https://fub-isa-api.tpg-cloudflare.workers.dev`, route **`isa-web.theperry.group/api/*`**). Vars include **`SPEED_LEADS_SMART_LIST_ID=277`**, **`SPEED_LEADS_MAX_AGE_DAYS=3`**.
+- **`npm run build:web`** + **`npm run deploy:web`** → Pages **`https://fb68c113.fub-isa-web.pages.dev`**; production **`isa-web.theperry.group`** serves the new bundle.
+- **Smoke:** **`GET https://fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **200** **`{"ok":true}`**; **`GET https://isa-web.theperry.group/healthz`** **200**.
+- **Next:** Logged-in **`/manager`** — confirm Speed to lead populates after cron **`syncSpeedLeadsList`** (≤5 min) + webhook **`fub_created_at`** backfill on touched leads.
+
+## Reflection (2026-05-04 — Speed to lead: FUB created + smart list)
+
+- **Shipped:** D1 **`0014_speed_leads_fub_created`** — **`leads.fub_created_at`**, **`speed_leads_list_members`**. Manager cohort uses **`fub_created_at`** (today in **`APP_TZ`** ∩ max **`SPEED_LEADS_MAX_AGE_DAYS`**) + optional **`INNER JOIN`** when **`SPEED_LEADS_SMART_LIST_ID`** is set (**`277`**). **`syncSpeedLeadsList`** runs **every minute**: **`fields=id,created`** + **`mergeSpeedLeadsFromSmartList`** fills **`fub_created_at`** for list members; detail shows **Pending** until **`first_call_time`** exists; overview avg only counts answered leads.
+- **Verify:** **`npm run typecheck`**; **`npm --workspace apps/api run test`** (**338**); **`npm --workspace apps/web run test`**. **Deploy:** **`migrate:remote`** then **`deploy:api`** / **`deploy:web`**.
+
+## Reflection (2026-05-04 — ISA tag user guide doc)
+
+- **Shipped:** [`docs/readme-isa-tags.md`](../docs/readme-isa-tags.md) — canonical seven ISA tags, when to use each, spelling vs Smart Lists, handoff vs live success, heatmap “workflow touches” scope, reconcile / first-occurrence caveats; hub row in [`docs/README.md`](../docs/README.md).
+- **Next:** None required unless stakeholders want PDF/handout or in-app link.
+
+## Reflection (2026-05-04 — Deploy Worker: D1 chunk fix live)
+
+- **`npm run deploy:api`** from **`main`** → **`fub-isa-api`** Current Version **`d66543cf-8457-4a9b-ab79-a6725f1294f3`** (`https://fub-isa-api.tpg-cloudflare.workers.dev`, route **`isa-web.theperry.group/api/*`**).
+- **Smoke:** **`GET …/workers.dev/healthz`** **200** **`{"ok":true}`**; **`GET isa-web.theperry.group/api/stats/isa-pipeline-snapshot`** (no cookie) **401** **`auth_required`**. **`/api/healthz`** on custom domain is behind **`cookieGuard`** (**401** without cookie) — use **`workers.dev/healthz`** for anon Worker health.
+- **Browser:** Confirm logged-in **ISA pipeline — team tag totals** loads (no D1 bind error).
+
 ## Reflection (2026-05-04 — ISA pipeline snapshot: D1 **100** bind cap, not SQLite 999)
 
 - **Correction:** Cloudflare D1 documents **`Maximum bound parameters per query | 100`** ([limits](https://developers.cloudflare.com/d1/platform/limits/)). The prior **`ISAS_LOOKUP_CHUNK = 400`** still threw **`too many SQL variables`** in production. **`ISAS_LOOKUP_CHUNK = 100`** in [`isa-pipeline-snapshot.ts`](apps/api/src/services/isa-pipeline-snapshot.ts); Vitest expects **5** chunked **`isas`** prepares for **450** assignees (**100×4 + 50**).
-- **Next:** Redeploy **`fub-isa-api`** so production picks up the chunk size.
+- **Shipped:** Worker version **`d66543cf-8457-4a9b-ab79-a6725f1294f3`** (see deploy reflection above).
 
 ## Reflection (2026-05-04 — ISA pipeline snapshot D1 bind limit hot-fix)
 
