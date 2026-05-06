@@ -66,7 +66,7 @@ jobs:
       # package-lock.json. npm 10 (the default in Node 22) is stricter about
       # transitive optional deps from cross-platform Rolldown bindings and
       # rejects the lockfile with "Missing: @emnapi/runtime@1.10.0".
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         if: steps.paths.outputs.match == 'true'
         with:
           node-version: "24"
