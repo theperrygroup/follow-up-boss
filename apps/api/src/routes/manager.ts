@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import type { AppContext } from "../env.js";
+import type { AppContext, Env } from "../env.js";
 import { bucketKey, DEFAULT_APP_TZ, enumerateBuckets } from "../lib/buckets.js";
 import {
   communicationWindowBounds,
@@ -20,6 +20,28 @@ const SQL_CALL_TS = "COALESCE(c.created_at, c.called_at)";
 const SQL_CALLS_FROM_ACTIVE_ISA = `calls c
   INNER JOIN isas i ON i.fub_user_id = CAST(json_extract(c.raw_json, '$.userId') AS INTEGER)
     AND i.active = 1`;
+
+function parseSpeedLeadsSmartListId(env: Env): number | null {
+  const raw = env.SPEED_LEADS_SMART_LIST_ID?.trim();
+  if (!raw) return null;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+function parseSpeedLeadsMaxAgeDays(env: Env): number {
+  const raw = env.SPEED_LEADS_MAX_AGE_DAYS?.trim();
+  if (!raw) return 3;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n >= 1 ? n : 3;
+}
+
+/** FROM leads + optional INNER JOIN for smart-list cohort. */
+function speedLeadsFromClause(listId: number | null): string {
+  if (listId == null) return "FROM leads";
+  return `FROM leads
+       INNER JOIN speed_leads_list_members m ON m.fub_person_id = leads.fub_person_id
+         AND m.list_id = ?`;
+}
 
 function parseDayKey(dayKey: string): { y: number; m: number; d: number } {
   const m = /^(\d{4})-(\d{2})-(\d{2})T/.exec(dayKey);
@@ -130,14 +152,31 @@ managerRoute.get("/overview", async (c) => {
       .bind(...bindToday)
       .first<{ s: number }>();
 
-    const speedRow = await c.env.DB.prepare(
-      `SELECT AVG(first_call_time - created_at) AS avg_delta
-       FROM leads
-       WHERE created_at IS NOT NULL
-         AND first_call_time IS NOT NULL
-         AND created_at >= ? AND created_at < ?`,
-    )
-      .bind(todayStartUx, todayEndUx)
+    const speedListId = parseSpeedLeadsSmartListId(c.env);
+    const speedMaxAgeDays = parseSpeedLeadsMaxAgeDays(c.env);
+    const nowUx = Math.floor(Date.now() / 1000);
+    const cohortLowerUx = Math.max(
+      todayStartUx,
+      nowUx - speedMaxAgeDays * 86_400,
+    );
+
+    const speedSql = `SELECT AVG(
+         CASE WHEN leads.first_call_time IS NOT NULL
+           THEN CAST(leads.first_call_time AS REAL) - leads.fub_created_at
+         END
+       ) AS avg_delta
+       ${speedLeadsFromClause(speedListId)}
+       WHERE leads.fub_created_at IS NOT NULL
+         AND leads.fub_created_at >= ?
+         AND leads.fub_created_at < ?`;
+
+    const speedBinds =
+      speedListId != null
+        ? [speedListId, cohortLowerUx, todayEndUx]
+        : [cohortLowerUx, todayEndUx];
+
+    const speedRow = await c.env.DB.prepare(speedSql)
+      .bind(...speedBinds)
       .first<{ avg_delta: number | null }>();
 
     const dials = dialsRow?.n ?? 0;
@@ -158,6 +197,10 @@ managerRoute.get("/overview", async (c) => {
       connect_rate_percent:
         dials > 0 ? round1((100 * conversations) / dials) : null,
       window: { from: today.fromIso, to_exclusive: today.toIsoExclusive },
+      app_tz: appTz,
+      speed_leads_smart_list_id: speedListId,
+      speed_leads_max_age_days: speedMaxAgeDays,
+      speed_leads_list_filter_active: speedListId != null,
     });
   } catch (err) {
     console.error("manager/overview", err);
@@ -177,28 +220,47 @@ managerRoute.get("/speed-to-lead-detail", async (c) => {
       appTz,
     );
 
-    const q = await c.env.DB.prepare(
-      `SELECT fub_person_id,
-              phone,
-              email,
-              created_at AS created_at_unix,
-              first_call_time AS first_call_unix,
-              (first_call_time - created_at) AS response_seconds
-       FROM leads
-       WHERE created_at IS NOT NULL
-         AND first_call_time IS NOT NULL
-         AND created_at >= ? AND created_at < ?
-       ORDER BY created_at ASC
-       LIMIT ?`,
-    )
-      .bind(todayStartUx, todayEndUx, SPEED_TO_LEAD_DETAIL_LIMIT + 1)
+    const speedListId = parseSpeedLeadsSmartListId(c.env);
+    const speedMaxAgeDays = parseSpeedLeadsMaxAgeDays(c.env);
+    const nowUx = Math.floor(Date.now() / 1000);
+    const cohortLowerUx = Math.max(
+      todayStartUx,
+      nowUx - speedMaxAgeDays * 86_400,
+    );
+
+    const detailSql = `SELECT leads.fub_person_id,
+              leads.phone,
+              leads.email,
+              leads.fub_created_at AS created_at_unix,
+              leads.first_call_time AS first_call_unix,
+              CASE WHEN leads.first_call_time IS NOT NULL
+                THEN leads.first_call_time - leads.fub_created_at
+              END AS response_seconds
+       ${speedLeadsFromClause(speedListId)}
+       WHERE leads.fub_created_at IS NOT NULL
+         AND leads.fub_created_at >= ?
+         AND leads.fub_created_at < ?
+       ORDER BY leads.fub_created_at ASC
+       LIMIT ?`;
+
+    const detailBinds =
+      speedListId != null
+        ? [
+            speedListId,
+            cohortLowerUx,
+            todayEndUx,
+            SPEED_TO_LEAD_DETAIL_LIMIT + 1,
+          ]
+        : [cohortLowerUx, todayEndUx, SPEED_TO_LEAD_DETAIL_LIMIT + 1];
+
+    const q = await c.env.DB.prepare(detailSql).bind(...detailBinds)
       .all<{
         fub_person_id: number;
         phone: string | null;
         email: string | null;
         created_at_unix: number;
-        first_call_unix: number;
-        response_seconds: number;
+        first_call_unix: number | null;
+        response_seconds: number | null;
       }>();
 
     const batch = q.results ?? [];
@@ -209,13 +271,19 @@ managerRoute.get("/speed-to-lead-detail", async (c) => {
       window: { from: today.fromIso, to_exclusive: today.toIsoExclusive },
       app_tz: appTz,
       truncated,
+      speed_leads_smart_list_id: speedListId,
+      speed_leads_max_age_days: speedMaxAgeDays,
+      speed_leads_list_filter_active: speedListId != null,
       rows: rows.map((r) => ({
         fub_person_id: r.fub_person_id,
         phone: r.phone,
         email: r.email,
         created_at_unix: r.created_at_unix,
-        first_call_unix: r.first_call_unix,
-        response_seconds: r.response_seconds,
+        first_call_unix: r.first_call_unix ?? null,
+        response_seconds:
+          r.response_seconds != null && Number.isFinite(r.response_seconds)
+            ? r.response_seconds
+            : null,
       })),
     });
   } catch (err) {

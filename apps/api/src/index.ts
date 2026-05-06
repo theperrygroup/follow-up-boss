@@ -27,6 +27,7 @@ import {
 } from "./cron/backfillTransferEventsScheduled.js";
 import { sweepMonitoring } from "./cron/sweepMonitoring.js";
 import { sweepFunnelOutcomes } from "./cron/sweepFunnelOutcomes.js";
+import { syncSpeedLeadsList } from "./cron/syncSpeedLeadsList.js";
 import { accessGuard } from "./lib/access.js";
 import {
   cookieGuard,
@@ -146,6 +147,12 @@ export default {
       sweepMonitoring(env)
         .then((r) => console.log("sweepMonitoring", r))
         .catch((err) => console.error("sweepMonitoring failed", err)),
+    );
+
+    ctx.waitUntil(
+      syncSpeedLeadsList(env)
+        .then((r) => console.log("syncSpeedLeadsList", r))
+        .catch((err) => console.error("syncSpeedLeadsList failed", err)),
     );
 
     // Hourly funnel-outcome safety-net delta. The Worker cron runs every

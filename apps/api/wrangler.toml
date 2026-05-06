@@ -29,6 +29,9 @@ CF_ACCESS_AUD = ""
 TE_BACKFILL_SCHEDULED_ENABLED = "false"
 TE_BACKFILL_WINDOW_DAYS = "35"
 TE_BACKFILL_MAX_INSERTS_PER_RUN = "400"
+# Speed to lead: FUB smart list + max age (days). Minute cron syncs list + lead snapshots.
+SPEED_LEADS_SMART_LIST_ID = "277"
+SPEED_LEADS_MAX_AGE_DAYS = "3"
 
 [[d1_databases]]
 binding = "DB"

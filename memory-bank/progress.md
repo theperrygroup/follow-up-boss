@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **Speed list sync — dedupe smart-list member IDs (2026-05-06):** [`replaceSpeedLeadsListMembers`](apps/api/src/services/d1.ts) + [`syncSpeedLeadsList`](apps/api/src/cron/syncSpeedLeadsList.ts) use **`[...new Set(...)]`** before **`speed_leads_list_members`** inserts; Vitest duplicate-id regression in [`sync-speed-leads-list.test.ts`](apps/api/test/sync-speed-leads-list.test.ts). **`npm --workspace apps/api run test`** **339**.
+
 - [x] **Dependabot + Linux `npm ci` lockfile (2026-05-06):** [`.github/dependabot.yml`](.github/dependabot.yml) (`npm`, `pip`, `github-actions`, weekly Monday, PR limit **15**); GitHub Dependabot alerts + security updates enabled via **`gh api`** on **`johnbarry-tpg`** fork (**`Project_Hephaestus`** URL); **[`package-lock.json`](package-lock.json)** refreshed with hoisted **`node_modules/@emnapi/runtime`** (Docker **`node:24-bookworm-slim`**) so **CI** **`npm ci`** passes on **`ubuntu-latest`**. Commits **`b7b908e`** + **`f376d3a`**; CI **`25446067113`** green.
 
 - [x] **Speed-to-lead empty cohort hot-fix + deploy (2026-05-04):** **`mergeSpeedLeadsFromSmartList`** after list sync (**`fields=id,created`**); detail query includes leads **without** **`first_call_time`** (**Pending**); overview **`AVG`** only when first call exists; **`syncSpeedLeadsList`** every **minute**. **`deploy:api`** **`9c08dd9a-a23b-45f8-a7eb-3f77b8b3cd02`**; **`deploy:web`** **`https://d8262525.fub-isa-web.pages.dev`**. ADR **[`decisions.md`](memory-bank/decisions.md)** updated.

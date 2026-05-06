@@ -1,4 +1,5 @@
 import type { Env } from "../env.js";
+import { fubPersonCreatedUnix } from "../lib/fub-person-created.js";
 import type { FubPerson } from "./fub.js";
 import { normalizeTagListForStorage, type IsaTag } from "@fub-isa/shared/tags";
 import type { TransferQaStatus } from "@fub-isa/shared/types";
@@ -98,9 +99,10 @@ export class Db {
     }
 
     const createdAtUnix = Math.floor(Date.now() / 1000);
+    const fubCreatedUx = fubPersonCreatedUnix(person);
     await this.env.DB.prepare(
-      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
+      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at, created_at, fub_created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?)
        ON CONFLICT(fub_person_id) DO UPDATE SET
          phone = COALESCE(excluded.phone, leads.phone),
          email = COALESCE(excluded.email, leads.email),
@@ -110,7 +112,8 @@ export class Db {
          last_seen_assigned_user_id = excluded.last_seen_assigned_user_id,
          tag_state_json = excluded.tag_state_json,
          updated_at = excluded.updated_at,
-         created_at = COALESCE(leads.created_at, excluded.created_at)`,
+         created_at = COALESCE(leads.created_at, excluded.created_at),
+         fub_created_at = COALESCE(leads.fub_created_at, excluded.fub_created_at)`,
     )
       .bind(
         person.id,
@@ -122,6 +125,7 @@ export class Db {
         assignedUserId,
         JSON.stringify(currentTags),
         createdAtUnix,
+        fubCreatedUx,
       )
       .run();
 
@@ -151,9 +155,10 @@ export class Db {
       typeof person.assignedUserId === "number" ? person.assignedUserId : null;
 
     const createdAtUnix = Math.floor(Date.now() / 1000);
+    const fubCreatedUx = fubPersonCreatedUnix(person);
     await this.env.DB.prepare(
-      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
+      `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at, created_at, fub_created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?)
        ON CONFLICT(fub_person_id) DO UPDATE SET
          phone = COALESCE(excluded.phone, leads.phone),
          email = COALESCE(excluded.email, leads.email),
@@ -162,10 +167,81 @@ export class Db {
          lead_url = COALESCE(excluded.lead_url, leads.lead_url),
          last_seen_assigned_user_id = excluded.last_seen_assigned_user_id,
          updated_at = excluded.updated_at,
-         created_at = COALESCE(leads.created_at, excluded.created_at)`,
+         created_at = COALESCE(leads.created_at, excluded.created_at),
+         fub_created_at = COALESCE(leads.fub_created_at, excluded.fub_created_at)`,
     )
-      .bind(person.id, phone, email, source, sourceId, leadUrl, assignedUserId, createdAtUnix)
+      .bind(
+        person.id,
+        phone,
+        email,
+        source,
+        sourceId,
+        leadUrl,
+        assignedUserId,
+        createdAtUnix,
+        fubCreatedUx,
+      )
       .run();
+  }
+
+  /**
+   * Replace all membership rows for a smart list (full snapshot from FUB).
+   * Chunked to stay under D1 bound-parameter limits.
+   */
+  async replaceSpeedLeadsListMembers(listId: number, personIds: readonly number[]): Promise<void> {
+    const uniquePersonIds = [...new Set(personIds)];
+    const syncedAt = Math.floor(Date.now() / 1000);
+    await this.env.DB.prepare(`DELETE FROM speed_leads_list_members WHERE list_id = ?`).bind(listId).run();
+
+    const chunkSize = 30;
+    for (let i = 0; i < uniquePersonIds.length; i += chunkSize) {
+      const chunk = uniquePersonIds.slice(i, i + chunkSize);
+      const placeholders = chunk.map(() => "(?,?,?)").join(", ");
+      const sql = `INSERT INTO speed_leads_list_members (fub_person_id, list_id, synced_at) VALUES ${placeholders}`;
+      const binds: number[] = [];
+      for (const id of chunk) {
+        binds.push(id, listId, syncedAt);
+      }
+      await this.env.DB.prepare(sql).bind(...binds).run();
+    }
+  }
+
+  /**
+   * Ensures a `leads` row exists for smart-list members and fills **`fub_created_at`**
+   * from FUB **`created`** when still NULL — so speed-to-lead can see people who hit
+   * the queue before any ISA webhook touched them.
+   */
+  async mergeSpeedLeadsFromSmartList(people: readonly FubPerson[]): Promise<void> {
+    const nowUx = Math.floor(Date.now() / 1000);
+    const BATCH = 50;
+    let batch: D1PreparedStatement[] = [];
+
+    const flush = async (): Promise<void> => {
+      if (batch.length === 0) return;
+      await this.env.DB.batch(batch);
+      batch = [];
+    };
+
+    for (const p of people) {
+      if (typeof p.id !== "number" || !Number.isFinite(p.id)) continue;
+      const fubUx = fubPersonCreatedUnix(p);
+      const ingestUx = fubUx ?? nowUx;
+      batch.push(
+        this.env.DB.prepare(
+          `INSERT INTO leads (
+             fub_person_id, phone, email, source, source_id, lead_url,
+             last_seen_assigned_user_id, tag_state_json, updated_at, created_at, fub_created_at
+           )
+           VALUES (?, NULL, NULL, NULL, NULL, NULL, NULL, '[]',
+                   strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?, ?)
+           ON CONFLICT(fub_person_id) DO UPDATE SET
+             fub_created_at = COALESCE(leads.fub_created_at, excluded.fub_created_at),
+             updated_at = excluded.updated_at`,
+        ).bind(p.id, ingestUx, fubUx),
+      );
+      if (batch.length >= BATCH) await flush();
+    }
+    await flush();
   }
 
   /**

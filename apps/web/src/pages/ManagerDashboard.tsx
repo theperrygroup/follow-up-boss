@@ -260,14 +260,16 @@ function ManagerPipelineFunnel({ funnel }: { funnel: FunnelResp }) {
   );
 }
 
-function responseSecondsToClass(seconds: number): string {
+function responseSecondsToClass(seconds: number | null): string {
+  if (seconds == null || !Number.isFinite(seconds)) return "text-slate-500";
   if (seconds < 300) return "text-emerald-400";
   if (seconds < 900) return "text-amber-300";
   if (seconds <= 1800) return "text-orange-400";
   return "text-red-400";
 }
 
-function formatResponseMmSs(seconds: number): string {
+function formatResponseMmSs(seconds: number | null): string {
+  if (seconds == null || !Number.isFinite(seconds)) return "—";
   const s = Math.max(0, Math.floor(seconds));
   const m = Math.floor(s / 60);
   const r = s % 60;
@@ -343,13 +345,31 @@ function SpeedToLeadDetailModal({
               Speed to lead — today&apos;s cohort
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              MM:SS from lead created → first call (same rows as the average above).
+              MM:SS from FUB lead created → first stored call (smart-list cohort when
+              configured).
             </p>
             {data && (
-              <p className="mt-1 font-mono text-[11px] text-slate-500">
-                Window {data.window.from.slice(0, 16)}… →{" "}
-                {data.window.to_exclusive.slice(0, 16)}… ({data.app_tz})
-              </p>
+              <>
+                <p className="mt-1 font-mono text-[11px] text-slate-500">
+                  Window {data.window.from.slice(0, 16)}… →{" "}
+                  {data.window.to_exclusive.slice(0, 16)}… ({data.app_tz}) · max{" "}
+                  {data.speed_leads_max_age_days}d old
+                  {data.speed_leads_list_filter_active &&
+                    data.speed_leads_smart_list_id != null && (
+                      <>
+                        {" "}
+                        · list #{data.speed_leads_smart_list_id}
+                      </>
+                    )}
+                </p>
+                {!data.speed_leads_list_filter_active && (
+                  <p className="mt-1 text-[11px] text-amber-300/90">
+                    Smart-list filter off (
+                    <code className="rounded bg-slate-900 px-1">SPEED_LEADS_SMART_LIST_ID</code>{" "}
+                    unset) — all leads in window qualify.
+                  </p>
+                )}
+              </>
             )}
           </div>
           <button
@@ -373,7 +393,8 @@ function SpeedToLeadDetailModal({
             <p className="text-center text-sm text-slate-500">Loading leads…</p>
           ) : data && data.rows.length === 0 ? (
             <p className="text-center text-sm text-slate-500">
-              No leads with first-call timing in this window.
+              No leads in this cohort (check smart list sync and FUB created date in
+              app timezone).
             </p>
           ) : data ? (
             <>
@@ -386,7 +407,7 @@ function SpeedToLeadDetailModal({
                 <thead>
                   <tr className="border-b border-slate-800 text-xs uppercase text-slate-500">
                     <th className="py-2 pr-3 font-medium">Lead</th>
-                    <th className="py-2 pr-3 font-medium">Created</th>
+                    <th className="py-2 pr-3 font-medium">Created (FUB)</th>
                     <th className="py-2 pr-3 font-medium">First call</th>
                     <th className="py-2 font-medium">Response</th>
                   </tr>
@@ -412,7 +433,11 @@ function SpeedToLeadDetailModal({
                         {formatUnix(row.created_at_unix, data.app_tz)}
                       </td>
                       <td className="py-2 pr-3 tabular-nums text-slate-300">
-                        {formatUnix(row.first_call_unix, data.app_tz)}
+                        {row.first_call_unix != null ? (
+                          formatUnix(row.first_call_unix, data.app_tz)
+                        ) : (
+                          <span className="text-slate-500">Pending</span>
+                        )}
                       </td>
                       <td
                         className={`py-2 font-mono font-semibold tabular-nums ${responseSecondsToClass(row.response_seconds)}`}
@@ -752,7 +777,14 @@ export function ManagerDashboard() {
                   {speedDisplay.text}
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  MM:SS from lead created → first call (today cohort)
+                  FUB created → first call · today (
+                  <span className="font-mono">{overview.app_tz}</span>)
+                  {overview.speed_leads_list_filter_active &&
+                    overview.speed_leads_smart_list_id != null && (
+                      <> · smart list #{overview.speed_leads_smart_list_id}</>
+                    )}
+                  {" "}
+                  · ≤{overview.speed_leads_max_age_days}d old
                 </p>
               </>
             ) : (

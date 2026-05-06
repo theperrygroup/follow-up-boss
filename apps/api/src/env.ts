@@ -54,6 +54,14 @@ export interface Env {
    * `wrangler secret put AUTH_USERS_JSON`.
    */
   AUTH_USERS_JSON?: string;
+
+  /**
+   * FUB smart list id for “new leads” queue (e.g. 277). When set, speed-to-lead
+   * cohorts join `speed_leads_list_members` refreshed by cron. Empty = no list filter.
+   */
+  SPEED_LEADS_SMART_LIST_ID?: string;
+  /** Max age in days for speed-to-lead (FUB `created`); default 3. */
+  SPEED_LEADS_MAX_AGE_DAYS?: string;
 }
 
 export interface AccessIdentity {

@@ -2,6 +2,11 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-06 — Speed list sync: dedupe member IDs)
+
+- **Shipped:** [`Db.replaceSpeedLeadsListMembers`](apps/api/src/services/d1.ts) dedupes **`personIds`** with **`Set`** before chunked **`INSERT`** (avoids **`PRIMARY KEY (fub_person_id, list_id)`** violations if FUB returns duplicates). [`syncSpeedLeadsList`](apps/api/src/cron/syncSpeedLeadsList.ts) dedupes extracted ids so **`memberCount`** matches rows inserted. Vitest **[`sync-speed-leads-list.test.ts`](apps/api/test/sync-speed-leads-list.test.ts)** duplicate-id case.
+- **Verification:** **`npm --workspace apps/api run test`** (**339**).
+
 ## Reflection (2026-05-06 — Dependabot + CI lockfile)
 
 - **Shipped:** [`.github/dependabot.yml`](.github/dependabot.yml) — weekly Monday version updates for **`npm`** (`/`), **`pip`** (`/`), **`github-actions`** (`/`); **`open-pull-requests-limit: 15`** each (was **5** — Dependabot hit cap across ecosystems). **`gh api PUT repos/johnbarry-tpg/follow-up-boss/vulnerability-alerts`** + **`…/automated-security-fixes`** enabled Dependabot alerts / security updates on **`origin`** (GitHub UI: **`johnbarry-tpg/Project_Hephaestus`** rename redirect). **`theperrygroup/follow-up-boss`**: no API access from this token (**404** on alerts PUT) — org admins enable Settings → Code security there if needed.

@@ -112,8 +112,11 @@ describe("Db.upsertLeadProfile (no tag_state_json clobber)", () => {
     const { sql, params } = queries[0]!;
     expect(sql).toMatch(/created_at/);
     expect(sql).toMatch(/COALESCE\(leads\.created_at/);
-    expect(params).toHaveLength(8);
+    expect(sql).toMatch(/fub_created_at/);
+    expect(sql).toMatch(/COALESCE\(leads\.fub_created_at/);
+    expect(params).toHaveLength(9);
     expect(typeof params[7]).toBe("number");
+    expect(params[8]).toBeNull();
   });
 });
 
@@ -165,7 +168,10 @@ describe("Db.upsertLeadFromPerson (tag-aware path, regression guard)", () => {
     const insert = queries.find((q) => /^\s*INSERT INTO leads/i.test(q.sql));
     expect(insert?.sql).toMatch(/created_at/);
     expect(insert?.sql).toMatch(/COALESCE\(leads\.created_at/);
-    expect(typeof insert?.params?.at(-1)).toBe("number");
+    expect(insert?.sql).toMatch(/fub_created_at/);
+    expect(insert?.params).toHaveLength(10);
+    expect(typeof insert?.params?.[8]).toBe("number");
+    expect(insert?.params?.[9]).toBeNull();
   });
 });
 

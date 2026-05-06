@@ -81,4 +81,42 @@ describe("GET /api/manager/speed-to-lead-detail", () => {
     expect(j.rows).toHaveLength(500);
     expect(j.rows[499]?.fub_person_id).toBe(10_000 + 499);
   });
+
+  it("joins speed_leads_list_members when SPEED_LEADS_SMART_LIST_ID is set", async () => {
+    let boundParams: unknown[] = [];
+    const db = {
+      prepare(sql: string) {
+        return {
+          bind(...bound: unknown[]) {
+            boundParams = bound;
+            return {
+              all<T>(): Promise<{ results: T[] }> {
+                expect(sql).toMatch(/speed_leads_list_members/);
+                expect(sql).toMatch(/fub_created_at/);
+                expect(bound.length).toBe(4);
+                return Promise.resolve({ results: [] as T[] });
+              },
+            };
+          },
+        };
+      },
+    };
+    const env = {
+      DB: db,
+      APP_TZ: "UTC",
+      SPEED_LEADS_SMART_LIST_ID: "277",
+      SPEED_LEADS_MAX_AGE_DAYS: "3",
+    } as unknown as Env;
+    const res = await managerRoute.request("http://local/speed-to-lead-detail", {}, env);
+    expect(res.status).toBe(200);
+    const j = (await res.json()) as {
+      speed_leads_smart_list_id: number | null;
+      speed_leads_list_filter_active: boolean;
+      rows: unknown[];
+    };
+    expect(j.speed_leads_smart_list_id).toBe(277);
+    expect(j.speed_leads_list_filter_active).toBe(true);
+    expect(j.rows).toHaveLength(0);
+    expect(boundParams[0]).toBe(277);
+  });
 });

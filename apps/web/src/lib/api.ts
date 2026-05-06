@@ -407,6 +407,10 @@ export const api = {
       total_talk_time_seconds: number;
       connect_rate_percent: number | null;
       window: { from: string; to_exclusive: string };
+      app_tz: string;
+      speed_leads_smart_list_id: number | null;
+      speed_leads_max_age_days: number;
+      speed_leads_list_filter_active: boolean;
     }> {
       return get("/api/manager/overview");
     },
@@ -414,13 +418,16 @@ export const api = {
       window: { from: string; to_exclusive: string };
       app_tz: string;
       truncated: boolean;
+      speed_leads_smart_list_id: number | null;
+      speed_leads_max_age_days: number;
+      speed_leads_list_filter_active: boolean;
       rows: Array<{
         fub_person_id: number;
         phone: string | null;
         email: string | null;
         created_at_unix: number;
-        first_call_unix: number;
-        response_seconds: number;
+        first_call_unix: number | null;
+        response_seconds: number | null;
       }>;
     }> {
       return get("/api/manager/speed-to-lead-detail");

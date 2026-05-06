@@ -200,6 +200,36 @@ export class FubClient {
     return { records, pages };
   }
 
+  /**
+   * Paginate `/people?listId=<id>` (smart list) until `_metadata.next` is absent.
+   * Matches {@link paginatePeopleByTag} cursor semantics.
+   */
+  async paginatePeopleByListId(
+    listId: number,
+    fields?: string,
+  ): Promise<{ records: FubPerson[]; pages: number }> {
+    const records: FubPerson[] = [];
+    let next: string | null = null;
+    let pages = 0;
+    while (true) {
+      const params: Record<string, string | number> = {
+        listId,
+        limit: 100,
+      };
+      if (fields) params.fields = fields;
+      if (next) params.next = next;
+      const data = await this.request<FubPeopleListResponse>("GET", "people", {
+        params,
+      });
+      pages++;
+      const people = Array.isArray(data.people) ? data.people : [];
+      for (const p of people) records.push(p);
+      next = data._metadata?.next ?? null;
+      if (!next) break;
+    }
+    return { records, pages };
+  }
+
   listUsers(params: { limit?: number; offset?: number } = {}): Promise<{ users: FubUser[]; _metadata?: unknown }> {
     return this.request("GET", "users", { params: { limit: 100, ...params } });
   }

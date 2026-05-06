@@ -1,4 +1,5 @@
 import type { Env } from "../env.js";
+import { fubPersonCreatedUnix } from "../lib/fub-person-created.js";
 import { FubClient, type FubPerson } from "./fub.js";
 import {
   ISA_TAGS,
@@ -246,10 +247,11 @@ async function applyLeadUpserts(
     else if (existingIsEmpty) seeded++;
     else preserved++;
 
+    const fubCreatedUx = fubPersonCreatedUnix(person);
     stmts.push(
       env.DB.prepare(
-        `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        `INSERT INTO leads (fub_person_id, phone, email, source, source_id, lead_url, last_seen_assigned_user_id, tag_state_json, updated_at, fub_created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?)
            ON CONFLICT(fub_person_id) DO UPDATE SET
              phone = COALESCE(excluded.phone, leads.phone),
              email = COALESCE(excluded.email, leads.email),
@@ -262,7 +264,8 @@ async function applyLeadUpserts(
                THEN excluded.tag_state_json
                ELSE leads.tag_state_json
              END,
-             updated_at = excluded.updated_at`,
+             updated_at = excluded.updated_at,
+             fub_created_at = COALESCE(leads.fub_created_at, excluded.fub_created_at)`,
       ).bind(
         personId,
         phone,
@@ -272,6 +275,7 @@ async function applyLeadUpserts(
         leadUrl,
         assignedUserId,
         tagsJson,
+        fubCreatedUx,
       ),
     );
   }
