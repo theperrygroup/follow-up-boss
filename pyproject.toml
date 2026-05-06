@@ -39,7 +39,7 @@ dev = [
     "black>=22.0.0",
     "isort>=5.10.0",
     "mypy>=0.991",
-    "flake8>=5.0.0",
+    "flake8>=7.3.0",
     "pylint>=2.15.0",
     "types-requests>=2.28.0",
 ]
