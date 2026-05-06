@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **npm security upgrades + Cloudflare deploy (2026-05-06):** **`hono`** **`^4.12.14`**, **`wrangler`** **`^4.88.0`** (root + **`apps/api`** + **`apps/web`**), **`vite`** **`^6.4.2`** (`apps/web`); **[`package-lock.json`](package-lock.json)** via **Docker `node:24-bookworm-slim`**; **`npm audit`** **0**. **`npm run deploy:api`** → Worker **`227a1e24-5c7c-4c0b-b8fb-084ea78f6a09`**; **`deploy:web`** → **`https://e417e386.fub-isa-web.pages.dev`**. Smoke: **`workers.dev/healthz`**, **`isa-web.theperry.group/healthz`** **200**; **`/api/auth/me`** **401**. ADR **[`decisions.md`](memory-bank/decisions.md)**; branch **`chore/dependabot-security-upgrades`**.
+
 - [x] **Speed list sync — dedupe smart-list member IDs (2026-05-06):** [`replaceSpeedLeadsListMembers`](apps/api/src/services/d1.ts) + [`syncSpeedLeadsList`](apps/api/src/cron/syncSpeedLeadsList.ts) use **`[...new Set(...)]`** before **`speed_leads_list_members`** inserts; Vitest duplicate-id regression in [`sync-speed-leads-list.test.ts`](apps/api/test/sync-speed-leads-list.test.ts). **`npm --workspace apps/api run test`** **339**.
 
 - [x] **Dependabot + Linux `npm ci` lockfile (2026-05-06):** [`.github/dependabot.yml`](.github/dependabot.yml) (`npm`, `pip`, `github-actions`, weekly Monday, PR limit **15**); GitHub Dependabot alerts + security updates enabled via **`gh api`** on **`johnbarry-tpg`** fork (**`Project_Hephaestus`** URL); **[`package-lock.json`](package-lock.json)** refreshed with hoisted **`node_modules/@emnapi/runtime`** (Docker **`node:24-bookworm-slim`**) so **CI** **`npm ci`** passes on **`ubuntu-latest`**. Commits **`b7b908e`** + **`f376d3a`**; CI **`25446067113`** green.

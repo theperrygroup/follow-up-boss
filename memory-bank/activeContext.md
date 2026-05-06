@@ -2,6 +2,13 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-06 — npm security upgrades + Cloudflare deploy)
+
+- **Shipped:** **`hono`** **`^4.12.14`** ([`apps/api/package.json`](apps/api/package.json)); **`wrangler`** **`^4.88.0`** (root + **`apps/api`** + **`apps/web`**); **`vite`** **`^6.4.2`** ([`apps/web/package.json`](apps/web/package.json)); **[`package-lock.json`](package-lock.json)** refreshed via **Docker `node:24-bookworm-slim`**. **`npm audit`** **0**; **`npm run typecheck`**, API Vitest **339**, web Vitest **20**, **`npm run build:web`** green.
+- **Deploy:** **`migrate:remote`** — none. **`npm run deploy:api`** → **`fub-isa-api`** Current Version **`227a1e24-5c7c-4c0b-b8fb-084ea78f6a09`**. **`npm run deploy:web`** → Pages **`https://e417e386.fub-isa-web.pages.dev`** (production **`isa-web.theperry.group`**).
+- **Smoke:** **`GET`** **`https://fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **200** **`{"ok":true}`**; **`GET`** **`https://isa-web.theperry.group/healthz`** **200**; **`GET`** **`https://isa-web.theperry.group/api/auth/me`** (no cookie) **401**.
+- **Branch:** **`chore/dependabot-security-upgrades`** — merge to **`main`** when ready. ADR **[`decisions.md`](decisions.md)** **2026-05-06: Dashboard npm security upgrades**.
+
 ## Reflection (2026-05-06 — Speed list sync: dedupe member IDs)
 
 - **Shipped:** [`Db.replaceSpeedLeadsListMembers`](apps/api/src/services/d1.ts) dedupes **`personIds`** with **`Set`** before chunked **`INSERT`** (avoids **`PRIMARY KEY (fub_person_id, list_id)`** violations if FUB returns duplicates). [`syncSpeedLeadsList`](apps/api/src/cron/syncSpeedLeadsList.ts) dedupes extracted ids so **`memberCount`** matches rows inserted. Vitest **[`sync-speed-leads-list.test.ts`](apps/api/test/sync-speed-leads-list.test.ts)** duplicate-id case.

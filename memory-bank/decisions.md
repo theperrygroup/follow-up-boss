@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-06: Dashboard npm security upgrades — Wrangler 4 + Vite 6 + Hono 4.12
+
+**Decided:** Raise **[`apps/api/package.json`](../apps/api/package.json)** **`hono`** to **`^4.12.14`** (lock resolves **≥ 4.12.14**, clears Dependabot Hono advisories). Bump **`wrangler`** to **`^4.88.0`** in **[`package.json`](../package.json)**, **[`apps/api/package.json`](../apps/api/package.json)**, and **[`apps/web/package.json`](../apps/web/package.json)** so **`miniflare`/`undici`** and tooling **`esbuild`** align with patched releases (**npm audit** clean). Upgrade **[`apps/web/package.json`](../apps/web/package.json)** **`vite`** from **5.x** to **`^6.4.2`** (patched line for esbuild-related **`vite`** advisory chain); keep **`@vitejs/plugin-react`** **`^5.1.4`** (peer supports Vite 6). Refresh **[`package-lock.json`](../package-lock.json)** with **`docker run … node:24-bookworm-slim npm install`** before commit so **Linux `npm ci`** stays valid.
+
+**Reason:** Dependabot/npm audit flagged **hono**, **undici** (via Wrangler 3 / Miniflare), and **esbuild** (via Vite 5 / Wrangler); Wrangler 4 + Vite 6.4.2 clears the tree without `overrides`.
+
+**Rejected alternatives:** **`npm audit fix --force`** (would jump versions unpredictably). Staying on **Wrangler 3** — audit remained red on **undici**. **`overrides`** for **undici**/**esbuild** — risks breaking **workerd**/**miniflare** pairing.
+
+**Do not suggest:** Removing the Linux lockfile refresh step when bumping dashboard deps on macOS-only machines.
+
+---
+
 ### 2026-05-06: Dependabot version updates + Linux lockfile verification
 
 **Decided:** Commit **[`.github/dependabot.yml`](.github/dependabot.yml)** with **`version: 2`** and three **`updates`** entries (**`npm`**, **`pip`**, **`github-actions`**) at **`directory: "/"`**, **`schedule.interval: weekly`**, **`day: monday`**, **`open-pull-requests-limit: 15`** (raised from **5** when Dependabot hit the open-PR cap). Enable Dependabot alerts + automated security fixes on the operator fork via GitHub API (**`PUT …/vulnerability-alerts`**, **`PUT …/automated-security-fixes`**). When **`npm ci`** fails on Linux with **`Missing: @emnapi/runtime@… from lock file`**, refresh **`package-lock.json`** using **`npm install`** on **Linux x64** (verified in-agent with **`docker run … node:24-bookworm-slim`**) so hoisted **`node_modules/@emnapi/runtime`** entries exist — same constraint as **2026-05-02 (PM)** lockfile ADR; do not strip those entries from macOS-only lockfile regens.
