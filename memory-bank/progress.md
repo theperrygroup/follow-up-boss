@@ -4,7 +4,7 @@
 
 ## Done
 
-- [x] **npm security upgrades + Cloudflare deploy (2026-05-06):** **`hono`** **`^4.12.14`**, **`wrangler`** **`^4.88.0`** (root + **`apps/api`** + **`apps/web`**), **`vite`** **`^6.4.2`** (`apps/web`); **[`package-lock.json`](package-lock.json)** via **Docker `node:24-bookworm-slim`**; **`npm audit`** **0**. **`npm run deploy:api`** → Worker **`227a1e24-5c7c-4c0b-b8fb-084ea78f6a09`**; **`deploy:web`** → **`https://e417e386.fub-isa-web.pages.dev`**. Smoke: **`workers.dev/healthz`**, **`isa-web.theperry.group/healthz`** **200**; **`/api/auth/me`** **401**. ADR **[`decisions.md`](memory-bank/decisions.md)**; branch **`chore/dependabot-security-upgrades`**.
+- [x] **npm security upgrades + merge + Cloudflare resync (2026-05-06):** Dependency upgrades per ADR **[`decisions.md`](memory-bank/decisions.md)**; **`origin/main`** merge **`6b63fac`**. Post-merge **`deploy:api`** → Worker **`3f3fea8f-a8a9-45a3-a5a5-568529ff2b1d`**; **`build:web`** + **`deploy:web`** → **`https://e749bde1.fub-isa-web.pages.dev`**. Smoke: **`workers.dev/healthz`**, **`isa-web.theperry.group/healthz`** **200**; **`/api/auth/me`** **401**.
 
 - [x] **Speed list sync — dedupe smart-list member IDs (2026-05-06):** [`replaceSpeedLeadsListMembers`](apps/api/src/services/d1.ts) + [`syncSpeedLeadsList`](apps/api/src/cron/syncSpeedLeadsList.ts) use **`[...new Set(...)]`** before **`speed_leads_list_members`** inserts; Vitest duplicate-id regression in [`sync-speed-leads-list.test.ts`](apps/api/test/sync-speed-leads-list.test.ts). **`npm --workspace apps/api run test`** **339**.
 
