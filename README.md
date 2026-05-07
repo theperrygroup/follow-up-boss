@@ -1,14 +1,44 @@
-# Follow Up Boss API Client
+# Hephaestus — Follow Up Boss SDK & ISA dashboard
 
-**Project codename:** Hephaestus
+**Codename:** Hephaestus · **GitHub:** [theperrygroup/follow-up-boss](https://github.com/theperrygroup/follow-up-boss) · **PyPI:** [`follow-up-boss`](https://pypi.org/project/follow-up-boss/) (`import follow_up_boss`)
 
-**Hephaestus** is the internal codename for *this* Python client library. Source code, issues, and pull requests live in **[theperrygroup/follow-up-boss](https://github.com/theperrygroup/follow-up-boss)** on GitHub (same repository you clone for development). The PyPI package name remains **`follow-up-boss`**.
+This repository is a **polyglot monorepo** maintained by The Perry Group:
 
-**Visibility:** **Private** on GitHub — only organization members and invited collaborators can clone the repo or open issues and pull requests.
+1. **Python SDK** — published as **`follow-up-boss`**: synchronous [`requests`](https://requests.readthedocs.io/)-based helpers for the [Follow Up Boss REST API](https://docs.followupboss.com/).
+2. **ISA Live Transfer Dashboard** — TypeScript on **Cloudflare Workers + Pages + D1**: FUB webhook ingestion, authenticated **`/api/*`** JSON routes, and a React SPA for ISA operations plus **`/manager`** analytics. Details: [ISA Live Transfer Dashboard](#isa-live-transfer-dashboard) and [`docs/architecture.md`](docs/architecture.md).
 
-A comprehensive Python client library for the Follow Up Boss API, providing easy access to all Follow Up Boss endpoints with full type safety and thorough documentation.
+**Visibility:** The GitHub repository is **private** unless your organization publishes otherwise — only members and invited collaborators can clone, open issues, or pull requests.
 
-> **Polyglot monorepo:** This repository now also hosts the **ISA Live Transfer Dashboard** — a Cloudflare-native (Workers + Pages + D1) TypeScript app under `apps/` and `packages/`. See [ISA Live Transfer Dashboard](#isa-live-transfer-dashboard) below and [`DEPLOY.md`](DEPLOY.md) for runbooks.
+**Navigate:** [Documentation](#documentation) · [Repository layout](#repository-layout) · [Python SDK features](#features) · [Getting started](#getting-started) · [Testing & CI](#testing--ci) · [ISA dashboard](#isa-live-transfer-dashboard) · [`CONTRIBUTING.md`](CONTRIBUTING.md) · [`DEPLOY.md`](DEPLOY.md)
+
+> This file is also the PyPI long description (`readme` in [`pyproject.toml`](pyproject.toml)). [Installation](#installation) and [Quick Start](#quick-start) below describe the published package.
+
+## Repository layout
+
+```mermaid
+flowchart LR
+  subgraph python [Python_SDK]
+    pkg[follow_up_boss]
+    tests[tests]
+  end
+  subgraph ts [ISA_Dashboard]
+    api[apps_api_Worker]
+    web[apps_web_SPA]
+    shared[packages_shared]
+  end
+  python --> docsRef[docs_and_DEPLOY]
+  ts --> docsRef
+```
+
+| Path | Purpose |
+|------|---------|
+| [`follow_up_boss/`](follow_up_boss/) | Python package: client, resource modules, pagination, webhook helpers, optional MCP entrypoint |
+| [`tests/`](tests/) | `pytest` suite mirroring the SDK |
+| [`apps/api/`](apps/api/) | Cloudflare Worker (Hono): webhooks, REST API, cron |
+| [`apps/web/`](apps/web/) | Cloudflare Pages SPA (Vite + React + Recharts) |
+| [`packages/shared/`](packages/shared/) | Shared TypeScript types and ISA tag constants (`@fub-isa/shared`) |
+| [`docs/`](docs/) | Architecture, ADRs, runbooks, onboarding |
+| [`.github/workflows/`](.github/workflows/) | CI and deploy workflows |
 
 ## Documentation
 
@@ -17,21 +47,27 @@ A comprehensive Python client library for the Follow Up Boss API, providing easy
 | [`docs/README.md`](docs/README.md) | Documentation hub (index + maintenance pact) |
 | [`docs/architecture.md`](docs/architecture.md) | System diagram, data flows, auth, scalability |
 | [`docs/adr/README.md`](docs/adr/README.md) | Architecture Decision Records (numbered summaries) |
+| [`docs/readme-isa-tags.md`](docs/readme-isa-tags.md) | ISA tags in FUB: when to use each, spelling, reconcile / first-occurrence notes |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Branching, PR checklist, CI, testing |
+| [`DEPLOY.md`](DEPLOY.md) | Cloudflare setup, secrets, D1 migrations, FUB webhook registration |
 | [`docs/runbooks.md`](docs/runbooks.md) | Deploy, rollback, smoke checks, incidents |
 | [`docs/roadmap.md`](docs/roadmap.md) | Maintenance, debt, and feature backlog |
 | [`docs/glossary-onboarding.md`](docs/glossary-onboarding.md) | Terms, env vars, 3-day ramp-up |
 | [`memory-bank/decisions.md`](memory-bank/decisions.md) | Full dated decision log (canonical ADR narrative) |
 
-## Key contacts
+### Optional: MCP server
 
-<!-- TODO: VERIFY owner=TPG — Replace placeholders with real names and channels. -->
+For the Model Context Protocol entrypoint ([`follow_up_boss/mcp_server.py`](follow_up_boss/mcp_server.py)):
 
-| Role | Contact |
-|------|---------|
-| Engineering lead | `[Name]` — `[email or Slack]` |
-| Cloudflare / deploy | `[Name]` |
-| Follow Up Boss (account owner key, webhook admin) | `[Name]` |
+```bash
+pip install "follow-up-boss[mcp]"
+```
+
+Console script: **`follow-up-boss-mcp`** (see [`pyproject.toml`](pyproject.toml) `[project.optional-dependencies]` → `mcp`).
+
+## Ownership & contacts
+
+Engineering ownership, deploy escalation, and FUB account-owner contacts are maintained **internally** (team wiki / Slack). Use [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/runbooks.md`](docs/runbooks.md) for PR and incident flow.
 
 ## Features
 
@@ -340,40 +376,65 @@ client = FollowUpBossApiClient(
 )
 ```
 
-## Development
+## Getting started
 
-### Setup
-
-Clone **this** repository from GitHub: **[theperrygroup/follow-up-boss](https://github.com/theperrygroup/follow-up-boss)**. You need access if the repository is private.
+### Clone
 
 ```bash
 git clone https://github.com/theperrygroup/follow-up-boss.git
 cd follow-up-boss
-pip install -e ".[dev]"
 ```
 
-### Running Tests
+### Python SDK
+
+Editable install and tests:
 
 ```bash
-pytest
+pip install -e ".[dev]"
+pytest -q
 ```
 
-At the repository root, **`npm test`** runs **Vitest for `apps/api` only** (see [`package.json`](package.json)). Run **`npm --workspace apps/web run test`** for the SPA and keep using **`pytest`** for the Python SDK (see [ISA Live Transfer Dashboard](#isa-live-transfer-dashboard) quick reference).
+Default `pytest` configuration excludes `integration` and `slow` markers. Live Follow Up Boss API tests require credentials and `-m integration` when you intend to run them.
 
-The default pytest configuration in `pyproject.toml` includes **coverage** flags (`pytest-cov`). Install **[dev]** extras first (`pip install -e ".[dev]"` above) so `pytest` runs cleanly. If you invoke pytest without those deps, either install `pytest-cov` or override options, e.g. `pytest -o addopts=` plus marker filters as needed.
+### ISA dashboard
 
-### Code Formatting
+Use **Node 24** and **npm 11** to match CI and [`CONTRIBUTING.md`](CONTRIBUTING.md).
+
+```bash
+npm ci
+npm run typecheck
+npm test                            # Vitest: apps/api (Worker) only
+npm --workspace apps/web run test   # Vitest: SPA
+npm run dev:api    # http://localhost:8787
+npm run dev:web    # http://localhost:5173
+```
+
+First-time Cloudflare secrets, D1 migrations, and FUB webhook registration: [`DEPLOY.md`](DEPLOY.md).
+
+## Development
+
+### Python: formatting and types
 
 ```bash
 black follow_up_boss tests
 isort follow_up_boss tests
-```
-
-### Type Checking
-
-```bash
 mypy follow_up_boss
 ```
+
+The default `pytest` configuration in `pyproject.toml` includes **coverage** (`pytest-cov`). Install **`[dev]`** extras so `pytest` runs cleanly; otherwise install `pytest-cov` or override, e.g. `pytest -o addopts=` plus marker filters.
+
+## Testing & CI
+
+| Command / workflow | Scope |
+|-------------------|--------|
+| `pytest` (repo root) | Python SDK; default config excludes `integration` / `slow` |
+| `npm run typecheck` | TypeScript across `apps/api`, `apps/web`, `packages/shared` |
+| `npm test` | Vitest for **`apps/api`** only |
+| `npm --workspace apps/web run test` | Vitest for **`apps/web`** SPA |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | PR + push to `main`: npm CI → typecheck → both Vitest suites; Python **3.8** and **3.11** matrix → `pip install -e ".[dev]"` → `pytest -q` |
+| [`.github/workflows/deploy-fub-isa-api.yml`](.github/workflows/deploy-fub-isa-api.yml), [`.github/workflows/deploy-fub-isa-web.yml`](.github/workflows/deploy-fub-isa-web.yml) | Push to `main` (path filters): deploy Worker / Pages after green CI when `CLOUDFLARE_API_TOKEN` is set |
+
+Forks without Cloudflare secrets should fail deploy workflows with an explicit **Require Cloudflare API token** message — that is expected. **D1 migrations are not applied by CI deploy**; operators run `npm run migrate:remote` per [`DEPLOY.md`](DEPLOY.md) and [`docs/runbooks.md`](docs/runbooks.md).
 
 ## Contributing
 
@@ -392,6 +453,12 @@ For questions, issues, or feature requests, please:
 3. Create a [new issue](https://github.com/theperrygroup/follow-up-boss/issues/new) if needed
 
 ## Changelog
+
+**Package version** is defined in [`pyproject.toml`](pyproject.toml) (currently **0.4.0**). The entries below highlight shipped SDK releases; intermediate changes and monorepo-only work are summarized in git history.
+
+### Version 0.4.0
+
+- **Release alignment:** Version bump for the published package; consult git history since **0.2.10** for incremental SDK and monorepo changes.
 
 ### Version 0.2.0
 - **Major Commission Field Improvements**: Added comprehensive commission field handling with validation
@@ -450,7 +517,24 @@ For questions, issues, or feature requests, please:
 
 ## ISA Live Transfer Dashboard
 
-A Cloudflare-native real-time dashboard for tracking Inside Sales Agent (ISA) live-transfer performance in Follow Up Boss. The dashboard ingests FUB webhooks (`peopleTagsCreated`, `peopleUpdated`, `callsCreated`), persists structured events in Cloudflare D1, and renders metrics through a React + Vite UI hosted on Cloudflare Pages.
+Real-time **Inside Sales Agent (ISA)** analytics for Follow Up Boss: webhook-driven ingestion, Cloudflare D1 storage, and a React dashboard for KPIs, pace charts, heatmaps, funnels, QA tooling, and manager views.
+
+### What it does
+
+- **Webhooks:** Handlers under [`apps/api/src/webhooks/`](apps/api/src/webhooks/) process FUB events (tags, people updates, calls, transfers, comms, appointments/deals/stages where subscribed). Verification uses **`HMAC-SHA256(X-System-Key, base64(rawBody))`** and the **`FUB-Signature`** header — see [`DEPLOY.md`](DEPLOY.md) for registration and [`apps/api/src/webhooks/verify.ts`](apps/api/src/webhooks/verify.ts).
+- **Persistence:** Structured rows and logs in **D1** (SQLite); migrations under [`apps/api/migrations/`](apps/api/migrations/).
+- **API:** Authenticated JSON under **`/api/*`** (Hono); public auth routes **`/api/auth/login`**, **`/api/auth/logout`**, **`/api/auth/me`**. Cookie smoke checks: [`DEPLOY.md`](DEPLOY.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **UI:** Vite + React SPA — main ISA dashboard and **`/manager`** for manager analytics. Architecture and data flows: [`docs/architecture.md`](docs/architecture.md).
+
+### Production URLs
+
+- **Worker (API + webhooks):** `https://fub-isa-api.tpg-cloudflare.workers.dev`
+- **SPA (primary):** `https://isa-web.theperry.group` — API is same-origin via Worker route **`isa-web.theperry.group/api/*`** (see [`apps/api/wrangler.toml`](apps/api/wrangler.toml)).
+- **Pages fallback:** `https://fub-isa-web.pages.dev` (same project; [`apps/web/public/_redirects`](apps/web/public/_redirects) proxies `/api/*` where applicable).
+
+### Auth (summary)
+
+Production uses an **HttpOnly signed cookie** (`AUTH_COOKIE_SECRET`, `AUTH_USERS_JSON`). **`cookieGuard`** can self-disable when secrets are unset (mirroring the Access guard kill-switch pattern). Full matrix and rotation: [`DEPLOY.md`](DEPLOY.md).
 
 ### Stack
 
@@ -467,20 +551,11 @@ apps/web          # Cloudflare Pages — React dashboard
 packages/shared   # Shared TypeScript types and tag enums
 ```
 
-### Quick reference
+### Local development
 
-```bash
-npm install
-npm run typecheck
-npm test                            # Vitest (apps/api Worker only)
-npm --workspace apps/web run test   # Vitest (SPA)
-npm run dev:api    # http://localhost:8787
-npm run dev:web    # http://localhost:5173
-```
+Commands and Node/npm versions match [**Getting started**](#getting-started) → **ISA dashboard**. Full first-time setup, secrets, D1 provisioning, FUB webhook registration, and verification: [**`DEPLOY.md`**](DEPLOY.md).
 
-For the full first-time setup, deploy steps, secrets, D1 provisioning, FUB webhook registration, and end-to-end verification, see [`DEPLOY.md`](DEPLOY.md).
-
-**Environment (Pages build):** Production keeps same-origin API calls with `VITE_API_BASE_URL` empty. Optional **`VITE_FUB_APP_BASE`** overrides the FUB web URL used for “Open in FUB” lead links if your account uses a different subdomain (see `.env.example`).
+**Environment (Pages build):** Production keeps same-origin API calls with **`VITE_API_BASE_URL`** empty. Optional **`VITE_FUB_APP_BASE`** overrides the FUB web URL used for “Open in FUB” lead links if your account uses a different subdomain (see [`.env.example`](.env.example)).
 
 ---
 

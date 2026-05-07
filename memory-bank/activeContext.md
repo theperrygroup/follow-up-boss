@@ -2,6 +2,11 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Reflection (2026-05-06 — Root README whole-repo refresh)
+
+- **Shipped:** Root [`README.md`](../README.md) reframed as the **Hephaestus** monorepo GitHub/PyPI landing page: dual-purpose title, **mermaid** + folder table, expanded **Documentation** table ([`docs/readme-isa-tags.md`](../docs/readme-isa-tags.md), [`DEPLOY.md`](../DEPLOY.md), optional **MCP** install), **Ownership & contacts** (internal wiki/Slack pointer), [**Getting started**](../README.md#getting-started) (Python vs ISA dashboard, Node **24** / npm **11**), [**Testing & CI**](../README.md#testing--ci) table, expanded [**ISA Live Transfer Dashboard**](../README.md#isa-live-transfer-dashboard) (webhooks/signature, D1, `/api/*`, `/manager`, production URLs, cookie auth summary), **Changelog** note + **0.4.0** entry aligned with [`pyproject.toml`](../pyproject.toml).
+- **Next:** None required unless PyPI should show a shorter long-description later (would need a separate `README.pypi.md` or similar product decision).
+
 ## Reflection (2026-05-06 — npm security upgrades merged to main + Cloudflare resync)
 
 - **Shipped:** Same dependency tree as ADR **2026-05-06: Dashboard npm security upgrades** (**`hono`** **`^4.12.14`**, **`wrangler`** **`^4.88.0`**, **`vite`** **`^6.4.2`**, Linux-refreshed **[`package-lock.json`](package-lock.json)**).

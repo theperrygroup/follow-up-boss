@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **Docs — root README whole-repo refresh (2026-05-06):** [`README.md`](../README.md) — Hephaestus monorepo map (mermaid + table), docs hub rows (**ISA tags**, **MCP**, **`DEPLOY.md`**), **Getting started** / **Testing & CI**, expanded ISA dashboard + prod URLs + auth/webhook summaries, **Ownership & contacts**, changelog **0.4.0** note vs [`pyproject.toml`](../pyproject.toml).
+
 - [x] **npm security upgrades + merge + Cloudflare resync (2026-05-06):** Dependency upgrades per ADR **[`decisions.md`](memory-bank/decisions.md)**; **`origin/main`** merge **`6b63fac`**. Post-merge **`deploy:api`** → Worker **`3f3fea8f-a8a9-45a3-a5a5-568529ff2b1d`**; **`build:web`** + **`deploy:web`** → **`https://e749bde1.fub-isa-web.pages.dev`**. Smoke: **`workers.dev/healthz`**, **`isa-web.theperry.group/healthz`** **200**; **`/api/auth/me`** **401**.
 
 - [x] **Speed list sync — dedupe smart-list member IDs (2026-05-06):** [`replaceSpeedLeadsListMembers`](apps/api/src/services/d1.ts) + [`syncSpeedLeadsList`](apps/api/src/cron/syncSpeedLeadsList.ts) use **`[...new Set(...)]`** before **`speed_leads_list_members`** inserts; Vitest duplicate-id regression in [`sync-speed-leads-list.test.ts`](apps/api/test/sync-speed-leads-list.test.ts). **`npm --workspace apps/api run test`** **339**.
