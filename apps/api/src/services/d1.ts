@@ -348,6 +348,9 @@ export class Db {
    *
    * Idempotency is provided by the partial unique
    * `uq_tel_event_id (tag, fub_person_id, event_id) WHERE event_id IS NOT NULL`:
+   * SQLite/D1 require the same `WHERE event_id IS NOT NULL` on `ON CONFLICT`
+   * when upserting against a partial unique index — omitting it yields
+   * `SQLITE_ERROR: ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint`.
    * a FUB webhook retry with the same `eventId` becomes a no-op, while a
    * remove-then-readd cycle (which has a fresh `eventId`) lands as a
    * separate row -- as a real event log requires. Backfill rows pass
@@ -371,7 +374,7 @@ export class Db {
     await this.env.DB.prepare(
       `INSERT INTO tag_event_log (tag, fub_person_id, isa_user_id, occurred_at, event_id, source, raw_json)
        VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(tag, fub_person_id, event_id) DO NOTHING`,
+       ON CONFLICT(tag, fub_person_id, event_id) WHERE event_id IS NOT NULL DO NOTHING`,
     )
       .bind(
         args.tag,

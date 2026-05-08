@@ -16,7 +16,7 @@
  * The harness is a small in-memory `D1Database` stub that understands
  * the exact SQL emitted by the production code: it supports
  * `INSERT INTO tag_event_log ... ON CONFLICT(tag, fub_person_id,
- * event_id) DO NOTHING` with the partial-unique-on-event_id semantic,
+ * event_id) WHERE event_id IS NOT NULL DO NOTHING` with the partial-unique-on-event_id semantic,
  * and it understands the `WITH first_occurrence AS (...)` CTE used by
  * every read path. Tests should rely on the helpers, not on raw SQL.
  */
@@ -78,7 +78,7 @@ function makeEnv(state: FakeDb): Env {
           },
           run() {
             // INSERT INTO tag_event_log (...) VALUES (?, ?, ?, ?, ?, ?, ?)
-            //   ON CONFLICT(tag, fub_person_id, event_id) DO NOTHING
+            //   ON CONFLICT(tag, fub_person_id, event_id) WHERE event_id IS NOT NULL DO NOTHING
             if (/INSERT INTO tag_event_log/i.test(sql)) {
               const [tag, pid, isaId, occurredAt, eventId, source, rawJson] =
                 bound as [
@@ -383,6 +383,37 @@ const ISAS: IsaRow[] = [
 ];
 
 describe("Db.appendTagEventLog", () => {
+  it("emits ON CONFLICT with WHERE event_id IS NOT NULL for partial unique index (D1/SQLite)", async () => {
+    let capturedSql = "";
+    const env = {
+      DB: {
+        prepare(sql: string) {
+          capturedSql = sql;
+          return {
+            bind() {
+              return this;
+            },
+            run() {
+              return Promise.resolve({ meta: { changes: 0 } });
+            },
+          };
+        },
+      },
+    } as unknown as Env;
+    await new Db(env).appendTagEventLog({
+      tag: "ISA-WORKING",
+      fubPersonId: 1,
+      isaUserId: 10,
+      occurredAt: "2026-05-08T12:00:00Z",
+      eventId: "evt-sql-shape",
+      source: "webhook",
+      raw: {},
+    });
+    expect(capturedSql).toMatch(
+      /ON CONFLICT\s*\(\s*tag\s*,\s*fub_person_id\s*,\s*event_id\s*\)\s+WHERE\s+event_id\s+IS\s+NOT\s+NULL\s+DO\s+NOTHING/i,
+    );
+  });
+
   it("inserts a fresh row when no conflict exists", async () => {
     const state = makeFakeDb({ isas: ISAS });
     const env = makeEnv(state);
