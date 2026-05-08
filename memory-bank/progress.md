@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **ISA Dashboard — `tag_event_log` partial-index UPSERT fix + Worker deploy (2026-05-08):** [`appendTagEventLog`](apps/api/src/services/d1.ts) **`ON CONFLICT(…) WHERE event_id IS NOT NULL DO NOTHING`** (matches **`uq_tel_event_id`**); Vitest [`tag-event-log.test.ts`](apps/api/test/tag-event-log.test.ts) SQL guard. Git **`4344ee1`**. **`npm run deploy:api`** → **`fub-isa-api`** **`66a155e0-0292-494f-a73f-ee56d607a4a5`**. Remote D1 cleanup of probe rows; ADR **`decisions.md` 2026-05-08**. **Operator:** browser **Reconcile** + **`backfill-transfer-events-from-log`** with auth cookie for historical **`transfer_events`** alignment.
+
 - [x] **Docs — root README whole-repo refresh (2026-05-06):** [`README.md`](../README.md) — Hephaestus monorepo map (mermaid + table), docs hub rows (**ISA tags**, **MCP**, **`DEPLOY.md`**), **Getting started** / **Testing & CI**, expanded ISA dashboard + prod URLs + auth/webhook summaries, **Ownership & contacts**, changelog **0.4.0** note vs [`pyproject.toml`](../pyproject.toml).
 
 - [x] **npm security upgrades + merge + Cloudflare resync (2026-05-06):** Dependency upgrades per ADR **[`decisions.md`](memory-bank/decisions.md)**; **`origin/main`** merge **`6b63fac`**. Post-merge **`deploy:api`** → Worker **`3f3fea8f-a8a9-45a3-a5a5-568529ff2b1d`**; **`build:web`** + **`deploy:web`** → **`https://e749bde1.fub-isa-web.pages.dev`**. Smoke: **`workers.dev/healthz`**, **`isa-web.theperry.group/healthz`** **200**; **`/api/auth/me`** **401**.

@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-08: D1 / SQLite — `tag_event_log` UPSERT must repeat partial unique index `WHERE`
+
+**Decided:** [`Db.appendTagEventLog`](apps/api/src/services/d1.ts) uses `ON CONFLICT(tag, fub_person_id, event_id) WHERE event_id IS NOT NULL DO NOTHING` to match migration **[`0008_tag_event_log.sql`](apps/api/migrations/0008_tag_event_log.sql)** partial unique index **`uq_tel_event_id`**. Vitest asserts the emitted SQL shape in [`tag-event-log.test.ts`](apps/api/test/tag-event-log.test.ts).
+
+**Reason:** Omitting `WHERE event_id IS NOT NULL` on `ON CONFLICT` makes SQLite/D1 return **`SQLITE_ERROR` (7500): ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint**. The `INSERT` then throws inside `processPersonTagsChange` on the first ISA tag in the loop, so **`insertTagEvent`**, **`openTransferEvent`**, and the rest of the handler never run; `settleAll` logs per-person failures. Symptom: **`tag_event_log` had zero `source='webhook'` rows** while **`webhook_log`** showed healthy `peopleTagsCreated` volume; KPIs depended on **`backfill_tag_events`** from **`POST /api/admin/reconcile-tags`**.
+
+**Rejected alternatives:** Dropping the partial unique index in favor of a full unique on `(tag, fub_person_id, event_id)` — would forbid multiple legitimate **`event_id = NULL`** backfill rows documented in migration **0008**.
+
+**Do not suggest:** Removing the `WHERE event_id IS NOT NULL` clause from `ON CONFLICT` when targeting **`uq_tel_event_id`**.
+
+---
+
 ### 2026-05-06: Dashboard npm security upgrades — Wrangler 4 + Vite 6 + Hono 4.12
 
 **Decided:** Raise **[`apps/api/package.json`](../apps/api/package.json)** **`hono`** to **`^4.12.14`** (lock resolves **≥ 4.12.14**, clears Dependabot Hono advisories). Bump **`wrangler`** to **`^4.88.0`** in **[`package.json`](../package.json)**, **[`apps/api/package.json`](../apps/api/package.json)**, and **[`apps/web/package.json`](../apps/web/package.json)** so **`miniflare`/`undici`** and tooling **`esbuild`** align with patched releases (**npm audit** clean). Upgrade **[`apps/web/package.json`](../apps/web/package.json)** **`vite`** from **5.x** to **`^6.4.2`** (patched line for esbuild-related **`vite`** advisory chain); keep **`@vitejs/plugin-react`** **`^5.1.4`** (peer supports Vite 6). Refresh **[`package-lock.json`](../package-lock.json)** with **`docker run … node:24-bookworm-slim npm install`** before commit so **Linux `npm ci`** stays valid.
