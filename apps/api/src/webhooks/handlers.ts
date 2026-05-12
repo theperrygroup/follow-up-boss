@@ -60,6 +60,57 @@ export async function settleAll<T>(
   return { processed: ids.length, failed };
 }
 
+/**
+ * Bounded-concurrency variant of {@link settleAll}. Same total work and data
+ * semantics; caps parallel in-flight handler work when `WEBHOOK_SETTLE_CONCURRENCY`
+ * is set (helps avoid FUB 429 bursts on large `resourceIds` batches).
+ */
+export async function settleAllLimited<T>(
+  label: string,
+  ids: T[],
+  concurrency: number,
+  fn: (id: T) => Promise<void>,
+): Promise<{ processed: number; failed: number }> {
+  if (ids.length === 0) return { processed: 0, failed: 0 };
+  const n = Math.min(Math.max(1, Math.floor(concurrency)), ids.length);
+  let nextIndex = 0;
+  let failed = 0;
+
+  async function runOne(id: T): Promise<void> {
+    try {
+      await fn(id);
+    } catch (err) {
+      failed++;
+      console.error(`${label} failure id=${String(id)}`, err);
+    }
+  }
+
+  async function worker(): Promise<void> {
+    for (;;) {
+      const i = nextIndex++;
+      if (i >= ids.length) return;
+      await runOne(ids[i]!);
+    }
+  }
+
+  await Promise.all(Array.from({ length: n }, () => worker()));
+  return { processed: ids.length, failed };
+}
+
+export function settleWebhookBatch<T>(
+  env: Env,
+  label: string,
+  ids: T[],
+  fn: (id: T) => Promise<void>,
+): Promise<{ processed: number; failed: number }> {
+  const raw = env.WEBHOOK_SETTLE_CONCURRENCY?.trim();
+  const conc = raw ? parseInt(raw, 10) : 0;
+  if (!Number.isFinite(conc) || conc <= 0) {
+    return settleAll(label, ids, fn);
+  }
+  return settleAllLimited(label, ids, conc, fn);
+}
+
 export async function readSignedPayload(
   c: Context<AppContext>,
   expectedEvent: string,
@@ -125,7 +176,7 @@ export async function handlePeopleTagsCreated(
   deferWebhookWork(
     c,
     "peopleTagsCreated",
-    settleAll("peopleTagsCreated", personIds, (pid) =>
+    settleWebhookBatch(c.env, "peopleTagsCreated", personIds, (pid) =>
       processPersonTagsChange(c.env, db, fub, pid, occurredAt, eventId),
     ).then((r) => console.log("peopleTagsCreated processed", r)),
   );
@@ -263,7 +314,7 @@ export async function handlePeopleUpdated(
   deferWebhookWork(
     c,
     "peopleUpdated",
-    settleAll("peopleUpdated", personIds, (pid) =>
+    settleWebhookBatch(c.env, "peopleUpdated", personIds, (pid) =>
       maybeResolveTransfer(db, fub, pid, occurredAt),
     ).then((r) => console.log("peopleUpdated processed", r)),
   );
@@ -407,9 +458,9 @@ export async function handleCallsCreated(
   deferWebhookWork(
     c,
     "callsCreated",
-    settleAll("callsCreated", callIds, (id) => ingestCall(db, fub, id)).then((r) =>
-      console.log("callsCreated processed", r),
-    ),
+    settleWebhookBatch(c.env, "callsCreated", callIds, (id) =>
+      ingestCall(db, fub, id),
+    ).then((r) => console.log("callsCreated processed", r)),
   );
 
   return c.json({ ok: true, queued: true });

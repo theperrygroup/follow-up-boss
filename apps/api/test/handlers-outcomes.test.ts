@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  appointmentSnapshotUsable,
+  dealSnapshotUsable,
   ingestAppointment,
   ingestDeal,
 } from "../src/webhooks/handlers-outcomes.js";
@@ -86,7 +88,104 @@ function makeDb(opts: {
   return { db: new Db(env), appointments, deals };
 }
 
+describe("appointmentSnapshotUsable", () => {
+  it("requires id, person link, and start or created", () => {
+    expect(
+      appointmentSnapshotUsable({
+        id: 1,
+        personId: 2,
+        start: "2026-04-22T15:00:00Z",
+      }),
+    ).toBe(true);
+    expect(
+      appointmentSnapshotUsable({
+        id: 1,
+        personId: 2,
+        created: "2026-04-22T15:00:00Z",
+      }),
+    ).toBe(true);
+    expect(
+      appointmentSnapshotUsable({
+        id: 1,
+        personId: 2,
+      }),
+    ).toBe(false);
+    expect(
+      appointmentSnapshotUsable({
+        id: 1,
+        personIds: [],
+        start: "2026-04-22T15:00:00Z",
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("dealSnapshotUsable", () => {
+  it("requires id, person link, and created or updated", () => {
+    expect(
+      dealSnapshotUsable({
+        id: 9,
+        personId: 8,
+        created: "2026-04-23T10:00:00Z",
+      }),
+    ).toBe(true);
+    expect(
+      dealSnapshotUsable({
+        id: 9,
+        personId: 8,
+        updated: "2026-04-23T11:00:00Z",
+      }),
+    ).toBe(true);
+    expect(dealSnapshotUsable({ id: 9, personId: 8 })).toBe(false);
+  });
+});
+
 describe("ingestAppointment", () => {
+  it("uses preload without calling getAppointment when snapshot is usable", async () => {
+    const preload = {
+      id: 21,
+      personId: 555,
+      typeId: 1,
+      outcomeId: null,
+      start: "2026-04-22T15:00:00Z",
+      end: null,
+      created: "2026-04-21T12:00:00Z",
+      updated: "2026-04-21T12:00:00Z",
+    };
+    const fakeFub = {
+      getAppointment: vi.fn(),
+    } as unknown as FubClient;
+    const { db, appointments } = makeDb({});
+    const r = await ingestAppointment({} as Env, db, fakeFub, 21, preload);
+    expect(r.usedPreload).toBe(true);
+    expect(fakeFub.getAppointment).not.toHaveBeenCalled();
+    expect(appointments).toHaveLength(1);
+    expect(appointments[0]!.fubAppointmentId).toBe(21);
+  });
+
+  it("falls back to getAppointment when preload id mismatches", async () => {
+    const preload = {
+      id: 99,
+      personId: 1,
+      start: "2026-04-22T15:00:00Z",
+      created: "2026-04-22T15:00:00Z",
+      updated: "2026-04-22T15:00:00Z",
+    };
+    const fakeFub = {
+      getAppointment: vi.fn().mockResolvedValue({
+        id: 21,
+        personId: 555,
+        start: "2026-04-22T15:00:00Z",
+        created: "2026-04-21T12:00:00Z",
+        updated: "2026-04-21T12:00:00Z",
+      }),
+    } as unknown as FubClient;
+    const { db, appointments } = makeDb({});
+    await ingestAppointment({} as Env, db, fakeFub, 21, preload);
+    expect(fakeFub.getAppointment).toHaveBeenCalledWith(21);
+    expect(appointments[0]!.fubAppointmentId).toBe(21);
+  });
+
   it("upserts a row with personId resolved from singular field", async () => {
     const fakeFub = {
       getAppointment: vi.fn().mockResolvedValue({
@@ -164,6 +263,31 @@ describe("ingestAppointment", () => {
 });
 
 describe("ingestDeal", () => {
+  it("uses preload without calling getDeal when snapshot is usable", async () => {
+    const preload = {
+      id: 200,
+      personId: 555,
+      pipelineId: 2,
+      pipelineStageId: 4123,
+      status: "active",
+      commissionValue: 100,
+      closedAt: null,
+      created: "2026-04-23T10:00:00Z",
+      updated: "2026-04-23T10:00:00Z",
+    };
+    const fakeFub = {
+      getDeal: vi.fn(),
+    } as unknown as FubClient;
+    const { db, deals } = makeDb({
+      pipelineStageMap: new Map([[4123, "in_contract"]]),
+    });
+    const r = await ingestDeal({} as Env, db, fakeFub, 200, preload);
+    expect(r.usedPreload).toBe(true);
+    expect(fakeFub.getDeal).not.toHaveBeenCalled();
+    expect(deals).toHaveLength(1);
+    expect(deals[0]!.fubDealId).toBe(200);
+  });
+
   it("upserts a deal with pipelineStageId mapped via pipeline_stage_map", async () => {
     const fakeFub = {
       getDeal: vi.fn().mockResolvedValue({

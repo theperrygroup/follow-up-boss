@@ -27,7 +27,10 @@ import {
 } from "./cron/backfillTransferEventsScheduled.js";
 import { sweepMonitoring } from "./cron/sweepMonitoring.js";
 import { sweepFunnelOutcomes } from "./cron/sweepFunnelOutcomes.js";
-import { syncSpeedLeadsList } from "./cron/syncSpeedLeadsList.js";
+import {
+  shouldRunSpeedLeadsSync,
+  syncSpeedLeadsList,
+} from "./cron/syncSpeedLeadsList.js";
 import { accessGuard } from "./lib/access.js";
 import {
   cookieGuard,
@@ -145,15 +148,33 @@ export default {
 
     ctx.waitUntil(
       sweepMonitoring(env)
-        .then((r) => console.log("sweepMonitoring", r))
+        .then((r) =>
+          console.log(
+            JSON.stringify({
+              job: "sweepMonitoring",
+              scheduledTime: event.scheduledTime,
+              ...r,
+            }),
+          ),
+        )
         .catch((err) => console.error("sweepMonitoring failed", err)),
     );
 
-    ctx.waitUntil(
-      syncSpeedLeadsList(env)
-        .then((r) => console.log("syncSpeedLeadsList", r))
-        .catch((err) => console.error("syncSpeedLeadsList failed", err)),
-    );
+    if (shouldRunSpeedLeadsSync(env, event.scheduledTime)) {
+      ctx.waitUntil(
+        syncSpeedLeadsList(env)
+          .then((r) =>
+            console.log(
+              JSON.stringify({
+                job: "syncSpeedLeadsList",
+                scheduledTime: event.scheduledTime,
+                ...r,
+              }),
+            ),
+          )
+          .catch((err) => console.error("syncSpeedLeadsList failed", err)),
+      );
+    }
 
     // Hourly funnel-outcome safety-net delta. The Worker cron runs every
     // minute (* * * * *); we gate on minute === 7 so this fires once per
@@ -163,7 +184,15 @@ export default {
     if (new Date(event.scheduledTime).getUTCMinutes() === 7) {
       ctx.waitUntil(
         sweepFunnelOutcomes(env)
-          .then((r) => console.log("sweepFunnelOutcomes", r))
+          .then((r) =>
+            console.log(
+              JSON.stringify({
+                job: "sweepFunnelOutcomes",
+                scheduledTime: event.scheduledTime,
+                ...r,
+              }),
+            ),
+          )
           .catch((err) => console.error("sweepFunnelOutcomes failed", err)),
       );
     }

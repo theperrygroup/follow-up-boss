@@ -3,6 +3,20 @@ import { Db } from "../services/d1.js";
 import { FubClient } from "../services/fub.js";
 
 /**
+ * Gate speed-leads list pagination on the minute cron. Default interval **1**
+ * runs every tick; set `SPEED_LEADS_SYNC_INTERVAL_MINUTES` to **N** > 1 to
+ * sync only when `floor(scheduledTimeMs / 60_000) % N === 0` (UTC minute buckets).
+ */
+export function shouldRunSpeedLeadsSync(env: Env, scheduledTimeMs: number): boolean {
+  const raw = env.SPEED_LEADS_SYNC_INTERVAL_MINUTES?.trim();
+  const parsed = raw ? parseInt(raw, 10) : 1;
+  const interval = Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : 1;
+  if (interval <= 1) return true;
+  const minuteBucket = Math.floor(scheduledTimeMs / 60_000);
+  return minuteBucket % interval === 0;
+}
+
+/**
  * Full snapshot of FUB smart-list membership into `speed_leads_list_members`.
  * Runs on the Worker minute cron (see `index.ts`) alongside `sweepMonitoring`.
  */
@@ -10,7 +24,8 @@ export async function syncSpeedLeadsList(env: Env): Promise<{
   ran: boolean;
   listId?: number;
   memberCount?: number;
-  pages?: number;
+  /** FUB `/people?listId=` pages fetched (100 rows/page cap). */
+  fub_pages?: number;
   reason?: string;
 }> {
   const raw = env.SPEED_LEADS_SMART_LIST_ID?.trim();
@@ -32,5 +47,5 @@ export async function syncSpeedLeadsList(env: Env): Promise<{
   const db = new Db(env);
   await db.replaceSpeedLeadsListMembers(listId, ids);
   await db.mergeSpeedLeadsFromSmartList(records);
-  return { ran: true, listId, memberCount: ids.length, pages };
+  return { ran: true, listId, memberCount: ids.length, fub_pages: pages };
 }

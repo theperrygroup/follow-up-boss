@@ -519,6 +519,56 @@ export interface FunnelWarningsResponse {
   warnings: FunnelWarning[];
 }
 
+/** Histogram bucket for first outbound call latency (seconds since cohort entry). */
+export interface HandoffAgentWorkbackHistogramBin {
+  label: "≤1h" | "1h–4h" | "4h–24h" | "1d–3d" | "3d–7d" | ">7d";
+  count: number;
+}
+
+/**
+ * `by_isa`: credited ISA (`isa_user_id`). `by_agent`: receiving agent FUB user id
+ * (`isa_user_id` field re-used for JSON shape); `0` = unresolved assignee.
+ */
+export interface HandoffAgentWorkbackRollupRow {
+  isa_user_id: number;
+  isa_name: string | null;
+  cohort: number;
+  touched_168h: number;
+  median_sec_to_first_outbound: number | null;
+}
+
+/**
+ * SLA-style work-back metrics for the transfer + handoff cohort (see
+ * `GET /api/stats/handoff-agent-workback`). Touch = first outbound call on the
+ * lead at/after `entry_at` (`calls.is_incoming = 0`).
+ */
+export interface HandoffAgentWorkbackResponse {
+  from: string;
+  to: string;
+  entry_kind: FunnelEntryKind;
+  cohort_total: number;
+  cohort_rule: string;
+  entry_dedup_rule: "live_wins" | "handoff_wins" | "count_both";
+  min_call_duration_seconds: number;
+  /** Among leads with ≥1 outbound call after entry (any delay). */
+  median_seconds_to_first_outbound: number | null;
+  p90_seconds_to_first_outbound: number | null;
+  with_outbound_within_24h: number;
+  with_outbound_within_168h: number;
+  /**
+   * Leads with an outbound call within 7d where `calls.raw_json.userId` ≠ credited
+   * ISA (or unknown ISA); excludes rows with null userId.
+   */
+  with_non_isa_outbound_within_168h: number;
+  with_qualifying_call_within_168h: number;
+  /** At least one `lead_stage_events` row in (entry, entry+7d]. */
+  with_stage_move_within_168h: number;
+  no_outbound_touch_168h: number;
+  touch_latency_histogram: HandoffAgentWorkbackHistogramBin[];
+  by_isa: HandoffAgentWorkbackRollupRow[];
+  by_agent: HandoffAgentWorkbackRollupRow[];
+}
+
 export interface TransferHandoffFunnelDiagnostics {
   from: string;
   to: string;

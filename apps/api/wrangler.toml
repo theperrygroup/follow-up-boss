@@ -32,6 +32,9 @@ TE_BACKFILL_MAX_INSERTS_PER_RUN = "400"
 # Speed to lead: FUB smart list + max age (days). Minute cron syncs list + lead snapshots.
 SPEED_LEADS_SMART_LIST_ID = "277"
 SPEED_LEADS_MAX_AGE_DAYS = "3"
+# 1 = sync smart list every minute tick. N>1 = every N UTC minute buckets (reduces FUB calls).
+SPEED_LEADS_SYNC_INTERVAL_MINUTES = "1"
+# Optional: add WEBHOOK_SETTLE_CONCURRENCY = "5" here if FUB returns 429 on webhook bursts.
 
 [[d1_databases]]
 binding = "DB"

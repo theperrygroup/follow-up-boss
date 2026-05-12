@@ -3,7 +3,7 @@ import type { AppContext } from "../env.js";
 import { Db } from "../services/d1.js";
 import { FubClient, type FubEvent, type FubTextMessage } from "../services/fub.js";
 import { nowIso } from "../lib/time.js";
-import { deferWebhookWork, readSignedPayload, settleAll } from "./handlers.js";
+import { deferWebhookWork, readSignedPayload, settleWebhookBatch } from "./handlers.js";
 
 function normalizeResourceIds(raw: unknown): number[] {
   if (!Array.isArray(raw)) return [];
@@ -118,9 +118,9 @@ export async function handleEmailsCreated(c: Context<AppContext>): Promise<Respo
   deferWebhookWork(
     c,
     "emailsCreated",
-    settleAll("emailsCreated", ids, (id) => ingestOutboundEmail(db, fub, id)).then(
-      (r) => console.log("emailsCreated processed", r),
-    ),
+    settleWebhookBatch(c.env, "emailsCreated", ids, (id) =>
+      ingestOutboundEmail(db, fub, id),
+    ).then((r) => console.log("emailsCreated processed", r)),
   );
   return c.json({ ok: true, queued: true });
 }
@@ -151,9 +151,9 @@ export async function handleTextMessagesCreated(c: Context<AppContext>): Promise
   deferWebhookWork(
     c,
     "textMessagesCreated",
-    settleAll("textMessagesCreated", ids, (id) => ingestOutboundSms(db, fub, id)).then(
-      (r) => console.log("textMessagesCreated processed", r),
-    ),
+    settleWebhookBatch(c.env, "textMessagesCreated", ids, (id) =>
+      ingestOutboundSms(db, fub, id),
+    ).then((r) => console.log("textMessagesCreated processed", r)),
   );
   return c.json({ ok: true, queued: true });
 }

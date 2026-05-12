@@ -149,8 +149,16 @@ interface OutcomeBundle {
   teByPerson: Map<number, TeRow[]>;
   /** Latest lead_assignments per person (assigned_user_id + changed_at). */
   laByPerson: Map<number, LaRow[]>;
-  /** Calls per person (called_at + duration only — keep memory tight). */
-  callsByPerson: Map<number, Array<{ called_at: string; duration_seconds: number }>>;
+  /** Calls per person (called_at + duration + direction + FUB userId). */
+  callsByPerson: Map<
+    number,
+    Array<{
+      called_at: string;
+      duration_seconds: number;
+      is_incoming: number;
+      user_id: number | null;
+    }>
+  >;
   /** Earliest fub_appointments row created at/after entry per person. */
   apptCreatedByPerson: Map<number, ApptRow[]>;
   /** fub_deals rows per person. */
@@ -296,7 +304,7 @@ function toCohort(
   };
 }
 
-async function loadOutcomeBundle(
+export async function loadOutcomeBundle(
   env: Env,
   personIds: number[],
 ): Promise<OutcomeBundle> {
@@ -340,16 +348,28 @@ async function loadOutcomeBundle(
     }
 
     const callRows = await env.DB.prepare(
-      `SELECT fub_person_id, called_at, duration_seconds
+      `SELECT fub_person_id, called_at, duration_seconds, is_incoming,
+              CAST(json_extract(raw_json, '$.userId') AS INTEGER) AS user_id
        FROM calls
        WHERE fub_person_id IN (${ph})
        ORDER BY called_at ASC`,
     )
       .bind(...ch)
-      .all<{ fub_person_id: number; called_at: string; duration_seconds: number }>();
+      .all<{
+        fub_person_id: number;
+        called_at: string;
+        duration_seconds: number;
+        is_incoming: number;
+        user_id: number | null;
+      }>();
     for (const r of callRows.results ?? []) {
       const list = out.callsByPerson.get(r.fub_person_id) ?? [];
-      list.push({ called_at: r.called_at, duration_seconds: r.duration_seconds });
+      list.push({
+        called_at: r.called_at,
+        duration_seconds: r.duration_seconds,
+        is_incoming: r.is_incoming,
+        user_id: r.user_id,
+      });
       out.callsByPerson.set(r.fub_person_id, list);
     }
 
@@ -397,7 +417,7 @@ async function loadOutcomeBundle(
   return out;
 }
 
-function pickAnchorTe(rows: TeRow[] | undefined, entryAt: string): TeRow | null {
+export function pickAnchorTe(rows: TeRow[] | undefined, entryAt: string): TeRow | null {
   if (!rows || rows.length === 0) return null;
   const entryMs = Date.parse(entryAt);
   if (!Number.isFinite(entryMs)) return null;
@@ -936,7 +956,6 @@ export async function computeFunnelStageCohort(
 
 /** Re-export for tests / warnings module that need the same evaluation helper. */
 export const __test = {
-  buildCohort,
   evaluatePerson,
   STAGE_DEFINITIONS,
 };

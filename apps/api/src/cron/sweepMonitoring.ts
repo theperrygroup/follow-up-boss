@@ -9,6 +9,8 @@ const PRIMARY_WINDOW_MINUTES = 60;
 
 export async function sweepMonitoring(env: Env): Promise<{
   scanned: number;
+  /** One `GET /people/:id` attempt per scanned monitoring row (transfer resolution). */
+  fub_get_person_attempts: number;
   resolved: number;
   rescheduled: number;
   recheckScheduled: number;
@@ -87,6 +89,7 @@ export async function sweepMonitoring(env: Env): Promise<{
 
   return {
     scanned: due.length,
+    fub_get_person_attempts: due.length,
     resolved,
     rescheduled,
     recheckScheduled,

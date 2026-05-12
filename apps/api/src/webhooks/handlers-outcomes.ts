@@ -1,10 +1,10 @@
 import type { Context } from "hono";
 import type { AppContext, Env } from "../env.js";
 import { Db } from "../services/d1.js";
-import { FubClient, type FubDeal } from "../services/fub.js";
+import { FubClient, type FubAppointment, type FubDeal } from "../services/fub.js";
 import { nowIso } from "../lib/time.js";
 import { verifyFubSignature } from "./verify.js";
-import { deferWebhookWork } from "./handlers.js";
+import { deferWebhookWork, settleWebhookBatch } from "./handlers.js";
 
 interface FubWebhookPayload {
   eventId?: string;
@@ -18,23 +18,6 @@ interface FubWebhookPayload {
   /** peopleStageUpdated may use a `stage` payload key for the new value. */
   stage?: string | null;
   [key: string]: unknown;
-}
-
-async function settleAll<T>(
-  label: string,
-  ids: T[],
-  fn: (id: T) => Promise<void>,
-): Promise<{ processed: number; failed: number }> {
-  const results = await Promise.allSettled(ids.map((id) => fn(id)));
-  let failed = 0;
-  for (let i = 0; i < results.length; i++) {
-    const r = results[i]!;
-    if (r.status === "rejected") {
-      failed++;
-      console.error(`${label} failure id=${String(ids[i])}`, r.reason);
-    }
-  }
-  return { processed: ids.length, failed };
 }
 
 async function readSignedPayload(
@@ -93,17 +76,52 @@ function pickStageId(d: FubDeal): number | null {
   return null;
 }
 
+/**
+ * True when a row from `GET /appointments` (including paged list/delta responses)
+ * carries enough fields to run the same upsert path as `GET /appointments/:id`.
+ * Follow Up Boss list endpoints return the same resource shape as single-resource
+ * GET; we still fall back to GET when a sparse row would force synthetic timestamps.
+ */
+export function appointmentSnapshotUsable(row: FubAppointment): boolean {
+  if (typeof row.id !== "number" || !Number.isFinite(row.id)) return false;
+  if (pickPersonId(row) == null) return false;
+  const hasStart = typeof row.start === "string" && row.start.length > 0;
+  const hasCreated = typeof row.created === "string" && row.created.length > 0;
+  return hasStart || hasCreated;
+}
+
+/** Same contract as {@link appointmentSnapshotUsable} for deals / `GET /deals`. */
+export function dealSnapshotUsable(row: FubDeal): boolean {
+  if (typeof row.id !== "number" || !Number.isFinite(row.id)) return false;
+  if (pickPersonId(row) == null) return false;
+  const hasCreated = typeof row.created === "string" && row.created.length > 0;
+  const hasUpdated = typeof row.updated === "string" && row.updated.length > 0;
+  return hasCreated || hasUpdated;
+}
+
 export async function ingestAppointment(
   _env: Env,
   db: Db,
   fub: FubClient,
   appointmentId: number,
-): Promise<void> {
-  const appt = await fub.getAppointment(appointmentId);
+  preload?: FubAppointment | null,
+): Promise<{ usedPreload: boolean }> {
+  let appt: FubAppointment;
+  let usedPreload = false;
+  if (
+    preload != null &&
+    preload.id === appointmentId &&
+    appointmentSnapshotUsable(preload)
+  ) {
+    appt = preload;
+    usedPreload = true;
+  } else {
+    appt = await fub.getAppointment(appointmentId);
+  }
   const personId = pickPersonId(appt);
   if (personId == null) {
     console.warn(`appointmentsCreated/Updated: id=${appointmentId} missing personId`);
-    return;
+    return { usedPreload };
   }
   const startsAt = appt.start ?? appt.created ?? nowIso();
   const createdAt = appt.created ?? startsAt;
@@ -122,7 +140,7 @@ export async function ingestAppointment(
 
   try {
     const endMs = new Date(startsAt).getTime();
-    if (!Number.isFinite(endMs)) return;
+    if (!Number.isFinite(endMs)) return { usedPreload };
     const windowStartIso = new Date(endMs - 24 * 60 * 60 * 1000).toISOString();
     const windowEndIso =
       typeof startsAt === "string" && startsAt.length > 0 ? startsAt : new Date(endMs).toISOString();
@@ -137,6 +155,8 @@ export async function ingestAppointment(
   } catch (err) {
     console.error("appointmentsCreated/Updated: attributed_call_id side-effect failed", err);
   }
+
+  return { usedPreload };
 }
 
 export async function ingestDeal(
@@ -144,12 +164,20 @@ export async function ingestDeal(
   db: Db,
   fub: FubClient,
   dealId: number,
-): Promise<void> {
-  const deal = await fub.getDeal(dealId);
+  preload?: FubDeal | null,
+): Promise<{ usedPreload: boolean }> {
+  let deal: FubDeal;
+  let usedPreload = false;
+  if (preload != null && preload.id === dealId && dealSnapshotUsable(preload)) {
+    deal = preload;
+    usedPreload = true;
+  } else {
+    deal = await fub.getDeal(dealId);
+  }
   const personId = pickPersonId(deal);
   if (personId == null) {
     console.warn(`dealsCreated/Updated: id=${dealId} missing personId`);
-    return;
+    return { usedPreload };
   }
   const createdAt = deal.created ?? nowIso();
   const updatedAt = deal.updated ?? createdAt;
@@ -168,6 +196,8 @@ export async function ingestDeal(
     updatedAt,
     raw: deal,
   });
+
+  return { usedPreload };
 }
 
 export async function handleAppointmentsCreated(
@@ -196,8 +226,8 @@ export async function handleAppointmentsCreated(
   deferWebhookWork(
     c,
     "appointmentsCreated",
-    settleAll("appointmentsCreated", ids, (id) =>
-      ingestAppointment(c.env, db, fub, id),
+    settleWebhookBatch(c.env, "appointmentsCreated", ids, (id) =>
+      ingestAppointment(c.env, db, fub, id).then(() => undefined),
     ).then((r) => console.log("appointmentsCreated processed", r)),
   );
   return c.json({ ok: true, queued: true });
@@ -229,8 +259,8 @@ export async function handleAppointmentsUpdated(
   deferWebhookWork(
     c,
     "appointmentsUpdated",
-    settleAll("appointmentsUpdated", ids, (id) =>
-      ingestAppointment(c.env, db, fub, id),
+    settleWebhookBatch(c.env, "appointmentsUpdated", ids, (id) =>
+      ingestAppointment(c.env, db, fub, id).then(() => undefined),
     ).then((r) => console.log("appointmentsUpdated processed", r)),
   );
   return c.json({ ok: true, queued: true });
@@ -262,9 +292,9 @@ export async function handleDealsCreated(
   deferWebhookWork(
     c,
     "dealsCreated",
-    settleAll("dealsCreated", ids, (id) => ingestDeal(c.env, db, fub, id)).then((r) =>
-      console.log("dealsCreated processed", r),
-    ),
+    settleWebhookBatch(c.env, "dealsCreated", ids, (id) =>
+      ingestDeal(c.env, db, fub, id).then(() => undefined),
+    ).then((r) => console.log("dealsCreated processed", r)),
   );
   return c.json({ ok: true, queued: true });
 }
@@ -295,9 +325,9 @@ export async function handleDealsUpdated(
   deferWebhookWork(
     c,
     "dealsUpdated",
-    settleAll("dealsUpdated", ids, (id) => ingestDeal(c.env, db, fub, id)).then((r) =>
-      console.log("dealsUpdated processed", r),
-    ),
+    settleWebhookBatch(c.env, "dealsUpdated", ids, (id) =>
+      ingestDeal(c.env, db, fub, id).then(() => undefined),
+    ).then((r) => console.log("dealsUpdated processed", r)),
   );
   return c.json({ ok: true, queued: true });
 }
@@ -342,7 +372,7 @@ export async function handlePeopleStageUpdated(
   deferWebhookWork(
     c,
     "peopleStageUpdated",
-    settleAll("peopleStageUpdated", ids, async (pid) => {
+    settleWebhookBatch(c.env, "peopleStageUpdated", ids, async (pid) => {
       let toStage = toStageHint;
       const fromStage = fromStageHint;
       if (toStage == null) {

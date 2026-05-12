@@ -20,10 +20,10 @@ export function AppShellNav() {
           ISA Dashboard
         </NavLink>
         <NavLink
-          to="/manager"
+          to="/handoff-workback"
           className={({ isActive }) => navClass(isActive)}
         >
-          Manager View
+          Agent work-back
         </NavLink>
       </div>
     </nav>

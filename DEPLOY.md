@@ -293,7 +293,8 @@ Visit `https://isa-web.theperry.group/` (primary) or
 | Cron expression | Job | Handler | Purpose |
 | --- | --- | --- | --- |
 | `* * * * *` (every minute) | `sweepMonitoring` | [apps/api/src/cron/sweepMonitoring.ts](apps/api/src/cron/sweepMonitoring.ts) | Polls `transfer_events` rows in `monitoring` status; resolves to an agent or marks `stale` after the monitor window. |
-| `* * * * *` (minute === 7) | `sweepFunnelOutcomes` | [apps/api/src/cron/sweepFunnelOutcomes.ts](apps/api/src/cron/sweepFunnelOutcomes.ts) | Hourly safety-net delta against FUB `/appointments` and `/deals` to catch dropped webhooks. Bounded (max 500 rows each). |
+| `* * * * *` (every minute, gated) | `syncSpeedLeadsList` | [apps/api/src/cron/syncSpeedLeadsList.ts](apps/api/src/cron/syncSpeedLeadsList.ts) | When `SPEED_LEADS_SMART_LIST_ID` is set, paginates FUB `/people?listId=…` (100 rows/page). Default `SPEED_LEADS_SYNC_INTERVAL_MINUTES=1` runs every tick; increase **N** to sync only when `floor(scheduledTimeMs/60_000) % N === 0` (membership can lag up to **N** minutes). |
+| `* * * * *` (minute === 7) | `sweepFunnelOutcomes` | [apps/api/src/cron/sweepFunnelOutcomes.ts](apps/api/src/cron/sweepFunnelOutcomes.ts) | Hourly safety-net delta against FUB `/appointments` and `/deals` to catch dropped webhooks. Bounded (max 500 rows each). Reuses list rows for ingestion when possible to skip redundant per-id GETs. |
 | `0 12 * * *` (daily 12:00 UTC) | `runScheduledTeBackfill` | [apps/api/src/cron/backfillTransferEventsScheduled.ts](apps/api/src/cron/backfillTransferEventsScheduled.ts) | D1-only gap fill for `transfer_events` from `tag_event_log`. Same cohort as manual `POST /api/admin/backfill-transfer-events-from-log`. **Does not consume FUB API quota.** |
 
 **Concurrency / overlap:** Cloudflare's scheduled trigger guarantee is
@@ -303,6 +304,15 @@ invocation simply does its own pass over a fresh `listDueMonitoring`
 window. Each cron handler is bounded (`MAX_PER_RUN = 50` for monitoring,
 500 for funnel outcomes, `TE_BACKFILL_MAX_INSERTS_PER_RUN` for TE), so a
 slow run cannot exhaust the Worker CPU budget for the next one.
+
+### FUB API quota knobs (optional)
+
+| Var | Role |
+| --- | --- |
+| `SPEED_LEADS_SYNC_INTERVAL_MINUTES` | Smart-list sync cadence on the minute cron (**1** = every tick, default). Larger **N** reduces `/people?listId=` traffic; speed-to-lead list membership can trail by up to **N** minutes. |
+| `WEBHOOK_SETTLE_CONCURRENCY` | Cap parallel webhook resource handlers (each id may trigger a FUB GET). Empty or **0** = unlimited (historical behavior). Try **5** if tails show HTTP **429** from FUB. |
+
+Minute cron handlers log **JSON** lines (`job`: `sweepMonitoring`, `syncSpeedLeadsList`, `sweepFunnelOutcomes`) including `fub_pages` / delta page counts and funnel `appointments_preload_ingests` / `deals_preload_ingests` for quota visibility in `wrangler tail`.
 
 ### TE backfill enable / runtime knobs
 

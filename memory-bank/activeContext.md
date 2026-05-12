@@ -2,6 +2,35 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-12 — Agent work-back reporting slice shipped in repo)
+
+- **Product:** New nav **Agent work-back** → **`/handoff-workback`** (Vite). API **`GET /api/stats/handoff-agent-workback`** (`apps/api/src/routes/stats.ts`) + service **`apps/api/src/services/handoff-agent-workback.ts`**. Shared response types in **`packages/shared/src/types.ts`** (`HandoffAgentWorkbackResponse`, …).
+- **Semantics:** Same cohort as transfer & handoff funnel; first outbound call SLA (24h/7d, median/P90, histogram), qualifying calls (≥ `minCallDurationSeconds`), non-ISA outbound proxy, stage-move-in-7d, per-ISA and per-receiving-agent rollups. **`calls`** bundle extended in **`transfer-handoff-funnel.ts`** (`is_incoming`, `user_id`). Exported **`buildCohort`**, **`loadOutcomeBundle`**, **`pickAnchorTe`** for reuse.
+- **Tests:** **`apps/api/test/handoff-agent-workback.test.ts`** (+ funnel test mock returns new call columns). **`npm --workspace apps/api run test`** **353**; **`npm run typecheck`**; **`npm --workspace apps/web run test`** **20**.
+- **Deploy:** No new D1 migration. Operator: **`deploy:api`** + **`deploy:web`** when shipping.
+- **Follow-ups (see `progress.md`):** agent SMS/email after handoff (needs attribution model), optional `validation` panel row, cron/API backfill notes for pre-webhook gaps.
+
+## Note (2026-05-12 — “Met with Customer” stage duration count / FUB REST limits)
+
+- **Ad-hoc script:** [`scripts/count_people_stage_duration.py`](../scripts/count_people_stage_duration.py) — resolves stage via **`GET /v1/stages`**, pages **`GET /v1/people?stage=<canonical name>`** (async **`httpx`**, env load like [`scripts/mean_calls_by_source.py`](../scripts/mean_calls_by_source.py)).
+- **Exact answer for “days in current stage” ∈ (14, 180):** **not computable** from public REST alone — person **`allFields`** has **`stage` / `stageId`** but no **`stageUpdated`**; **`GET /v1/events`** documents restricted lead events and does not list stage transitions as a filterable type.
+- **Partial metric (live run):** **1,334** people currently in stage **`Met with Customer`** (stage id **16**); pagination **`_metadata.total`** matched row count. Re-run: **`python3 scripts/count_people_stage_duration.py`**.
+
+## Note (2026-05-12 — Zillow Preferred mean-calls answer via ad-hoc script)
+
+- **Ad-hoc aggregate (no product change):** [`scripts/mean_calls_by_source.py`](../scripts/mean_calls_by_source.py) — async **`httpx`** + asyncio (`concurrency=12`), Basic auth **`FOLLOW_UP_BOSS_API_KEY`** loaded from repo-root **`.env`** (key never logged); pages **`GET /v1/people?source=Zillow Preferred&fields=id`** then fans out **`GET /v1/calls?personId=<id>&limit=1`** reading **`_metadata.total`**; retries **429/5xx** with exponential backoff + **`Retry-After`**.
+- **Result (run 2026-05-12):** **N = 5,510** people with `source = "Zillow Preferred"`; sum **21,238** calls; **mean = 3.8544 calls/lead**; **4,612** leads have ≥1 call (898 with 0); per-lead range **0–67**; 0 fetch errors.
+- **Earlier note superseded:** Prior 2026-05-12 entry stated agent had no key and only researched paths; the live aggregate is now recorded above.
+
+## Note (2026-05-12 — Zillow Preferred + calls via FUB REST, research-only)
+
+- **Research (no code shipped):** Official **`GET /v1/people`** supports query **`source`** (exact lead source string). **`GET /v1/calls`** supports **`personId`** (no source filter on calls). Aggregate **mean calls per ZP lead** = paginate people with `source=Zillow%20Preferred`, then for each `id` use **`GET /calls?personId=<id>&limit=1`** and read **`_metadata.total`** when present (else page calls). Watch **deep pagination** on people (`follow_up_boss/pagination.py` **offset ~2000**); use **`createdAfter`/`createdBefore`** windows if needed. Prefer **account / high-scope API key** for all users’ leads. Agent did not run a live aggregate (**`FOLLOW_UP_BOSS_API_KEY`** not in process env).
+
+## Reflection (2026-05-07 — FUB API usage optimization)
+
+- **Shipped:** Hourly [`sweepFunnelOutcomes`](apps/api/src/cron/sweepFunnelOutcomes.ts) reuses delta list rows for [`ingestAppointment`](apps/api/src/webhooks/handlers-outcomes.ts) / [`ingestDeal`](apps/api/src/webhooks/handlers-outcomes.ts) when snapshots are usable (**skip per-id GET**); [`listResourceDelta`](apps/api/src/services/fub.ts) returns `{ records, pages }`. Optional **`SPEED_LEADS_SYNC_INTERVAL_MINUTES`** ([`syncSpeedLeadsList`](apps/api/src/cron/syncSpeedLeadsList.ts)) and **`WEBHOOK_SETTLE_CONCURRENCY`** ([`settleWebhookBatch`](apps/api/src/webhooks/handlers.ts)); cron **`console.log(JSON.stringify({ job, … }))`** for tail dashboards. Docs: **[`DEPLOY.md`](DEPLOY.md)** §12 FUB quota knobs; **[`.env.example`](.env.example)**; **[`wrangler.toml`](apps/api/wrangler.toml)** `SPEED_LEADS_SYNC_INTERVAL_MINUTES`. ADR **[`decisions.md`](decisions.md)** **2026-05-07**.
+- **Verify:** **`npm --workspace apps/api run test`** (**350**); **`npm run typecheck`**.
+
 ## Reflection (2026-05-08 — ISA Dashboard: `tag_event_log` UPSERT + deploy)
 
 - **Root cause:** [`Db.appendTagEventLog`](apps/api/src/services/d1.ts) used `ON CONFLICT(tag, fub_person_id, event_id) DO NOTHING` without repeating the partial index predicate **`WHERE event_id IS NOT NULL`**, so D1/SQLite rejected every insert (**`SQLITE_ERROR` 7500**). `processPersonTagsChange` failed on the first ISA tag per lead; `settleAll` swallowed errors — no **`source='webhook'`** log rows and no new **`transfer_events`** from **`ISA_TRANSFER_SUCCESSFUL`** while **`webhook_log`** stayed healthy.

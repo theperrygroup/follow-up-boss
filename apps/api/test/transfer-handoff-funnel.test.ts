@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildCohort,
   computeTransferHandoffFunnel,
   STAGE_KEYS,
   __test,
@@ -40,6 +41,8 @@ interface CallRow {
   fub_person_id: number;
   called_at: string;
   duration_seconds: number;
+  is_incoming?: number;
+  user_id?: number | null;
 }
 
 interface ApptRow {
@@ -184,7 +187,15 @@ function makeEnv(state: State): Env {
               const matched = state.calls.filter((c) =>
                 personIds.includes(c.fub_person_id),
               );
-              return Promise.resolve({ results: matched });
+              return Promise.resolve({
+                results: matched.map((c) => ({
+                  fub_person_id: c.fub_person_id,
+                  called_at: c.called_at,
+                  duration_seconds: c.duration_seconds,
+                  is_incoming: c.is_incoming ?? 0,
+                  user_id: c.user_id ?? null,
+                })),
+              });
             }
             if (/FROM fub_appointments/i.test(sql)) {
               const personIds = bound.filter(
@@ -246,7 +257,7 @@ function emptyState(): State {
 
 describe("buildCohort dedup", () => {
   it("live_wins keeps live entry when both tags exist for same person", () => {
-    const out = __test.buildCohort(
+    const out = buildCohort(
       [
         {
           fub_person_id: 1,
@@ -270,7 +281,7 @@ describe("buildCohort dedup", () => {
   });
 
   it("handoff_wins keeps handoff entry when both tags exist", () => {
-    const out = __test.buildCohort(
+    const out = buildCohort(
       [
         {
           fub_person_id: 1,
@@ -294,7 +305,7 @@ describe("buildCohort dedup", () => {
   });
 
   it("count_both yields two entries when both tags exist", () => {
-    const out = __test.buildCohort(
+    const out = buildCohort(
       [
         {
           fub_person_id: 1,
@@ -317,7 +328,7 @@ describe("buildCohort dedup", () => {
   });
 
   it("entryKind=live filters out handoff-only persons", () => {
-    const out = __test.buildCohort(
+    const out = buildCohort(
       [],
       [
         {
@@ -333,7 +344,7 @@ describe("buildCohort dedup", () => {
   });
 
   it("uses the earliest first_at when same person fires same tag twice", () => {
-    const out = __test.buildCohort(
+    const out = buildCohort(
       [
         {
           fub_person_id: 1,
@@ -464,6 +475,8 @@ describe("computeTransferHandoffFunnel — full ladder for a happy-path live coh
       fub_person_id: 1,
       called_at: "2026-04-21T11:00:00Z",
       duration_seconds: 120,
+      is_incoming: 0,
+      user_id: 999,
     });
     state.appointments.push({
       fub_appointment_id: 10,

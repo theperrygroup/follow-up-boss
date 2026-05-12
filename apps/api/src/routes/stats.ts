@@ -26,13 +26,13 @@ import {
   enrichAgentRowsWithPace,
 } from "../services/receiving-agent-leaderboard.js";
 import { computeHourlyHeatmap } from "../services/heatmap.js";
-import type { HeatmapMetric } from "@fub-isa/shared/types";
+import type { FunnelEntryKind, HeatmapMetric } from "@fub-isa/shared/types";
 import {
   computeTransferHandoffFunnel,
   computeFunnelStageCohort,
   STAGE_KEYS,
 } from "../services/transfer-handoff-funnel.js";
-import type { FunnelEntryKind } from "@fub-isa/shared/types";
+import { computeHandoffAgentWorkback } from "../services/handoff-agent-workback.js";
 import {
   computeIsaLeaderboardCounts,
   computeSummaryCounts,
@@ -910,6 +910,52 @@ statsRoute.get("/transfer-handoff-funnel/cohort", async (c) => {
     stage_key: stageKeyParam,
     rows,
   });
+});
+
+/**
+ * `GET /api/stats/handoff-agent-workback`
+ *
+ * SLA-style metrics for the same transfer + handoff cohort as the funnel:
+ * time-to-first-outbound-call, 24h/7d touch rates, non-ISA outbound proxy,
+ * qualifying-call coverage, early stage moves, per-ISA and per-receiving-agent
+ * rollups. Data is D1 `calls` + `lead_stage_events` (+ roster names); see
+ * response field comments in `@fub-isa/shared/types`.
+ */
+statsRoute.get("/handoff-agent-workback", async (c) => {
+  const url = new URL(c.req.url);
+  const entryKindParam = (url.searchParams.get("entryKind") ?? "both") as FunnelEntryKind;
+  if (!["live", "handoff", "both"].includes(entryKindParam)) {
+    return c.json({ error: "bad entryKind" }, 400);
+  }
+  let range: { from: string; to: string };
+  try {
+    range = clampRange(
+      url.searchParams.get("from") ?? undefined,
+      url.searchParams.get("to") ?? undefined,
+    );
+  } catch (err) {
+    return c.json({ error: messageFromUnknown(err) }, 400);
+  }
+
+  const isaIdsParam = url.searchParams.get("isaIds");
+  const isaIdParam = url.searchParams.get("isaId");
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
+  const result = await computeHandoffAgentWorkback(c.env, range.from, range.to, {
+    isaIds: filterIsaIds,
+    entryKind: entryKindParam,
+  });
+  return c.json(result);
 });
 
 statsRoute.get("/reconciliation", async (c) => {

@@ -20,9 +20,15 @@ export interface FunnelOutcomesSweepResult {
   appointments_pulled: number;
   appointments_upserted: number;
   appointments_failed: number;
+  /** Rows ingested without `GET /appointments/:id` (list/delta snapshot). */
+  appointments_preload_ingests: number;
+  /** FUB list pages fetched for the appointments delta (for quota observability). */
+  appointments_delta_pages: number;
   deals_pulled: number;
   deals_upserted: number;
   deals_failed: number;
+  deals_preload_ingests: number;
+  deals_delta_pages: number;
   since_iso: string;
 }
 
@@ -36,35 +42,49 @@ export async function sweepFunnelOutcomes(
 
   let apptUpserted = 0;
   let apptFailed = 0;
+  let apptPreload = 0;
   let dealUpserted = 0;
   let dealFailed = 0;
+  let dealPreload = 0;
 
+  let apptPages = 0;
   const appts = await fub
     .listResourceDelta<FubAppointment>("appointments", sinceIso, 500)
+    .then((r) => {
+      apptPages = r.pages;
+      return r.records;
+    })
     .catch((err) => {
       console.error("sweepFunnelOutcomes: appointments delta failed", err);
       return [] as FubAppointment[];
     });
   for (const a of appts) {
     try {
-      await ingestAppointment(env, db, fub, a.id);
+      const r = await ingestAppointment(env, db, fub, a.id, a);
       apptUpserted++;
+      if (r.usedPreload) apptPreload++;
     } catch (err) {
       apptFailed++;
       console.error(`sweepFunnelOutcomes: appointment ${a.id} failed`, err);
     }
   }
 
+  let dealPages = 0;
   const deals = await fub
     .listResourceDelta<FubDeal>("deals", sinceIso, 500)
+    .then((r) => {
+      dealPages = r.pages;
+      return r.records;
+    })
     .catch((err) => {
       console.error("sweepFunnelOutcomes: deals delta failed", err);
       return [] as FubDeal[];
     });
   for (const d of deals) {
     try {
-      await ingestDeal(env, db, fub, d.id);
+      const r = await ingestDeal(env, db, fub, d.id, d);
       dealUpserted++;
+      if (r.usedPreload) dealPreload++;
     } catch (err) {
       dealFailed++;
       console.error(`sweepFunnelOutcomes: deal ${d.id} failed`, err);
@@ -75,9 +95,13 @@ export async function sweepFunnelOutcomes(
     appointments_pulled: appts.length,
     appointments_upserted: apptUpserted,
     appointments_failed: apptFailed,
+    appointments_preload_ingests: apptPreload,
+    appointments_delta_pages: apptPages,
     deals_pulled: deals.length,
     deals_upserted: dealUpserted,
     deals_failed: dealFailed,
+    deals_preload_ingests: dealPreload,
+    deals_delta_pages: dealPages,
     since_iso: sinceIso,
   };
 }

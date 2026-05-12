@@ -11,6 +11,30 @@
 
 ---
 
+### 2026-05-12: Hephaestus — handoff / transfer agent work-back reporting (vertical slice)
+
+**Decided:** SLA-style metrics on the **same cohort** as the transfer & handoff funnel (`tag_event_log` first-occurrence `ISA_TRANSFER_SUCCESSFUL` / `ISA-HANDOFF`, `funnelEntryDedupRule`, active ISA roster), **`GET /api/stats/handoff-agent-workback`**, D1 reads only (no new migration). Touch signals in v1: **outbound `calls`** (`is_incoming = 0`) from cohort `entry_at`; **`lead_stage_events`** for “any row in (entry, entry+7d]”; `loadOutcomeBundle` enriches calls with **`user_id`** from `raw_json` for a **non-ISA outbound** heuristic. Export **`buildCohort`**, **`loadOutcomeBundle`**, **`pickAnchorTe`** from [`transfer-handoff-funnel.ts`](apps/api/src/services/transfer-handoff-funnel.ts). SPA **`/handoff-workback`** + nav **Agent work-back**.
+
+**Reason:** Reuse proven cohort + assignment resolution; avoid mis-labeling `isa_outbound_messages` (ISA-attributed) as agent post-handoff work.
+
+**Rejected alternatives:** New D1 fact table in this pass; treating non-ISA outbound as proof the receiving agent dialed.
+
+**Do not suggest:** Dropping webhook signature verification or mixing email/SMS from `isa_outbound_messages` into this metric without an explicit assignee attribution design.
+
+---
+
+### 2026-05-07: Hephaestus Worker — reduce Follow Up Boss REST usage without changing dashboard semantics
+
+**Decided:** (1) [`sweepFunnelOutcomes`](apps/api/src/cron/sweepFunnelOutcomes.ts) passes list/delta rows into [`ingestAppointment`](apps/api/src/webhooks/handlers-outcomes.ts) / [`ingestDeal`](apps/api/src/webhooks/handlers-outcomes.ts) when [`appointmentSnapshotUsable`](apps/api/src/webhooks/handlers-outcomes.ts) / [`dealSnapshotUsable`](apps/api/src/webhooks/handlers-outcomes.ts) passes, skipping redundant `GET /appointments/:id` and `GET /deals/:id`; otherwise fall back to GET (parity with prior behavior). (2) Optional **[vars]** `SPEED_LEADS_SYNC_INTERVAL_MINUTES` (default **1**) gates [`syncSpeedLeadsList`](apps/api/src/cron/syncSpeedLeadsList.ts) on `floor(scheduledTimeMs/60_000) % N === 0`. (3) Optional `WEBHOOK_SETTLE_CONCURRENCY` caps parallel webhook resource handlers via [`settleWebhookBatch`](apps/api/src/webhooks/handlers.ts). (4) Minute/hourly cron logs emit one JSON line per job (`job`, `scheduledTime`, FUB page counts, funnel `*_preload_ingests`).
+
+**Reason:** List endpoints return the same resource objects as single-resource GET for appointments/deals; duplicate GETs doubled hourly sweep quota. Structured logs support quota monitoring in `wrangler tail`.
+
+**Rejected alternatives:** Inferring person/tag state from webhook-only JSON on `peopleUpdated` without a documented payload contract — too risky for tag-removal and assignment semantics.
+
+**Do not suggest:** Removing the preload fallback-to-GET path when list rows are sparse (required for correctness).
+
+---
+
 ### 2026-05-08: D1 / SQLite — `tag_event_log` UPSERT must repeat partial unique index `WHERE`
 
 **Decided:** [`Db.appendTagEventLog`](apps/api/src/services/d1.ts) uses `ON CONFLICT(tag, fub_person_id, event_id) WHERE event_id IS NOT NULL DO NOTHING` to match migration **[`0008_tag_event_log.sql`](apps/api/migrations/0008_tag_event_log.sql)** partial unique index **`uq_tel_event_id`**. Vitest asserts the emitted SQL shape in [`tag-event-log.test.ts`](apps/api/test/tag-event-log.test.ts).

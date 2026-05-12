@@ -62,6 +62,17 @@ export interface Env {
   SPEED_LEADS_SMART_LIST_ID?: string;
   /** Max age in days for speed-to-lead (FUB `created`); default 3. */
   SPEED_LEADS_MAX_AGE_DAYS?: string;
+  /**
+   * Run smart-list sync every N minute-cron ticks (UTC buckets). **1** or unset =
+   * every minute (default). Larger N reduces FUB `/people?listId=` pagination volume
+   * at the cost of staleness for speed-to-lead membership.
+   */
+  SPEED_LEADS_SYNC_INTERVAL_MINUTES?: string;
+  /**
+   * Max parallel webhook resource handlers per delivery (GET fan-out). **0** or unset =
+   * unlimited (historical behavior). Use a small integer (e.g. **5**) if FUB returns 429.
+   */
+  WEBHOOK_SETTLE_CONCURRENCY?: string;
 }
 
 export interface AccessIdentity {

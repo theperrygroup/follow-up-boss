@@ -4,6 +4,7 @@ import type {
   FunnelCohortResponse,
   FunnelEntryKind,
   FunnelWarningsResponse,
+  HandoffAgentWorkbackResponse,
   HeatmapMetric,
   HourlyHeatmapResponse,
   IsaRow,
@@ -366,6 +367,19 @@ export const api = {
     }
     if (opts.entryKind) sp.set("entryKind", opts.entryKind);
     return get(`/api/stats/transfer-handoff-funnel/cohort?${sp.toString()}`);
+  },
+  handoffAgentWorkback(opts: {
+    from: string;
+    to: string;
+    isaIds?: number[];
+    entryKind?: FunnelEntryKind;
+  }): Promise<HandoffAgentWorkbackResponse> {
+    const sp = new URLSearchParams({ from: opts.from, to: opts.to });
+    if (opts.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    if (opts.entryKind) sp.set("entryKind", opts.entryKind);
+    return get(`/api/stats/handoff-agent-workback?${sp.toString()}`);
   },
   transferHandoffFunnelDiagnostics(opts: {
     from: string;

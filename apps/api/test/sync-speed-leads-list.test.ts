@@ -12,7 +12,32 @@ vi.mock("../src/services/fub.js", () => ({
   },
 }));
 
-import { syncSpeedLeadsList } from "../src/cron/syncSpeedLeadsList.js";
+import {
+  shouldRunSpeedLeadsSync,
+  syncSpeedLeadsList,
+} from "../src/cron/syncSpeedLeadsList.js";
+
+describe("shouldRunSpeedLeadsSync", () => {
+  it("runs every tick when interval is 1 or unset", () => {
+    expect(shouldRunSpeedLeadsSync({} as Env, 1_704_000_000)).toBe(true);
+    expect(
+      shouldRunSpeedLeadsSync(
+        { SPEED_LEADS_SYNC_INTERVAL_MINUTES: "1" } as Env,
+        1_704_000_000,
+      ),
+    ).toBe(true);
+  });
+
+  it("runs every N UTC minute buckets when interval > 1", () => {
+    const env = { SPEED_LEADS_SYNC_INTERVAL_MINUTES: "5" } as Env;
+    const t0 = 1_704_000_000;
+    expect(Math.floor(t0 / 60_000) % 5 === 0).toBe(true);
+    expect(shouldRunSpeedLeadsSync(env, t0)).toBe(true);
+
+    const t1 = t0 + 60_000;
+    expect(shouldRunSpeedLeadsSync(env, t1)).toBe(false);
+  });
+});
 
 describe("syncSpeedLeadsList", () => {
   it("no-ops when SPEED_LEADS_SMART_LIST_ID is unset", async () => {
@@ -64,6 +89,7 @@ describe("syncSpeedLeadsList", () => {
     expect(r.ran).toBe(true);
     expect(r.listId).toBe(277);
     expect(r.memberCount).toBe(2);
+    expect(r.fub_pages).toBe(1);
     expect(paginatePeopleByListId).toHaveBeenCalledWith(277, "id,created");
 
     const del = ops.find((o) => /DELETE FROM speed_leads_list_members/i.test(o.sql));

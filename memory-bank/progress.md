@@ -4,6 +4,16 @@
 
 ## Done
 
+- [x] **ISA Dashboard — Agent work-back reporting (2026-05-12):** Cohort-aligned SLA metrics + **`GET /api/stats/handoff-agent-workback`** ([`handoff-agent-workback.ts`](apps/api/src/services/handoff-agent-workback.ts), [`stats.ts`](apps/api/src/routes/stats.ts)); funnel [`transfer-handoff-funnel.ts`](apps/api/src/services/transfer-handoff-funnel.ts) exports **`buildCohort`**, **`loadOutcomeBundle`**, **`pickAnchorTe`** + richer **`calls`** rows for `user_id` / `is_incoming`; SPA [`HandoffWorkbackPage.tsx`](apps/web/src/pages/HandoffWorkbackPage.tsx) **`/handoff-workback`**, [`App.tsx`](apps/web/src/App.tsx), [`AppShellNav.tsx`](apps/web/src/components/AppShellNav.tsx), [`api.ts`](apps/web/src/lib/api.ts); shared types; Vitest [`handoff-agent-workback.test.ts`](apps/api/test/handoff-agent-workback.test.ts) + funnel call mock. **`npm --workspace apps/api run test`** **353**; **`npm run typecheck`**; web Vitest **20**. ADR **`decisions.md` 2026-05-12**.
+
+- [x] **Ad-hoc — FUB “Met with Customer” time-in-stage research + script (2026-05-12):** [`scripts/count_people_stage_duration.py`](../scripts/count_people_stage_duration.py) — **`GET /v1/stages`** name resolve + **`GET /v1/people?stage=`** pagination; documents REST **blocker** for **(14, 180)** day filter (no entered-stage timestamp; `/events` stage history not exposed). **Partial:** **1,334** contacts currently in that stage. See [activeContext.md](memory-bank/activeContext.md) 2026-05-12 note.
+
+- [x] **Ad-hoc — Zillow Preferred mean-calls aggregate (2026-05-12):** [`scripts/mean_calls_by_source.py`](../scripts/mean_calls_by_source.py) async `httpx` (12 workers) → **N = 5,510**, sum **21,238**, **mean = 3.8544** calls/lead (4,612 ≥1 call; range 0–67). One-off script, not wired into product. See [activeContext.md](memory-bank/activeContext.md) 2026-05-12 note.
+
+- [x] **Research — FUB API path for Zillow Preferred call averages (2026-05-12):** Documented **`GET /people?source=…`** + **`GET /calls?personId=…`** (see [activeContext.md](memory-bank/activeContext.md) 2026-05-12 note); no repo code change.
+
+- [x] **ISA Dashboard — FUB API usage optimization (2026-05-07):** [`ingestAppointment`](apps/api/src/webhooks/handlers-outcomes.ts) / [`ingestDeal`](apps/api/src/webhooks/handlers-outcomes.ts) optional preload + [`appointmentSnapshotUsable`](apps/api/src/webhooks/handlers-outcomes.ts) / [`dealSnapshotUsable`](apps/api/src/webhooks/handlers-outcomes.ts); [`sweepFunnelOutcomes`](apps/api/src/cron/sweepFunnelOutcomes.ts) `appointments_preload_ingests` / `deals_preload_ingests` + delta **`pages`**; [`listResourceDelta`](apps/api/src/services/fub.ts) `{ records, pages }`; [`shouldRunSpeedLeadsSync`](apps/api/src/cron/syncSpeedLeadsList.ts) + **`SPEED_LEADS_SYNC_INTERVAL_MINUTES`**; [`settleWebhookBatch`](apps/api/src/webhooks/handlers.ts) + **`WEBHOOK_SETTLE_CONCURRENCY`**; JSON cron logs in [`index.ts`](apps/api/src/index.ts); **`syncSpeedLeadsList`** return **`fub_pages`**; Vitest [`handlers-outcomes.test.ts`](apps/api/test/handlers-outcomes.test.ts), [`sync-speed-leads-list.test.ts`](apps/api/test/sync-speed-leads-list.test.ts), [`webhook-settle-batch.test.ts`](apps/api/test/webhook-settle-batch.test.ts). **`npm --workspace apps/api run test`** **350**. ADR **`decisions.md` 2026-05-07**.
+
 - [x] **ISA Dashboard — `tag_event_log` partial-index UPSERT fix + Worker deploy (2026-05-08):** [`appendTagEventLog`](apps/api/src/services/d1.ts) **`ON CONFLICT(…) WHERE event_id IS NOT NULL DO NOTHING`** (matches **`uq_tel_event_id`**); Vitest [`tag-event-log.test.ts`](apps/api/test/tag-event-log.test.ts) SQL guard. Git **`4344ee1`**. **`npm run deploy:api`** → **`fub-isa-api`** **`66a155e0-0292-494f-a73f-ee56d607a4a5`**. Remote D1 cleanup of probe rows; ADR **`decisions.md` 2026-05-08**. **Operator:** browser **Reconcile** + **`backfill-transfer-events-from-log`** with auth cookie for historical **`transfer_events`** alignment.
 
 - [x] **Docs — root README whole-repo refresh (2026-05-06):** [`README.md`](../README.md) — Hephaestus monorepo map (mermaid + table), docs hub rows (**ISA tags**, **MCP**, **`DEPLOY.md`**), **Getting started** / **Testing & CI**, expanded ISA dashboard + prod URLs + auth/webhook summaries, **Ownership & contacts**, changelog **0.4.0** note vs [`pyproject.toml`](../pyproject.toml).
@@ -555,6 +565,12 @@ Active tracks (1–4 below). Deferred items are listed after; there is no separa
 - **Auth v2** — self-service password reset, D1 `users` — [v2-password-reset-plan.md](v2-password-reset-plan.md) (~11–13 h when picked up).
 
 ## Up next
+
+### Agent work-back (2026-05-12 follow-ups)
+
+- [ ] Extend work-back with **receiving-agent** SMS/email when a safe attribution exists (e.g. `peopleUpdated` + assignee-scoped comms or FUB events), or document REST-only backfill path.
+- [ ] Optional **`validation.ts`** finding + dashboard link from main ISA page to **`/handoff-workback`**.
+- [ ] Recharts loading: consider lazy-loading the work-back page chart chunk (low priority).
 
 ### Python SDK (optional work 3)
 

@@ -256,7 +256,7 @@ export class FubClient {
 
   /**
    * Pulls a delta page of resources updated within `[sinceIso, …]` for cron
-   * backfill. Used by the funnel webhook safety-net cron in `sweepMonitoring`.
+   * backfill. Used by the funnel webhook safety-net cron in `sweepFunnelOutcomes`.
    * `resource` should be `appointments` or `deals`. The FUB API supports
    * `?updatedAfter=` for both. We page until next is null or the row count
    * crosses `maxRows`.
@@ -265,9 +265,10 @@ export class FubClient {
     resource: "appointments" | "deals",
     sinceIso: string,
     maxRows = 500,
-  ): Promise<T[]> {
+  ): Promise<{ records: T[]; pages: number }> {
     const out: T[] = [];
     let next: string | null = null;
+    let pages = 0;
     while (out.length < maxRows) {
       const params: Record<string, string | number> = {
         updatedAfter: sinceIso,
@@ -279,6 +280,7 @@ export class FubClient {
         [k: string]: unknown;
         _metadata?: { next?: string | null };
       }>("GET", resource, { params });
+      pages++;
       const list =
         (data[resource] as T[] | undefined) ??
         (data[resource.replace(/s$/, "")] as T[] | undefined) ??
@@ -290,7 +292,7 @@ export class FubClient {
       next = data?._metadata?.next ?? null;
       if (!next) break;
     }
-    return out;
+    return { records: out, pages };
   }
 
   listWebhooks(): Promise<{ webhooks: FubWebhook[] }> {
