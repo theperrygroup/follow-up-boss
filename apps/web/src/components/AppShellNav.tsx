@@ -15,7 +15,7 @@ export function AppShellNav() {
       className="border-b border-slate-800 bg-slate-900"
       aria-label="Primary"
     >
-      <div className="mx-auto flex max-w-7xl gap-1 px-4 py-2 lg:px-8">
+      <div className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 py-2 lg:px-8">
         <NavLink to="/" end className={({ isActive }) => navClass(isActive)}>
           ISA Dashboard
         </NavLink>
@@ -24,6 +24,15 @@ export function AppShellNav() {
           className={({ isActive }) => navClass(isActive)}
         >
           Agent work-back
+        </NavLink>
+        <NavLink
+          to="/live-activity"
+          className={({ isActive }) => navClass(isActive)}
+        >
+          Live activity
+        </NavLink>
+        <NavLink to="/manager" className={({ isActive }) => navClass(isActive)}>
+          Manager View
         </NavLink>
       </div>
     </nav>

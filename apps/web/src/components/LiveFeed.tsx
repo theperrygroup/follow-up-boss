@@ -19,7 +19,19 @@ interface Row {
   lead_url: string | null;
 }
 
-export function LiveFeed() {
+export type LiveFeedVariant = "panel" | "hud";
+
+export interface LiveFeedProps {
+  /** Embedded dashboard column vs full-page HUD layout */
+  variant?: LiveFeedVariant;
+  /** Max rows from `recentEvents` (default 30 panel, 64 hud) */
+  limit?: number;
+}
+
+const POLL_MS = 8000;
+
+export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps) {
+  const limit = limitProp ?? (variant === "hud" ? 64 : 30);
   const [rows, setRows] = useState<Row[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -29,7 +41,7 @@ export function LiveFeed() {
     let timer: number | undefined;
     const tick = async () => {
       try {
-        const r = await api.recentEvents(30);
+        const r = await api.recentEvents(limit);
         if (!cancelled) {
           setRows(r.rows as Row[]);
           setError(null);
@@ -39,7 +51,7 @@ export function LiveFeed() {
       } finally {
         if (!cancelled) {
           setLoading(false);
-          timer = window.setTimeout(tick, 8000);
+          timer = window.setTimeout(tick, POLL_MS);
         }
       }
     };
@@ -48,15 +60,27 @@ export function LiveFeed() {
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, []);
+  }, [limit]);
+
+  const title =
+    variant === "hud" ? (
+      <h3 className="text-base font-semibold uppercase tracking-wider text-slate-200">
+        Live activity
+      </h3>
+    ) : (
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
+        Recent tag state changes
+      </h3>
+    );
+
+  const listMaxClass =
+    variant === "hud" ? "max-h-[min(85vh,56rem)]" : "max-h-96";
 
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-300">
-            Recent tag state changes
-          </h3>
+          {title}
           <p className="mt-1 max-w-xl text-xs leading-snug text-slate-500">
             Leads that currently carry an ISA tag, ordered by the last time that tag
             appeared in our state table. Removed tags disappear here; if a tag is
@@ -72,7 +96,7 @@ export function LiveFeed() {
       {error && (
         <p className="mt-2 rounded bg-red-900/40 px-2 py-1 text-xs text-red-300">{error}</p>
       )}
-      <ul className="mt-3 max-h-96 space-y-2 overflow-y-auto pr-1">
+      <ul className={`mt-3 space-y-2 overflow-y-auto pr-1 ${listMaxClass}`}>
         {loading && (
           <li className="rounded-lg border border-dashed border-slate-800 px-3 py-6 text-center text-sm text-slate-500">
             Loading…

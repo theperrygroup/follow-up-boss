@@ -2,6 +2,18 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-12 — Pages deploy: dashboard tabs live)
+
+- **Deploy:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://91ff3763.fub-isa-web.pages.dev`** (SPA includes **`/manager`**, **`/live-activity`**, **`/handoff-workback`**). Worker not redeployed (no API change for this release). **`migrate:remote`** skipped.
+
+## Note (2026-05-12 — Manager View route restored)
+
+- **Product:** Nav **Manager View** → **`/manager`** ([`ManagerDashboard.tsx`](apps/web/src/pages/ManagerDashboard.tsx)); re-registered in [`App.tsx`](apps/web/src/App.tsx) after regression when Agent work-back shipped. Primary nav uses **`flex-wrap`** for four tabs.
+
+## Note (2026-05-12 — ISA live activity HUD tab)
+
+- **Product:** Nav **Live activity** → **`/live-activity`** ([`IsaLiveHudPage.tsx`](apps/web/src/pages/IsaLiveHudPage.tsx)); reuses **[`LiveFeed`](apps/web/src/components/LiveFeed.tsx)** with **`variant="hud"`** (taller list, **“Live activity”** title, default **64** rows via **`api.recentEvents`**) vs default **`panel`** on main dashboard. Dashboard sidebar: link **Open full-screen live view →**. **`npm run typecheck`**; web Vitest **20**.
+
 ## Note (2026-05-12 — Agent work-back reporting slice shipped in repo)
 
 - **Product:** New nav **Agent work-back** → **`/handoff-workback`** (Vite). API **`GET /api/stats/handoff-agent-workback`** (`apps/api/src/routes/stats.ts`) + service **`apps/api/src/services/handoff-agent-workback.ts`**. Shared response types in **`packages/shared/src/types.ts`** (`HandoffAgentWorkbackResponse`, …).

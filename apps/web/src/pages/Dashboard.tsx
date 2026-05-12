@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { NavLink } from "react-router-dom";
 import { computeKpiPatternAlerts } from "@fub-isa/shared";
 import type {
   AgentReceiveLeaderboardRow,
@@ -522,6 +523,14 @@ export function Dashboard() {
         </div>
         <div className="space-y-4">
           <LiveFeed />
+          <p className="text-center">
+            <NavLink
+              to="/live-activity"
+              className="text-xs font-medium text-sky-400/90 underline-offset-2 hover:text-sky-300 hover:underline"
+            >
+              Open full-screen live view →
+            </NavLink>
+          </p>
         </div>
       </section>
 
