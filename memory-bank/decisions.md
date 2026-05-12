@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-12: Vite 6 — `cookie` package resolve alias (Pages production build)
+
+**Decided:** In [`apps/web/vite.config.ts`](apps/web/vite.config.ts), add **`resolve.alias.cookie`** → repo-hoisted **`node_modules/cookie/dist/index.js`** (absolute via `path.resolve`).
+
+**Reason:** **`react-router@7`** depends on **`cookie@1`**, whose `package.json` exposes only a CJS **`main`** (no **`exports`** / **`module`**). Vite **6.4**’s dependency pre-bundle / commonjs resolver fails with *“Failed to resolve entry for package cookie”* on `vite build`, blocking **`deploy:web`**.
+
+**Rejected alternatives:** Downgrading **`react-router-dom`** (larger churn); patching **`node_modules/cookie`** (non-durable).
+
+**Do not suggest:** Removing the alias without verifying **`npm run build:web`** on the project’s Node/Vite versions.
+
+---
+
 ### 2026-05-12: Hephaestus — handoff / transfer agent work-back reporting (vertical slice)
 
 **Decided:** SLA-style metrics on the **same cohort** as the transfer & handoff funnel (`tag_event_log` first-occurrence `ISA_TRANSFER_SUCCESSFUL` / `ISA-HANDOFF`, `funnelEntryDedupRule`, active ISA roster), **`GET /api/stats/handoff-agent-workback`**, D1 reads only (no new migration). Touch signals in v1: **outbound `calls`** (`is_incoming = 0`) from cohort `entry_at`; **`lead_stage_events`** for “any row in (entry, entry+7d]”; `loadOutcomeBundle` enriches calls with **`user_id`** from `raw_json` for a **non-ISA outbound** heuristic. Export **`buildCohort`**, **`loadOutcomeBundle`**, **`pickAnchorTe`** from [`transfer-handoff-funnel.ts`](apps/api/src/services/transfer-handoff-funnel.ts). SPA **`/handoff-workback`** + nav **Agent work-back**.
