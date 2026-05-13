@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — fork Dependabot PR queue cleared + TS6/React dedupe)
+
+- **GitHub:** Merged **26** open Dependabot PRs on **`johnbarry-tpg/follow-up-boss`** via **`gh pr merge --repo johnbarry-tpg/follow-up-boss --merge`** (used **`@dependabot rebase`** when branches conflicted). **`gh pr list --repo … --state open`** is empty.
+- **Repo follow-up (pushed `origin/main` `bada5c0`):** **`ignoreDeprecations` `6.0`** in [`tsconfig.base.json`](tsconfig.base.json); **`rootDir` `../..`** in [`apps/api/tsconfig.json`](apps/api/tsconfig.json) and [`apps/web/tsconfig.json`](apps/web/tsconfig.json); root [`package.json`](package.json) **`overrides`** for **`react`** / **`react-dom`** **^19.2.6** plus lockfile regen so **Recharts 3** and peers resolve a single **React 19**.
+- **Checks:** **`npm run typecheck`**; **`npm test`** (API **401**); **`npm --workspace apps/web run test`** **30**; **`python3 -m pytest -q`**.
+
 ## Note (2026-05-13 — SPA `datetime-local` → ISO uses local wall clock)
 
 - **[`apps/web/src/lib/dates.ts`](apps/web/src/lib/dates.ts)** — **`inputValueToIso`** parses **`YYYY-MM-DDTHH:mm`** (optional **`:ss`**) with **`new Date(y, m, d, h, min, s)`** so the instant matches the browser’s local calendar (avoids **`Date(string)`** / ISO-without-offset ambiguity under **`TZ=UTC`** or differing engines). Callers unchanged: **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** Load range, **[`RangeControls.tsx`](apps/web/src/components/RangeControls.tsx)**, **[`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx)** CSV export. Vitest **[`dates.test.ts`](apps/web/src/lib/dates.test.ts)** round-trip vs **`localToInputValue`**. **`callAuditSummary.test.ts`** — added missing **`fub_person_id`** on fixture rows (typecheck). **`npm run typecheck`**; web Vitest **30**.

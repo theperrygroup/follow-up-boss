@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Post-Dependabot TypeScript 6 + single React 19 in npm workspaces
+
+**Decided:** After merging Dependabot bumps (including **TypeScript 6** and **React 19**), add **`"ignoreDeprecations": "6.0"`** under **`compilerOptions`** in [`tsconfig.base.json`](tsconfig.base.json) (silences **`baseUrl`** deprecation noise until a paths migration). Set **`compilerOptions.rootDir`** to **`"../.."`** in [`apps/api/tsconfig.json`](apps/api/tsconfig.json) and [`apps/web/tsconfig.json`](apps/web/tsconfig.json) so included **`packages/shared/src`** sources satisfy TS 6 **`TS6059`** / **`rootDir`** rules. Add root [`package.json`](package.json) **`overrides`** for **`react`** and **`react-dom`** to **`^19.2.6`** and regenerate **`package-lock.json`** so **Recharts 3**, **Floating UI**, **react-router**, and **Testing Library** resolve the same **React 19** instance (avoids “Objects are not valid as a React child” from mixed React copies).
+
+**Reason:** **`gh pr list`** from the workspace clone targets **`theperrygroup/follow-up-boss`** by default; the **26** queued PRs lived on the **`johnbarry-tpg`** fork and required explicit **`--repo`**. Merges landed major semver jumps; local **`npm run typecheck`** / Vitest exposed TS 6 **`rootDir`** strictness and a **dual-React** install graph until overrides + lock regeneration.
+
+**Rejected alternatives:** Downgrading **Recharts** / **React** immediately (would undo merged security/version work); leaving **`npm ls`** showing **React 18** under **Recharts** (breaks web Vitest at runtime).
+
+**Do not suggest:** Removing **`overrides`** without verifying **`npm ls react`** shows a single **19.x** line for **`@fub-isa/web`** transitive deps.
+
+---
+
 ### 2026-05-13: SPA `datetime-local` values → API ISO timestamps (local wall clock)
 
 **Decided:** **`inputValueToIso`** in [`apps/web/src/lib/dates.ts`](apps/web/src/lib/dates.ts) parses **`datetime-local`** strings (**`YYYY-MM-DDTHH:mm`**, optional **`:ss`**) with the **local** `Date` constructor (`new Date(year, monthIndex, …)`) and returns **`toISOString()`** (UTC instant) for the API. Do not use **`new Date(trimmedString)`** for this path: ISO-like strings **without** a `Z` / offset are interpreted inconsistently across engines and process timezone (e.g. **`TZ=UTC`** in CI or servers treats some forms as UTC wall time, shifting **`fromOccurredAt` / `toOccurredAt`**, export CSV bounds, and dashboard range controls).
