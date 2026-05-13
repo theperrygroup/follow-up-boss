@@ -2,6 +2,18 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — Cloudflare deploy: active ISA roster live)
+
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`2776eb3e-0080-4c7e-ba02-4b00992722f9`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**. Ships **`GET /api/events/recent`** **`INNER JOIN isas … AND i.active = 1`**. No D1 migration.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://2667c397.fub-isa-web.pages.dev`** (custom domain **`https://isa-web.theperry.group`** same project). Smoke: **`/healthz`** **`{"ok":true}`**; **`/api/auth/me`** **401** without cookie.
+- **Preflight:** **`npm run typecheck`**; API Vitest **383**.
+
+## Note (2026-05-13 — Live activity: active ISA roster scope)
+
+- **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — **`INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1`** so the feed matches KPI/leaderboard validity (**Manage ISAs** active flag); rows with unknown assignee or inactive roster users no longer appear. Vitest [`events.test.ts`](apps/api/test/events.test.ts).
+- **UI:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — subtitle states **active ISA roster** only.
+- **Checks:** **`npm run typecheck`**; **`npm --workspace apps/api run test`** **383**; **`npm --workspace apps/web run test`** **20**.
+
 ## Note (2026-05-13 — Cloudflare deploy: live activity API + SPA)
 
 - **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`a495e29e-8501-483a-952a-c25191b79a78`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**. No new D1 migration.
@@ -10,7 +22,7 @@
 
 ## Note (2026-05-13 — Live activity: infinite scroll + 2–5 min call filter)
 
-- **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — optional cursor **`beforeOccurredAt`** + **`beforeId`** (stable paging); **`callFilter=conversation`** restricts to outbound **`COALESCE(isa, any)` duration** in **[`RECENT_EVENTS_CONVERSATION_MIN_SEC`, `RECENT_EVENTS_CONVERSATION_MAX_SEC`)** = **120–300s** ([`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts)); response adds **`hasMore`** (fetches **`limit + 1`**). Vitest [`events.test.ts`](apps/api/test/events.test.ts).
+- **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — optional cursor **`beforeOccurredAt`** + **`beforeId`** (stable paging); **`callFilter=conversation`** restricts to outbound **`COALESCE(isa, any)` duration** in **[`RECENT_EVENTS_CONVERSATION_MIN_SEC`, `RECENT_EVENTS_CONVERSATION_MAX_SEC`)** = **120–300s** ([`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts)); response adds **`hasMore`** (fetches **`limit + 1`**); assignee scope **`INNER JOIN isas … AND i.active = 1`**. Vitest [`events.test.ts`](apps/api/test/events.test.ts).
 - **UI:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — head/tail merge with **8s** poll on first page only; **`IntersectionObserver`** on scroll container loads older rows; checkbox **2–5 min outbound only**. [`api.ts`](apps/web/src/lib/api.ts) — **`recentEvents`**, **`RecentEventsParams`**, **`RecentEventsResponse`**.
 - **Checks:** **`npm run typecheck`**; API Vitest **382**; web **20**.
 

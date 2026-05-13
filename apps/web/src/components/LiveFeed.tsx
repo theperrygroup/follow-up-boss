@@ -251,12 +251,12 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
         <div className="min-w-0">
           {title}
           <p className="mt-1 max-w-xl text-xs leading-snug text-slate-500">
-            Leads that currently carry an ISA tag, ordered by the last time that tag
-            appeared in our state table. Removed tags disappear here; if a tag is
-            re-applied later, it shows with the newer time—not necessarily a brand-new
-            lead. Outbound call length is the latest dial to that lead in the last{" "}
-            {OUTBOUND_CALL_LOOKBACK_LABEL} (preferring the ISA on the row when known).
-            Recording links may require an active Follow Up Boss browser session.
+            Leads that currently carry an ISA tag, for assignees on the active ISA roster
+            (Manage ISAs) only, ordered by the last time that tag appeared in our state table.
+            Removed tags disappear here; if a tag is re-applied later, it shows with the newer
+            time—not necessarily a brand-new lead. Outbound call length is the latest dial to
+            that lead in the last {OUTBOUND_CALL_LOOKBACK_LABEL} (preferring the ISA on the row
+            when known). Recording links may require an active Follow Up Boss browser session.
             Scroll the list to load older rows when available.
           </p>
         </div>

@@ -4,6 +4,10 @@
 
 ## Done
 
+- [x] **Cloudflare deploy — Active ISA roster + SPA (2026-05-13):** **`npm run deploy:api`** → **`fub-isa-api`** **`2776eb3e-0080-4c7e-ba02-4b00992722f9`**; **`build:web`** + **`deploy:web`** → **`https://2667c397.fub-isa-web.pages.dev`**. Primary SPA **`https://isa-web.theperry.group`**. Smoke: **`/healthz`** **`{"ok":true}`**; **`/api/auth/me`** **401** without cookie. Preflight: **`npm run typecheck`**; API Vitest **383**. No D1 migration.
+
+- [x] **ISA Dashboard — Live activity active ISA roster only (2026-05-13):** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — **`INNER JOIN isas … AND i.active = 1`**; [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) copy; [`events.test.ts`](apps/api/test/events.test.ts). ADR **`decisions.md` 2026-05-13**. **`npm run typecheck`**; API Vitest **383**; web **20**.
+
 - [x] **Cloudflare deploy — Live activity API + infinite scroll SPA (2026-05-13):** **`npm run deploy:api`** → **`fub-isa-api`** **`a495e29e-8501-483a-952a-c25191b79a78`**; **`build:web`** + **`deploy:web`** → **`https://b26f9567.fub-isa-web.pages.dev`**. Primary SPA **`https://isa-web.theperry.group`**. Smoke: **`https://fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **`{"ok":true}`**; **`https://isa-web.theperry.group/api/auth/me`** **401** without cookie. Preflight: **`npm run typecheck`**; API Vitest **382**. No D1 migration.
 
 - [x] **ISA Dashboard — Live activity infinite scroll + conversation filter (2026-05-13):** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — cursor **`beforeOccurredAt`/`beforeId`**, **`callFilter=conversation`** (**120–300s** outbound), **`hasMore`** (`limit+1`); [`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts) **`RECENT_EVENTS_CONVERSATION_*`**; [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) head/tail + **`IntersectionObserver`** + **2–5 min outbound only**; [`api.ts`](apps/web/src/lib/api.ts); [`events.test.ts`](apps/api/test/events.test.ts). **`npm run typecheck`**; API Vitest **382**; web **20**. ADR **`decisions.md` 2026-05-13**.

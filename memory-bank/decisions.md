@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Live activity — active ISA roster only
+
+**Decided:** **`GET /api/events/recent`** uses **`INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1`** (replacing **`LEFT JOIN isas`** with no active gate). **`tag_events`** rows whose assignee is not on the curated active roster (or has **`isa_user_id` NULL**) are excluded so the wall matches KPI/leaderboard ISA scope.
+
+**Reason:** Operators reported non-ISA / inactive-assignee noise in the feed.
+
+**Rejected alternatives:** Client-side filter only (would still ship noise and waste payload).
+
+**Do not suggest:** Dropping the join and filtering in JS.
+
+---
+
 ### 2026-05-13: Live activity — cursor paging + conversation duration filter
 
 **Decided:** **`GET /api/events/recent`** supports optional cursor **`beforeOccurredAt`** (ISO) + **`beforeId`** (both required to apply; partial params ignored) for stable **`ORDER BY te.occurred_at DESC, te.id DESC`** paging. Optional **`callFilter=conversation`** keeps rows whose joined latest outbound duration is **≥ 120s and < 300s** (2–5 minute “orange + green” auditor window; excludes sub-2m, 5m+, and no-call rows). Responses include **`hasMore`**; the Worker queries **`LIMIT limit + 1`** and trims to **`limit`**. **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** polls the first page only, appends tail pages on scroll, and exposes a **2–5 min outbound only** checkbox.

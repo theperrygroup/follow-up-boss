@@ -80,7 +80,7 @@ eventsRoute.get("/recent", async (c) => {
             COALESCE(c_isa.recording_url, c_any.recording_url) AS last_outbound_recording_url,
             COALESCE(c_isa.call_transcript, c_any.call_transcript) AS last_outbound_transcript
      FROM tag_events te
-     LEFT JOIN isas i ON i.fub_user_id = te.isa_user_id
+     INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
      LEFT JOIN leads l ON l.fub_person_id = te.fub_person_id
      LEFT JOIN (
        SELECT

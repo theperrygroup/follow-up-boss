@@ -180,6 +180,16 @@ describe("GET /api/events/recent", () => {
     expect(q?.params).toEqual([...tailBind, 11]);
   });
 
+  it("scopes rows to the active ISA roster (isas.active = 1)", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request("http://local/recent?limit=10", {}, env);
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).toMatch(/INNER JOIN isas i ON/i);
+    expect(q?.sql).toMatch(/i\.active\s*=\s*1/i);
+  });
+
   it("adds conversation duration filter and binds when callFilter=conversation", async () => {
     const { env, queries } = makeEnv([]);
 
