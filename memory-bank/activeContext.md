@@ -2,6 +2,26 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — `coverage.xml` no longer tracked)
+
+- **Change:** [`.gitignore`](.gitignore) lists **`coverage.xml`**; removed from Git index (**`git rm --cached`**). Pytest-cov XML stays local only; avoids machine-specific paths in commits.
+- **Commit:** **`chore(Hephaestus): stop tracking pytest coverage.xml`**.
+
+## Note (2026-05-13 — Tailwind v4 CSS entry: `@import` + `@config`)
+
+- **Issue:** Dashboard layout broke after **`@tailwindcss/postcss`** because v4 **does not process** legacy **`@tailwind base/components/utilities`** in [`apps/web/src/styles/index.css`](apps/web/src/styles/index.css).
+- **Fix:** **`@import "tailwindcss";`**, **`@config "../../tailwind.config.js";`** (so `content` + `theme.extend` still apply), **`body`** uses **`font-family: var(--font-sans);`** instead of **`theme("fontFamily.sans")`**.
+- **Checks:** **`npm run typecheck`**; **`npm --workspace apps/web run build`**; web Vitest **30** passed.
+
+- **Live (2026-05-13):** **`npm run deploy:web`** after **`build:web`** → Pages **`https://c540a80c.fub-isa-web.pages.dev`**. **`https://isa-web.theperry.group/`** serves **`index--AsifngQ.css`** (~**76 kB**) with **`tailwindcss v4.3.0`** header + utilities (layout fix confirmed on wire). API **`/healthz`** **200**; same-origin **`/api/auth/me`** **401** without cookie.
+
+## Note (2026-05-13 — Cloudflare live confirmation: CLI vs git + API smoke)
+
+- **Worker (`wrangler deployments list` in `apps/api`):** latest production version **`0735da9f-e219-448b-bb3d-a3bf8ee77ec2`**, deployment created **`2026-05-13T23:05:15.016Z`** — matches the six-stream deploy note below.
+- **Pages (`wrangler pages deployment list --project-name fub-isa-web`):** latest production deployment **`b90713c9-…`**, URL **`https://b90713c9.fub-isa-web.pages.dev`**, wrangler “Source” short SHA **`7d7d268`** (direct upload; may differ from local **`git rev-parse --short HEAD`** when **`--commit-dirty`** / timing).
+- **Git at verification time:** **`912a9ec`** (`2026-05-13 17:07:14 -0600`).
+- **Read-only API smoke (same-origin `https://isa-web.theperry.group`):** **`POST /api/auth/login`** invalid body → **401** `{"error":"invalid_credentials"}`; **`GET /api/auth/me`** no cookie → **401** `{"error":"auth_required"}`; **`GET /api/stats/isa-pipeline-snapshot`** no cookie → **401** `{"error":"auth_required"}`; Worker **`/healthz`** → **200** `{"ok":true}`.
+
 ## Note (2026-05-13 — six-stream verify, Tailwind v4 PostCSS, Cloudflare deploy)
 
 - **Stream verification:** **A** API Vitest **401** tests (45 files); **B** `python3 -m pytest` **183 passed**, **165 deselected** (default markers in `pyproject.toml`); **C** root `npm run typecheck`; **D** `npm --workspace apps/web run build`; **E** focused API Vitest on webhooks / reconcile / `cookieAuth` / transfer-handoff / `verify` — **106** tests across **9** files; **F** `npm run lint` (API + web **`tsc --noEmit`**).
