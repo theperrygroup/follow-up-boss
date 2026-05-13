@@ -61,7 +61,7 @@ jobs:
         run: echo "Skipping — push did not touch apps/web, packages/, lockfile, or this workflow."
 
       # Node 24 ships npm 11, which matches the npm version that generated the lockfile.
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         if: steps.paths.outputs.match == 'true'
         with:
           node-version: "24"
