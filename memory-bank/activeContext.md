@@ -2,6 +2,18 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — Cloudflare deploy: live activity API + SPA)
+
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`a495e29e-8501-483a-952a-c25191b79a78`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**. No new D1 migration.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://b26f9567.fub-isa-web.pages.dev`** (custom domain **`https://isa-web.theperry.group`** same project). Smoke: **`/healthz`** **`{"ok":true}`**; **`/api/auth/me`** **401** without cookie.
+- **Preflight:** **`npm run typecheck`**; API Vitest **382**.
+
+## Note (2026-05-13 — Live activity: infinite scroll + 2–5 min call filter)
+
+- **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — optional cursor **`beforeOccurredAt`** + **`beforeId`** (stable paging); **`callFilter=conversation`** restricts to outbound **`COALESCE(isa, any)` duration** in **[`RECENT_EVENTS_CONVERSATION_MIN_SEC`, `RECENT_EVENTS_CONVERSATION_MAX_SEC`)** = **120–300s** ([`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts)); response adds **`hasMore`** (fetches **`limit + 1`**). Vitest [`events.test.ts`](apps/api/test/events.test.ts).
+- **UI:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — head/tail merge with **8s** poll on first page only; **`IntersectionObserver`** on scroll container loads older rows; checkbox **2–5 min outbound only**. [`api.ts`](apps/web/src/lib/api.ts) — **`recentEvents`**, **`RecentEventsParams`**, **`RecentEventsResponse`**.
+- **Checks:** **`npm run typecheck`**; API Vitest **382**; web **20**.
+
 ## Note (2026-05-13 — Cloudflare deploy: recording URL sanitize + SPA)
 
 - **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`abe8f48f-4f7a-4a09-ae84-49103db7892a`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**. No new D1 migration.

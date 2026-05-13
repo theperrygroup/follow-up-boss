@@ -3,6 +3,8 @@ import { isUsableRecordingUrl } from "@fub-isa/shared/recording-url";
 import type { AppContext } from "../env.js";
 import {
   RECENT_EVENTS_CALL_LOOKBACK_DAYS,
+  RECENT_EVENTS_CONVERSATION_MAX_SEC,
+  RECENT_EVENTS_CONVERSATION_MIN_SEC,
   capRecentEventTranscript,
 } from "../lib/recent-events-call-fields.js";
 
@@ -22,14 +24,54 @@ const SQL_CALL_TRANSCRIPT = `COALESCE(
        json_extract(c.raw_json, '$.fullTranscript')
      )`;
 
+/** Prefer D1 `recording_url`; if empty, read `recordingUrl` from stored FUB `raw_json`. */
+const SQL_CALL_RECORDING = `COALESCE(
+       NULLIF(TRIM(c.recording_url), ''),
+       json_extract(c.raw_json, '$.recordingUrl')
+     )`;
+
+const SQL_EFFECTIVE_DURATION = "COALESCE(c_isa.duration_sec, c_any.duration_sec)";
+
 eventsRoute.get("/recent", async (c) => {
   const url = new URL(c.req.url);
   const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 200);
+  const fetchLimit = limit + 1;
+
+  const beforeOccurredAt = (url.searchParams.get("beforeOccurredAt") ?? "").trim();
+  const beforeIdRaw = url.searchParams.get("beforeId");
+  const beforeId =
+    beforeIdRaw != null && beforeIdRaw.length > 0 ? Number.parseInt(beforeIdRaw, 10) : NaN;
+  const hasCursor =
+    beforeOccurredAt.length > 0 &&
+    Number.isFinite(beforeId) &&
+    Number.isInteger(beforeId);
+
+  const callFilterRaw = (url.searchParams.get("callFilter") ?? "").trim().toLowerCase();
+  const conversationFilter = callFilterRaw === "conversation";
 
   const lookback = `-${RECENT_EVENTS_CALL_LOOKBACK_DAYS} days`;
 
-  const raw = await c.env.DB.prepare(
-    `SELECT te.id, te.tag, te.fub_person_id, te.isa_user_id, te.occurred_at,
+  const whereParts: string[] = [];
+  const bindAfterLookback: unknown[] = [];
+
+  if (conversationFilter) {
+    whereParts.push(
+      `(${SQL_EFFECTIVE_DURATION} >= ? AND ${SQL_EFFECTIVE_DURATION} < ?)`,
+    );
+    bindAfterLookback.push(
+      RECENT_EVENTS_CONVERSATION_MIN_SEC,
+      RECENT_EVENTS_CONVERSATION_MAX_SEC,
+    );
+  }
+
+  if (hasCursor) {
+    whereParts.push(`((te.occurred_at < ?) OR (te.occurred_at = ? AND te.id < ?))`);
+    bindAfterLookback.push(beforeOccurredAt, beforeOccurredAt, beforeId);
+  }
+
+  const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
+
+  const sql = `SELECT te.id, te.tag, te.fub_person_id, te.isa_user_id, te.occurred_at,
             i.name AS isa_name,
             l.phone AS lead_phone, l.email AS lead_email, l.source AS lead_source, l.lead_url AS lead_url,
             COALESCE(c_isa.fub_call_id, c_any.fub_call_id) AS last_outbound_fub_call_id,
@@ -56,7 +98,7 @@ eventsRoute.get("/recent", async (c) => {
            c.fub_call_id AS fub_call_id,
            ${SQL_CALL_TS} AS called_at,
            COALESCE(c.duration, c.duration_seconds, 0) AS duration_sec,
-           c.recording_url AS recording_url,
+           ${SQL_CALL_RECORDING} AS recording_url,
            ${SQL_CALL_TRANSCRIPT} AS call_transcript,
            ROW_NUMBER() OVER (
              PARTITION BY c.fub_person_id, CAST(json_extract(c.raw_json, '$.userId') AS INTEGER)
@@ -84,7 +126,7 @@ eventsRoute.get("/recent", async (c) => {
            c.fub_call_id AS fub_call_id,
            ${SQL_CALL_TS} AS called_at,
            COALESCE(c.duration, c.duration_seconds, 0) AS duration_sec,
-           c.recording_url AS recording_url,
+           ${SQL_CALL_RECORDING} AS recording_url,
            ${SQL_CALL_TRANSCRIPT} AS call_transcript,
            ROW_NUMBER() OVER (
              PARTITION BY c.fub_person_id
@@ -96,14 +138,19 @@ eventsRoute.get("/recent", async (c) => {
        ) ranked_any
        WHERE ranked_any.rn = 1
      ) c_any ON c_any.fub_person_id = te.fub_person_id
+     ${whereClause}
      ORDER BY te.occurred_at DESC, te.id DESC
-     LIMIT ?`,
-  )
-    .bind(lookback, lookback, limit)
+     LIMIT ?`;
+
+  const raw = await c.env.DB.prepare(sql)
+    .bind(lookback, lookback, ...bindAfterLookback, fetchLimit)
     .all();
 
   const results = (raw.results ?? []) as Record<string, unknown>[];
-  const rows = results.map((row) => {
+  const hasMore = results.length > limit;
+  const page = hasMore ? results.slice(0, limit) : results;
+
+  const rows = page.map((row) => {
     const rawRec = row.last_outbound_recording_url;
     const last_outbound_recording_url =
       typeof rawRec === "string" && isUsableRecordingUrl(rawRec) ? rawRec.trim() : null;
@@ -114,5 +161,5 @@ eventsRoute.get("/recent", async (c) => {
     };
   });
 
-  return c.json({ rows });
+  return c.json({ rows, hasMore });
 });

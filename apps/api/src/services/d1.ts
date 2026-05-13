@@ -561,6 +561,8 @@ export class Db {
     raw: unknown;
   }): Promise<void> {
     const callType = args.isIncoming ? "inbound" : "outbound";
+    // recording_url: always overwrite with latest sanitized GET /calls value (no COALESCE
+    // with old row, or a stale FUB privacy placeholder could persist forever).
     await this.env.DB.prepare(
       `INSERT INTO calls (
          fub_call_id, fub_person_id, transfer_event_id, called_at, duration_seconds,
@@ -574,7 +576,7 @@ export class Db {
          duration_seconds = excluded.duration_seconds,
          outcome = COALESCE(excluded.outcome, calls.outcome),
          is_incoming = excluded.is_incoming,
-         recording_url = COALESCE(excluded.recording_url, calls.recording_url),
+         recording_url = excluded.recording_url,
          raw_json = excluded.raw_json,
          duration = excluded.duration,
          call_type = excluded.call_type,

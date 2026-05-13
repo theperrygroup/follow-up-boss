@@ -19,6 +19,7 @@ describe("isUsableRecordingUrl", () => {
   it("accepts http(s) URLs", () => {
     expect(isUsableRecordingUrl("https://cdn.example.com/a.mp3")).toBe(true);
     expect(isUsableRecordingUrl("http://example.com/a.wav")).toBe(true);
+    expect(isUsableRecordingUrl("https://a.co/x")).toBe(true);
   });
 
   it("rejects empty and whitespace", () => {

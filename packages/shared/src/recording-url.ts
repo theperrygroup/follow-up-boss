@@ -6,7 +6,6 @@
 export function isUsableRecordingUrl(raw: string | null | undefined): boolean {
   if (raw == null) return false;
   const s = raw.trim();
-  if (s.length < 12) return false;
   if (!/^https?:\/\//i.test(s)) return false;
   if (/hidden\s+for\s+privacy/i.test(s)) return false;
   return true;

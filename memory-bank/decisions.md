@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Live activity — cursor paging + conversation duration filter
+
+**Decided:** **`GET /api/events/recent`** supports optional cursor **`beforeOccurredAt`** (ISO) + **`beforeId`** (both required to apply; partial params ignored) for stable **`ORDER BY te.occurred_at DESC, te.id DESC`** paging. Optional **`callFilter=conversation`** keeps rows whose joined latest outbound duration is **≥ 120s and < 300s** (2–5 minute “orange + green” auditor window; excludes sub-2m, 5m+, and no-call rows). Responses include **`hasMore`**; the Worker queries **`LIMIT limit + 1`** and trims to **`limit`**. **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** polls the first page only, appends tail pages on scroll, and exposes a **2–5 min outbound only** checkbox.
+
+**Reason:** Ops wall needs older history without raising default poll payload; managers asked to focus on calls likely worth reviewing.
+
+**Rejected alternatives:** Offset-only paging (unstable under live inserts); client-only duration filter (wastes sparse pages when filtering).
+
+**Do not suggest:** Re-expanding **`callFilter=conversation`** to include **≥ 300s** without an explicit product decision (user chose sweet-spot only).
+
+---
+
 ### 2026-05-13: Live activity — outbound call join, transcript extraction, payload cap
 
 **Decided:** Extend **`GET /api/events/recent`** with **`last_outbound_*`** columns from **`calls`**: latest outbound per **`fub_person_id`** within **`RECENT_EVENTS_CALL_LOOKBACK_DAYS` (14)** UTC, preferring **`json_extract(raw_json,'$.userId') = tag_events.isa_user_id`** when **`isa_user_id`** is set, else falling back to latest outbound for that person. **`last_outbound_transcript`** is **`COALESCE(json_extract` … `)`** over **`transcript`**, **`transcription`**, **`callTranscript`**, **`fullTranscript`** (repo has no fixtures proving FUB populates these; UI shows transcript only when non-empty). Responses run through **`capRecentEventTranscript`** (**48k** chars max per row). **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** shows duration badge color buckets, **Recording** link when **`recording_url`** exists, expandable transcript + **Download .txt**.
@@ -21,7 +33,7 @@
 
 **Do not suggest:** Asserting full transcripts are always available via FUB REST.
 
-**Amendment (2026-05-13):** FUB may return a **non-URL placeholder** in `recordingUrl` (e.g. text about privacy) instead of `null`. Treat as **no URL**: sanitize in **`ingestCall`** and **`GET /api/events/recent`** via **`isUsableRecordingUrl`** ([`packages/shared/src/recording-url.ts`](packages/shared/src/recording-url.ts)); UI only links **`http(s)://`** values so the SPA does not resolve junk as a path on **`isa-web.theperry.group`**.
+**Amendment (2026-05-13):** FUB may return a **non-URL placeholder** in `recordingUrl` (e.g. text about privacy) instead of `null`. Treat as **no URL**: sanitize in **`ingestCall`** and **`GET /api/events/recent`** via **`isUsableRecordingUrl`** ([`packages/shared/src/recording-url.ts`](packages/shared/src/recording-url.ts)); UI only links **`http(s)://`** values so the SPA does not resolve junk as a path on **`isa-web.theperry.group`**. **`GET /api/events/recent`** also **`COALESCE`** D1 **`recording_url`** with **`json_extract(raw_json,'$.recordingUrl')`** when the column is empty. **`upsertCall`** overwrites **`recording_url`** on conflict (no **`COALESCE`** with the prior row) so re-ingested calls can clear stale placeholders.
 
 ---
 

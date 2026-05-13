@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env.js";
 import {
+  RECENT_EVENTS_CONVERSATION_MAX_SEC,
+  RECENT_EVENTS_CONVERSATION_MIN_SEC,
   RECENT_EVENTS_TRANSCRIPT_MAX_CHARS,
   capRecentEventTranscript,
 } from "../src/lib/recent-events-call-fields.js";
@@ -63,8 +65,9 @@ describe("GET /api/events/recent", () => {
 
     const res = await eventsRoute.request("http://local/recent?limit=30", {}, env);
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { rows: typeof rows };
+    const body = (await res.json()) as { rows: typeof rows; hasMore: boolean };
     expect(body.rows).toEqual(rows);
+    expect(body.hasMore).toBe(false);
   });
 
   it("truncates oversized transcript in the JSON response", async () => {
@@ -134,7 +137,7 @@ describe("GET /api/events/recent", () => {
     expect(res.status).toBe(200);
 
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
-    expect(q?.params).toEqual([...tailBind, 50]);
+    expect(q?.params).toEqual([...tailBind, 51]);
   });
 
   it("caps limit at 200", async () => {
@@ -144,7 +147,7 @@ describe("GET /api/events/recent", () => {
     expect(res.status).toBe(200);
 
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
-    expect(q?.params).toEqual([...tailBind, 200]);
+    expect(q?.params).toEqual([...tailBind, 201]);
   });
 
   it("falls back to 50 for invalid limit", async () => {
@@ -154,7 +157,7 @@ describe("GET /api/events/recent", () => {
     expect(res.status).toBe(200);
 
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
-    expect(q?.params).toEqual([...tailBind, 50]);
+    expect(q?.params).toEqual([...tailBind, 51]);
   });
 
   it("orders by occurred_at desc then id desc for stable paging", async () => {
@@ -174,7 +177,85 @@ describe("GET /api/events/recent", () => {
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
     expect(q?.sql).toMatch(/ROW_NUMBER\(\)/i);
     expect(q?.sql).toMatch(/datetime\('now', \?\)/i);
-    expect(q?.params).toEqual([...tailBind, 10]);
+    expect(q?.params).toEqual([...tailBind, 11]);
+  });
+
+  it("adds conversation duration filter and binds when callFilter=conversation", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request("http://local/recent?limit=10&callFilter=conversation", {}, env);
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).toMatch(/COALESCE\(c_isa\.duration_sec, c_any\.duration_sec\) >= \?/i);
+    expect(q?.sql).toMatch(/COALESCE\(c_isa\.duration_sec, c_any\.duration_sec\) < \?/i);
+    expect(q?.params).toEqual([
+      ...tailBind,
+      RECENT_EVENTS_CONVERSATION_MIN_SEC,
+      RECENT_EVENTS_CONVERSATION_MAX_SEC,
+      11,
+    ]);
+  });
+
+  it("ignores unknown callFilter values", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request("http://local/recent?limit=10&callFilter=nope", {}, env);
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).not.toMatch(/COALESCE\(c_isa\.duration_sec, c_any\.duration_sec\) >= \?/i);
+    expect(q?.params).toEqual([...tailBind, 11]);
+  });
+
+  it("adds cursor predicate when beforeOccurredAt and beforeId are both set", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request(
+      "http://local/recent?limit=10&beforeOccurredAt=2026-05-01T00:00:00.000Z&beforeId=42",
+      {},
+      env,
+    );
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).toMatch(/te\.occurred_at < \?/i);
+    expect(q?.sql).toMatch(/te\.id < \?/i);
+    expect(q?.params).toEqual([...tailBind, "2026-05-01T00:00:00.000Z", "2026-05-01T00:00:00.000Z", 42, 11]);
+  });
+
+  it("omits cursor when beforeId is missing even if beforeOccurredAt is set", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request("http://local/recent?limit=10&beforeOccurredAt=2026-05-01T00:00:00.000Z", {}, env);
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).not.toMatch(/te\.occurred_at < \?/i);
+    expect(q?.params).toEqual([...tailBind, 11]);
+  });
+
+  it("returns hasMore true when DB returns one extra row", async () => {
+    const eleven = Array.from({ length: 11 }, (_, i) => ({
+      id: i + 1,
+      tag: "ISA-VIEWED",
+      fub_person_id: 200 + i,
+      isa_user_id: 1,
+      occurred_at: "2026-05-01T00:00:00.000Z",
+      isa_name: null,
+      lead_phone: null,
+      lead_email: null,
+      lead_source: null,
+      lead_url: null,
+      last_outbound_fub_call_id: null,
+      last_outbound_called_at: null,
+      last_outbound_duration_seconds: null,
+      last_outbound_recording_url: null,
+      last_outbound_transcript: null,
+    }));
+    const { env } = makeEnv(eleven);
+
+    const res = await eventsRoute.request("http://local/recent?limit=10", {}, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { rows: unknown[]; hasMore: boolean };
+    expect(body.rows).toHaveLength(10);
+    expect(body.hasMore).toBe(true);
   });
 });
 

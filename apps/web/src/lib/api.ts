@@ -26,6 +26,54 @@ import type {
 import type { IsaTag } from "@fub-isa/shared/tags";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
 
+export type RecentEventsCallFilter = "conversation" | "all";
+
+export type RecentEventsParams = {
+  limit?: number;
+  beforeOccurredAt?: string;
+  beforeId?: number;
+  callFilter?: RecentEventsCallFilter;
+};
+
+export type RecentEventsRow = {
+  id: number;
+  tag: IsaTag;
+  fub_person_id: number;
+  isa_user_id: number | null;
+  occurred_at: string;
+  isa_name: string | null;
+  lead_phone: string | null;
+  lead_email: string | null;
+  lead_source: string | null;
+  lead_url: string | null;
+  last_outbound_fub_call_id: number | null;
+  last_outbound_called_at: string | null;
+  last_outbound_duration_seconds: number | null;
+  last_outbound_recording_url: string | null;
+  last_outbound_transcript: string | null;
+};
+
+export type RecentEventsResponse = {
+  rows: RecentEventsRow[];
+  hasMore: boolean;
+};
+
+function buildRecentEventsQuery(params: RecentEventsParams): string {
+  const limit = params.limit ?? 50;
+  const qs = new URLSearchParams();
+  qs.set("limit", String(limit));
+  if (params.beforeOccurredAt != null && params.beforeOccurredAt.length > 0) {
+    qs.set("beforeOccurredAt", params.beforeOccurredAt);
+  }
+  if (params.beforeId != null && Number.isFinite(params.beforeId)) {
+    qs.set("beforeId", String(params.beforeId));
+  }
+  if (params.callFilter === "conversation") {
+    qs.set("callFilter", "conversation");
+  }
+  return qs.toString();
+}
+
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
 
 // `include` so the auth cookie is sent both same-origin (Worker route on
@@ -243,26 +291,11 @@ export const api = {
       return request("POST", "/api/auth/logout").then(() => undefined);
     },
   },
-  recentEvents(limit = 50): Promise<{
-    rows: Array<{
-      id: number;
-      tag: IsaTag;
-      fub_person_id: number;
-      isa_user_id: number | null;
-      occurred_at: string;
-      isa_name: string | null;
-      lead_phone: string | null;
-      lead_email: string | null;
-      lead_source: string | null;
-      lead_url: string | null;
-      last_outbound_fub_call_id: number | null;
-      last_outbound_called_at: string | null;
-      last_outbound_duration_seconds: number | null;
-      last_outbound_recording_url: string | null;
-      last_outbound_transcript: string | null;
-    }>;
-  }> {
-    return get(`/api/events/recent?limit=${limit}`);
+  recentEvents(
+    params: number | RecentEventsParams = 50,
+  ): Promise<RecentEventsResponse> {
+    const p: RecentEventsParams = typeof params === "number" ? { limit: params } : params;
+    return get(`/api/events/recent?${buildRecentEventsQuery(p)}`);
   },
   reconcileTags(): Promise<{ ok: boolean; result: ReconcileResult }> {
     return request("POST", "/api/admin/reconcile-tags");

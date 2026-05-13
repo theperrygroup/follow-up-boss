@@ -1,8 +1,12 @@
-import { useEffect, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
-import type { IsaTag } from "@fub-isa/shared/tags";
-import { isUsableRecordingUrl } from "@fub-isa/shared/recording-url";
-import { api } from "../lib/api.js";
+import { api, type RecentEventsRow } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { fubLeadUrl } from "../lib/fub.js";
 import { FubLeadLink } from "./FubLeadLink.js";
@@ -10,6 +14,11 @@ import { FubLeadLink } from "./FubLeadLink.js";
 /** Matches `RECENT_EVENTS_CALL_LOOKBACK_DAYS` in the API (outbound call join window). */
 const OUTBOUND_CALL_LOOKBACK_LABEL = "14d";
 
+/**
+ * Outbound talk-time badge colors (auditor buckets).
+ * API `callFilter=conversation` uses **120–300s** only (first orange + green); see
+ * `RECENT_EVENTS_CONVERSATION_*` in `apps/api/src/lib/recent-events-call-fields.ts`.
+ */
 function formatCallDurationMmSs(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
   const m = Math.floor(s / 60);
@@ -73,22 +82,22 @@ function downloadTranscriptFile(text: string, baseName: string): void {
   URL.revokeObjectURL(url);
 }
 
-interface Row {
-  id: number;
-  tag: IsaTag;
-  fub_person_id: number;
-  isa_user_id: number | null;
-  occurred_at: string;
-  isa_name: string | null;
-  lead_phone: string | null;
-  lead_email: string | null;
-  lead_source: string | null;
-  lead_url: string | null;
-  last_outbound_fub_call_id: number | null;
-  last_outbound_called_at: string | null;
-  last_outbound_duration_seconds: number | null;
-  last_outbound_recording_url: string | null;
-  last_outbound_transcript: string | null;
+function mergeDisplayRows(head: RecentEventsRow[], tail: RecentEventsRow[]): RecentEventsRow[] {
+  const seen = new Set<number>();
+  const out: RecentEventsRow[] = [];
+  for (const r of head) {
+    if (!seen.has(r.id)) {
+      seen.add(r.id);
+      out.push(r);
+    }
+  }
+  for (const r of tail) {
+    if (!seen.has(r.id)) {
+      seen.add(r.id);
+      out.push(r);
+    }
+  }
+  return out;
 }
 
 export type LiveFeedVariant = "panel" | "hud";
@@ -103,19 +112,86 @@ export interface LiveFeedProps {
 const POLL_MS = 8000;
 
 export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps) {
-  const limit = limitProp ?? (variant === "hud" ? 64 : 30);
-  const [rows, setRows] = useState<Row[]>([]);
+  const pageSize = limitProp ?? (variant === "hud" ? 64 : 30);
+  const [headRows, setHeadRows] = useState<RecentEventsRow[]>([]);
+  const [tailRows, setTailRows] = useState<RecentEventsRow[]>([]);
+  const [page0HasMore, setPage0HasMore] = useState(false);
+  const [lastAppendHasMore, setLastAppendHasMore] = useState(false);
+  const [conversationOnly, setConversationOnly] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const displayRows = useMemo(
+    () => mergeDisplayRows(headRows, tailRows),
+    [headRows, tailRows],
+  );
+
+  const canLoadMore = tailRows.length === 0 ? page0HasMore : lastAppendHasMore;
+
+  const listRef = useRef<HTMLUListElement | null>(null);
+  const sentinelRef = useRef<HTMLLIElement | null>(null);
+  const loadingMoreRef = useRef(false);
+
+  const scrollStateRef = useRef({
+    canLoadMore,
+    displayRows,
+    conversationOnly,
+    pageSize,
+  });
+  scrollStateRef.current = { canLoadMore, displayRows, conversationOnly, pageSize };
+
+  const loadMore = useCallback(async () => {
+    if (loadingMoreRef.current) return;
+    const { canLoadMore: more, displayRows: rows, conversationOnly: conv, pageSize: ps } =
+      scrollStateRef.current;
+    if (!more) return;
+    const last = rows[rows.length - 1];
+    if (!last) return;
+
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    try {
+      const r = await api.recentEvents({
+        limit: ps,
+        beforeOccurredAt: last.occurred_at,
+        beforeId: last.id,
+        ...(conv ? { callFilter: "conversation" as const } : {}),
+      });
+      setTailRows((prev) => {
+        const ids = new Set(prev.map((x) => x.id));
+        const add = r.rows.filter((x) => !ids.has(x.id));
+        return [...prev, ...add];
+      });
+      setLastAppendHasMore(r.hasMore);
+      setError(null);
+    } catch (err) {
+      setError(getErrorMessage(err));
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
+    setTailRows([]);
+    setLastAppendHasMore(false);
+
     const tick = async () => {
       try {
-        const r = await api.recentEvents(limit);
+        const r = await api.recentEvents({
+          limit: pageSize,
+          ...(conversationOnly ? { callFilter: "conversation" as const } : {}),
+        });
         if (!cancelled) {
-          setRows(r.rows as Row[]);
+          setHeadRows(r.rows);
+          setPage0HasMore(r.hasMore);
+          setTailRows((prev) => {
+            const headIds = new Set(r.rows.map((x) => x.id));
+            return prev.filter((x) => !headIds.has(x.id));
+          });
           setError(null);
         }
       } catch (err) {
@@ -132,7 +208,28 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [limit]);
+  }, [pageSize, conversationOnly]);
+
+  useEffect(() => {
+    const root = listRef.current;
+    const sentinel = sentinelRef.current;
+    if (!root || !sentinel || loading) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        const hit = entries.some((e) => e.isIntersecting);
+        if (!hit) return;
+        const s = scrollStateRef.current;
+        if (!s.canLoadMore || loadingMoreRef.current) return;
+        void loadMore();
+      },
+      { root, rootMargin: "120px", threshold: 0 },
+    );
+    io.observe(sentinel);
+    return () => {
+      io.disconnect();
+    };
+  }, [loadMore, conversationOnly, pageSize, loading, canLoadMore]);
 
   const title =
     variant === "hud" ? (
@@ -160,24 +257,41 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
             lead. Outbound call length is the latest dial to that lead in the last{" "}
             {OUTBOUND_CALL_LOOKBACK_LABEL} (preferring the ISA on the row when known).
             Recording links may require an active Follow Up Boss browser session.
+            Scroll the list to load older rows when available.
           </p>
         </div>
-        <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
-          <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-          polling every 8s
-        </span>
+        <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
+            <input
+              type="checkbox"
+              className="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
+              checked={conversationOnly}
+              onChange={(e) => setConversationOnly(e.target.checked)}
+            />
+            <span title="Outbound calls between 2 and 5 minutes (latest dial in the 14d window)">
+              2–5 min outbound only
+            </span>
+          </label>
+          <span className="flex items-center gap-2 text-xs text-slate-500">
+            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+            polling every 8s
+          </span>
+        </div>
       </div>
       {error && (
         <p className="mt-2 rounded bg-red-900/40 px-2 py-1 text-xs text-red-300">{error}</p>
       )}
-      <ul className={`mt-3 space-y-2 overflow-y-auto pr-1 ${listMaxClass}`}>
+      <ul
+        ref={listRef}
+        className={`mt-3 space-y-2 overflow-y-auto pr-1 ${listMaxClass}`}
+      >
         {loading && (
           <li className="rounded-lg border border-dashed border-slate-800 px-3 py-6 text-center text-sm text-slate-500">
             Loading…
           </li>
         )}
         {!loading &&
-          rows.map((r) => {
+          displayRows.map((r) => {
             const primaryHref = r.lead_url ?? fubLeadUrl(r.fub_person_id);
             const badge = outboundCallBadge(
               r.last_outbound_fub_call_id,
@@ -189,8 +303,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
               r.last_outbound_called_at != null && r.last_outbound_called_at.length > 0
                 ? new Date(r.last_outbound_called_at).toLocaleString()
                 : null;
-            const recRaw = r.last_outbound_recording_url?.trim() ?? "";
-            const rec = recRaw.length > 0 && isUsableRecordingUrl(recRaw) ? recRaw : null;
+            const rec = r.last_outbound_recording_url?.trim();
             return (
               <li
                 key={r.id}
@@ -247,9 +360,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
                       Recording
                     </a>
                   ) : r.last_outbound_fub_call_id != null ? (
-                    <span className="text-slate-600" title="FUB may omit recordings or return a non-URL privacy placeholder">
-                      Recording unavailable
-                    </span>
+                    <span className="text-slate-600">No recording URL</span>
                   ) : null}
                 </div>
                 {hasTranscript ? (
@@ -279,11 +390,20 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
               </li>
             );
           })}
-        {!loading && rows.length === 0 && (
+        {!loading && displayRows.length === 0 && (
           <li className="rounded-lg border border-dashed border-slate-800 px-3 py-6 text-center text-sm text-slate-500">
             No events yet.
           </li>
         )}
+        {!loading && canLoadMore ? (
+          <li
+            ref={sentinelRef}
+            className="list-none py-2 text-center text-xs text-slate-500"
+            aria-hidden
+          >
+            {loadingMore ? "Loading older…" : "Scroll for more"}
+          </li>
+        ) : null}
       </ul>
     </div>
   );

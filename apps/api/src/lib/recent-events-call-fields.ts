@@ -8,6 +8,13 @@
  */
 export const RECENT_EVENTS_CALL_LOOKBACK_DAYS = 14;
 
+/**
+ * Live activity “conversation” filter: outbound talk time in [min, max) seconds
+ * (matches orange + green auditor bands in the SPA; excludes 5m+ orange).
+ */
+export const RECENT_EVENTS_CONVERSATION_MIN_SEC = 120;
+export const RECENT_EVENTS_CONVERSATION_MAX_SEC = 300;
+
 /** Max characters returned per row for `last_outbound_transcript` (Worker payload safety). */
 export const RECENT_EVENTS_TRANSCRIPT_MAX_CHARS = 48_000;
 
