@@ -2,6 +2,10 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-12 — Vite ESM config: `import.meta.dirname`)
+
+- **`apps/web/vite.config.ts`:** Replaced **`__dirname`** with **`import.meta.dirname`** for **`resolve.alias`** paths (`@fub-isa/shared`, **`cookie`** pin). Matches **`"type": "module"`** and repo **`engines.node >= 24`**; avoids reliance on config **`__dirname`** shimming. **`npm --workspace apps/web run typecheck`** clean.
+
 ## Note (2026-05-13 — Agent work-back v2: scoring, outcomes, comms, tiered assignee)
 
 - **API:** `GET /api/stats/handoff-agent-workback` returns **`schema_version: 2`** with engagement score (EngagementScore v1), activity-window call/SMS/email totals, funnel-aligned outcome buckets, slippage medians, and **`by_agent`** rows including **`attribution_tier_primary`**. Shared resolver: **`receiving-agent-resolve.ts`**; bundle includes **`leads.last_seen_assigned_user_id`** and TE **`lead_snapshot_json`**. Settings: **`handoffWorkbackActivityWindowDays`** (1–90); **`PUT /api/settings`** validates via **`routes/settings.ts`**.

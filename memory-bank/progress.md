@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **ISA Dashboard — Vite config ESM dirname (2026-05-12):** [`apps/web/vite.config.ts`](apps/web/vite.config.ts) — **`path.resolve(import.meta.dirname, …)`** for **`@fub-isa/shared`** and **`cookie`** aliases (replacing **`__dirname`** under **`"type": "module"`**). **`npm --workspace apps/web run typecheck`** clean.
+
 - [x] **ISA Dashboard — Agent work-back v2 (2026-05-13):** Tiered receiving-agent resolution (**`receiving-agent-resolve.ts`**) + names; **`loadOutcomeBundle`** leads + TE snapshot; activity window + **`isa_outbound_messages`** via **`json_extract(personId)`**; EngagementScore v1 + outcome buckets + slippage; **`schema_version: 2`**; SPA table + definitions; **`routes/settings.ts`** **`handoffWorkbackActivityWindowDays`**; types **`HandoffAgentWorkbackAgentRollupRow`**; tests **`receiving-agent-resolve.test.ts`** + funnel/handoff mock fixes. **`npm run typecheck`**; API **366** / web **20** tests. ADR **`decisions.md` 2026-05-13**.
 
 - [x] **Cloudflare Pages — dashboard SPA deploy (2026-05-12):** **`build:web`** + **`deploy:web`** → **`https://91ff3763.fub-isa-web.pages.dev`**; smoke **200** on **`/`**, **`/manager`**, **`/live-activity`**, **`/handoff-workback`**; bundle contains route paths. No Worker / D1 change for this drop.

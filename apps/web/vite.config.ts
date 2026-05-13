@@ -9,10 +9,10 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
-      "@fub-isa/shared": path.resolve(__dirname, "../../packages/shared/src"),
+      "@fub-isa/shared": path.resolve(import.meta.dirname, "../../packages/shared/src"),
       // react-router 7 depends on `cookie`; Vite 6's resolver rejects its CJS-only
       // package.json (no `exports`). Pin the entry file explicitly.
-      cookie: path.resolve(__dirname, "../../node_modules/cookie/dist/index.js"),
+      cookie: path.resolve(import.meta.dirname, "../../node_modules/cookie/dist/index.js"),
     },
   },
   server: {
