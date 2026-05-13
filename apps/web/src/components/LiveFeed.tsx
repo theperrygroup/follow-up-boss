@@ -6,7 +6,20 @@ import {
   useState,
 } from "react";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
-import { api, type RecentEventsRow } from "../lib/api.js";
+import {
+  api,
+  type CallAuditApiResponse,
+  type RecentEventsRow,
+} from "../lib/api.js";
+import {
+  collectDistinctAuditors,
+  collectDistinctDays,
+  collectDistinctIsaKeys,
+  computeAuditHeaderMetrics,
+  DEFAULT_AUDIT_LIST_FILTER,
+  filterRowsByAuditChips,
+  type AuditListFilter,
+} from "../lib/callAuditSummary.js";
 import {
   endOfTodayLocal,
   inputValueToIso,
@@ -17,6 +30,8 @@ import { getErrorMessage } from "../lib/errors.js";
 import { fubLeadUrl } from "../lib/fub.js";
 import { FubLeadLink } from "./FubLeadLink.js";
 import { PlainInfoTooltip } from "./PlainInfoTooltip.js";
+import { CallAuditDrawer } from "./CallAuditDrawer.js";
+import { CallAuditSummaryHeader } from "./CallAuditSummaryHeader.js";
 
 /** Matches `RECENT_EVENTS_CALL_LOOKBACK_DAYS` in the API (outbound call join window). */
 const OUTBOUND_CALL_LOOKBACK_LABEL = "14d";
@@ -158,7 +173,15 @@ function formatRangeSummary(fromIso: string, toIso: string): string {
   return `${a.toLocaleString()} — ${b.toLocaleString()}`;
 }
 
-function LiveFeedEventRow({ r }: { r: RecentEventsRow }) {
+function LiveFeedEventRow({
+  r,
+  audit,
+  onOpenAudit,
+}: {
+  r: RecentEventsRow;
+  audit: CallAuditApiResponse | null | undefined;
+  onOpenAudit: (row: RecentEventsRow) => void;
+}) {
   const primaryHref = r.lead_url ?? fubLeadUrl(r.fub_person_id);
   const badge = outboundCallBadge(r.last_outbound_fub_call_id, r.last_outbound_duration_seconds);
   const transcript = r.last_outbound_transcript?.trim() ?? "";
@@ -168,18 +191,45 @@ function LiveFeedEventRow({ r }: { r: RecentEventsRow }) {
       ? new Date(r.last_outbound_called_at).toLocaleString()
       : null;
   const rec = r.last_outbound_recording_url?.trim();
+  const callId = r.last_outbound_fub_call_id;
+  const canAudit = callId != null;
+
+  const ratingBadgeClass =
+    audit?.auditStatus === "complete"
+      ? audit.computedFinalRating === "excellent"
+        ? "border-emerald-700/50 bg-emerald-950/40 text-emerald-200"
+        : audit.computedFinalRating === "strong"
+          ? "border-sky-700/50 bg-sky-950/40 text-sky-200"
+          : audit.computedFinalRating === "needs_coaching"
+            ? "border-amber-700/50 bg-amber-950/40 text-amber-200"
+            : "border-rose-700/50 bg-rose-950/40 text-rose-200"
+      : audit != null
+        ? "border-amber-800/50 bg-amber-950/30 text-amber-100"
+        : "";
+
   return (
     <li className="rounded-lg border border-slate-800 bg-slate-950/80 px-3 py-2 text-sm">
-      <div className="flex items-center justify-between gap-2">
-        <span
-          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
-          style={{
-            backgroundColor: `${TAG_COLORS[r.tag]}20`,
-            color: TAG_COLORS[r.tag],
-          }}
-        >
-          {TAG_LABELS[r.tag]}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span
+            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+            style={{
+              backgroundColor: `${TAG_COLORS[r.tag]}20`,
+              color: TAG_COLORS[r.tag],
+            }}
+          >
+            {TAG_LABELS[r.tag]}
+          </span>
+          {audit != null && ratingBadgeClass ? (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium tabular-nums ${ratingBadgeClass}`}
+              title={`Last updated ${new Date(audit.updatedAt).toLocaleString()} by ${audit.auditorEmail}`}
+            >
+              QA {audit.computedFinalScore}
+              {audit.auditStatus === "draft" ? " · Draft" : ""}
+            </span>
+          ) : null}
+        </div>
         <span className="text-xs text-slate-500">{new Date(r.occurred_at).toLocaleString()}</span>
       </div>
       <p className="mt-1 text-slate-200">
@@ -195,6 +245,15 @@ function LiveFeedEventRow({ r }: { r: RecentEventsRow }) {
         <FubLeadLink fubPersonId={r.fub_person_id} />
         {r.lead_source ? ` · ${r.lead_source}` : ""}
       </p>
+      {audit != null ? (
+        <p className="mt-0.5 text-[10px] text-slate-500">
+          <span className="text-slate-400">{audit.auditorEmail}</span>
+          {" · "}
+          {audit.auditStatus === "complete" ? "Complete" : "Draft"}
+          {" · "}
+          {new Date(audit.updatedAt).toLocaleString()}
+        </p>
+      ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2 text-xs">
         <span
           className={`inline-flex items-center rounded border px-2 py-0.5 font-mono tabular-nums ${badge.className}`}
@@ -220,6 +279,19 @@ function LiveFeedEventRow({ r }: { r: RecentEventsRow }) {
         ) : r.last_outbound_fub_call_id != null ? (
           <span className="text-slate-600">No recording URL</span>
         ) : null}
+        {canAudit ? (
+          <button
+            type="button"
+            className="ml-auto rounded-md border border-sky-800/60 bg-sky-950/40 px-2 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-900/50"
+            onClick={() => onOpenAudit(r)}
+          >
+            Audit
+          </button>
+        ) : (
+          <span className="ml-auto text-[10px] text-slate-600" title="No outbound call id in this window">
+            No call to audit
+          </span>
+        )}
       </div>
       {hasTranscript ? (
         <details className="mt-2 text-xs text-slate-400">
@@ -280,10 +352,68 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
 
+  const [auditsByCallId, setAuditsByCallId] = useState(() => new Map<number, CallAuditApiResponse | null>());
+  const [auditFilter, setAuditFilter] = useState<AuditListFilter>(DEFAULT_AUDIT_LIST_FILTER);
+  const [auditDrawerRow, setAuditDrawerRow] = useState<RecentEventsRow | null>(null);
+
   const displayRows = useMemo(
     () => mergeDisplayRows(headRows, tailRows),
     [headRows, tailRows],
   );
+
+  const filteredDisplayRows = useMemo(
+    () => filterRowsByAuditChips(displayRows, auditsByCallId, auditFilter),
+    [displayRows, auditsByCallId, auditFilter],
+  );
+
+  const headerMetrics = useMemo(
+    () => computeAuditHeaderMetrics(filteredDisplayRows, auditsByCallId),
+    [filteredDisplayRows, auditsByCallId],
+  );
+
+  const auditorFilterOptions = useMemo(
+    () => collectDistinctAuditors(displayRows, auditsByCallId),
+    [displayRows, auditsByCallId],
+  );
+  const isaFilterOptions = useMemo(() => collectDistinctIsaKeys(displayRows), [displayRows]);
+  const dayFilterOptions = useMemo(() => collectDistinctDays(displayRows), [displayRows]);
+
+  const onAuditSaved = useCallback((a: CallAuditApiResponse) => {
+    setAuditsByCallId((prev) => new Map(prev).set(a.fubCallId, a));
+  }, []);
+
+  useEffect(() => {
+    const ids = [
+      ...new Set(
+        displayRows
+          .map((r) => r.last_outbound_fub_call_id)
+          .filter((x): x is number => x != null && x > 0),
+      ),
+    ];
+    if (ids.length === 0) return;
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      void api
+        .callAuditsBatch(ids)
+        .then((res) => {
+          if (cancelled) return;
+          setAuditsByCallId((prev) => {
+            const next = new Map(prev);
+            for (const id of ids) {
+              next.set(id, res.audits[String(id)] ?? null);
+            }
+            return next;
+          });
+        })
+        .catch(() => {
+          /* ignore */
+        });
+    }, 160);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [displayRows]);
 
   const canLoadMore = tailRows.length === 0 ? page0HasMore : lastAppendHasMore;
 
@@ -493,15 +623,32 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const tooltipBody = RECENT_TAG_STATE_HELP;
 
   const emptyMessage =
-    feedTab === "historical" && committedRange == null
-      ? "Pick a preset or set the range below, then Load range."
-      : feedTab === "historical"
-        ? "No events in this window."
-        : "No events yet.";
+    filteredDisplayRows.length === 0 && displayRows.length > 0
+      ? "No rows match the audit filters. Clear filters to see all loaded activity."
+      : feedTab === "historical" && committedRange == null
+        ? "Pick a preset or set the range below, then Load range."
+        : feedTab === "historical"
+          ? "No events in this window."
+          : "No events yet.";
+
+  const openHeaderAudit =
+    auditDrawerRow?.last_outbound_fub_call_id != null
+      ? auditsByCallId.get(auditDrawerRow.last_outbound_fub_call_id) ?? null
+      : null;
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-      <div className="flex flex-col gap-3">
+    <>
+      <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+        <div className="flex flex-col gap-3">
+          <CallAuditSummaryHeader
+            metrics={headerMetrics}
+            openAudit={openHeaderAudit}
+            filters={auditFilter}
+            onFiltersChange={setAuditFilter}
+            auditorOptions={auditorFilterOptions}
+            isaOptions={isaFilterOptions}
+            dayOptions={dayFilterOptions}
+          />
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex flex-wrap items-center gap-2">
             {title}
@@ -630,8 +777,20 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
             Loading…
           </li>
         )}
-        {!loading && displayRows.map((r) => <LiveFeedEventRow key={r.id} r={r} />)}
-        {!loading && displayRows.length === 0 && (
+        {!loading &&
+          filteredDisplayRows.map((r) => (
+            <LiveFeedEventRow
+              key={r.id}
+              r={r}
+              audit={
+                r.last_outbound_fub_call_id != null
+                  ? auditsByCallId.get(r.last_outbound_fub_call_id)
+                  : undefined
+              }
+              onOpenAudit={setAuditDrawerRow}
+            />
+          ))}
+        {!loading && filteredDisplayRows.length === 0 && (
           <li className="rounded-lg border border-dashed border-slate-800 px-3 py-6 text-center text-sm text-slate-500">
             {emptyMessage}
           </li>
@@ -647,5 +806,15 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
         ) : null}
       </ul>
     </div>
+    {auditDrawerRow != null && auditDrawerRow.last_outbound_fub_call_id != null ? (
+      <CallAuditDrawer
+        row={auditDrawerRow}
+        feedTab={feedTab}
+        serverAudit={auditsByCallId.get(auditDrawerRow.last_outbound_fub_call_id)}
+        onClose={() => setAuditDrawerRow(null)}
+        onSaved={onAuditSaved}
+      />
+    ) : null}
+  </>
   );
 }

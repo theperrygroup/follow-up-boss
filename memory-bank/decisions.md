@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: ISA Call Audit Scoring (Live + Historical activity)
+
+**Decided:** **D1 `call_audits`** table (**`0015_call_audits.sql`**) stores **one row per `fub_call_id`** (FK to **`calls`**), with three **1–5** category scores, required **accent** enums per category (snake_case in DB / API), optional per-category and overall comments, **`audit_status`** **`draft` | `complete`** (complete only when all six required fields are set). **`computed_final_score`** (0–100) and **`computed_final_rating`** are **always recomputed on the Worker** using shared [`call-audit-score.ts`](packages/shared/src/call-audit-score.ts) (40% / 35% / 25% weights, transfer-accent **+5 / +2 / −5** modifier, clamp 0–100, rating bands 90 / 75 / 60). **API:** **`POST /api/call-audits/batch`** (body **`callIds`**, max **100**) and **`PUT /api/call-audits/:fubCallId`** partial merge; **`404`** if **`calls`** row missing. **Auditor** is **`auditor_email`** from cookie auth (**`c.var.user.email`**, else **`dev@local`** in non-production). **SPA:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) batch-loads audits for visible outbound **`fub_call_id`s**, shows **Audit summary header** + **filters** (client-side on loaded rows), **Audit** drawer with auto-save (debounced comments). **v1:** any authenticated user may edit the single row per call (last writer wins).
+
+**Reason:** Fast QA on the same surface operators already use; single canonical audit per call keeps row badges and aggregates simple.
+
+**Rejected alternatives:** Per-auditor multiple rows per call (heavier queries + row UI); client-only scoring (tampering).
+
+**Do not suggest:** Removing **`calls`** FK integrity check without a replacement strategy for orphan audits.
+
+---
+
 ### 2026-05-13: Live activity — Historical subtab + `occurred_at` range query
 
 **Decided:** **`GET /api/events/recent`** accepts optional **`fromOccurredAt`** and **`toOccurredAt`** (ISO timestamps; **both required** when either is present, else **`400 occurred_at_range_incomplete`**). When set, the Worker adds **`datetime(te.occurred_at) >= datetime(?) AND datetime(te.occurred_at) <= datetime(?)`** with **`Date.parse`** validation, **`from <= to`**, and a hard cap **`RECENT_EVENTS_MAX_RANGE_DAYS` (366)** (**`400 occurred_at_range_too_large`** if exceeded). Range binds are applied **after** the two outbound-call lookback binds and **before** optional conversation-duration and cursor predicates so placeholder order stays stable. **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** adds **Live** vs **Historical** subtabs: historical uses presets + **`datetime-local`** + **Load range**, no 8s polling, reuses scroll paging and **`callFilter=conversation`** with the same endpoint. Outbound call columns remain **rolling 14d from “now”** (unchanged); only **`tag_events.occurred_at`** is windowed for historical browsing.

@@ -4,6 +4,7 @@ import { corsMiddleware } from "./lib/cors.js";
 import { statsRoute } from "./routes/stats.js";
 import { isasRoute } from "./routes/isas.js";
 import { eventsRoute } from "./routes/events.js";
+import { callAuditsRoute } from "./routes/call-audits.js";
 import { aiRoute } from "./routes/ai.js";
 import { adminRoute } from "./routes/admin.js";
 import { settingsRoute } from "./routes/settings.js";
@@ -129,6 +130,7 @@ app.use("/api/*", async (c, next) =>
 app.route("/api/stats", statsRoute);
 app.route("/api/isas", isasRoute);
 app.route("/api/events", eventsRoute);
+app.route("/api/call-audits", callAuditsRoute);
 app.route("/api/ai", aiRoute);
 app.route("/api/admin", adminRoute);
 app.route("/api/settings", settingsRoute);

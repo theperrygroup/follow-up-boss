@@ -24,6 +24,12 @@ import type {
   IsaPipelineSnapshotResponse,
 } from "@fub-isa/shared/types";
 import type { IsaTag } from "@fub-isa/shared/tags";
+import type {
+  CallAuditRating,
+  HandoffAccent,
+  QualificationAccent,
+  TransferAccent,
+} from "@fub-isa/shared/call-audit-score";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
 
 export type RecentEventsCallFilter = "conversation" | "all";
@@ -59,6 +65,49 @@ export type RecentEventsRow = {
 export type RecentEventsResponse = {
   rows: RecentEventsRow[];
   hasMore: boolean;
+};
+
+export type CallAuditApiResponse = {
+  fubCallId: number;
+  auditorEmail: string;
+  feedContext: "live" | "historical";
+  openedFromTagEventId: number | null;
+  callCalledAt: string | null;
+  scoreQualification: number | null;
+  accentQualification: QualificationAccent | null;
+  commentQualification: string | null;
+  scoreHandoff: number | null;
+  accentHandoff: HandoffAccent | null;
+  commentHandoff: string | null;
+  scoreTransfer: number | null;
+  accentTransfer: TransferAccent | null;
+  commentTransfer: string | null;
+  overallComment: string | null;
+  computedFinalScore: number;
+  computedFinalRating: CallAuditRating;
+  auditStatus: "draft" | "complete";
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CallAuditPutPatch = Partial<{
+  feedContext: "live" | "historical";
+  openedFromTagEventId: number | null;
+  callCalledAt: string | null;
+  scoreQualification: number | null;
+  accentQualification: QualificationAccent | null;
+  commentQualification: string | null;
+  scoreHandoff: number | null;
+  accentHandoff: HandoffAccent | null;
+  commentHandoff: string | null;
+  scoreTransfer: number | null;
+  accentTransfer: TransferAccent | null;
+  commentTransfer: string | null;
+  overallComment: string | null;
+}>;
+
+export type CallAuditsBatchResponse = {
+  audits: Record<string, CallAuditApiResponse | null>;
 };
 
 function buildRecentEventsQuery(params: RecentEventsParams): string {
@@ -312,6 +361,12 @@ export const api = {
   ): Promise<RecentEventsResponse> {
     const p: RecentEventsParams = typeof params === "number" ? { limit: params } : params;
     return get(`/api/events/recent?${buildRecentEventsQuery(p)}`);
+  },
+  callAuditsBatch(callIds: number[]): Promise<CallAuditsBatchResponse> {
+    return request("POST", "/api/call-audits/batch", { callIds });
+  },
+  putCallAudit(fubCallId: number, patch: CallAuditPutPatch): Promise<CallAuditApiResponse> {
+    return request("PUT", `/api/call-audits/${fubCallId}`, patch);
   },
   reconcileTags(): Promise<{ ok: boolean; result: ReconcileResult }> {
     return request("POST", "/api/admin/reconcile-tags");

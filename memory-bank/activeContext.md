@@ -2,6 +2,13 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — ISA Call Audit Scoring in Live activity)
+
+- **D1:** [`0015_call_audits.sql`](apps/api/migrations/0015_call_audits.sql) — **`call_audits`** keyed by **`fub_call_id`** (FK **`calls`**), scores + accents + optional comments, server-computed **`computed_final_score`** / **`computed_final_rating`** / **`audit_status`**; scoring math in [`packages/shared/src/call-audit-score.ts`](packages/shared/src/call-audit-score.ts).
+- **API:** [`POST /api/call-audits/batch`](apps/api/src/routes/call-audits.ts) **`{ callIds }`** (cap **100**); **`PUT /api/call-audits/:fubCallId`** partial upsert; **`404 call_not_found`** if call missing. Vitest [`call-audits.test.ts`](apps/api/test/call-audits.test.ts), [`call-audit-score.test.ts`](apps/api/test/call-audit-score.test.ts).
+- **Web:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — **Audit summary header** (gauge, distribution, outcome badges, client filters), per-row **Audit** + badges; **[`CallAuditDrawer.tsx`](apps/web/src/components/CallAuditDrawer.tsx)** drawer / sheet, **[`CallAuditSummaryHeader.tsx`](apps/web/src/components/CallAuditSummaryHeader.tsx)**, **[`AuditCategoryInfoTooltip.tsx`](apps/web/src/components/AuditCategoryInfoTooltip.tsx)**; [`api.ts`](apps/web/src/lib/api.ts); aggregates [`callAuditSummary.ts`](apps/web/src/lib/callAuditSummary.ts) + [`callAuditSummary.test.ts`](apps/web/src/lib/callAuditSummary.test.ts). **`npm run migrate:remote`** before Worker deploy when shipping.
+- **Checks:** **`npm run typecheck`**; API Vitest **401**; web **27**.
+
 ## Note (2026-05-13 — Live activity: Historical subtab + date range)
 
 - **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) optional **`fromOccurredAt`** + **`toOccurredAt`** (both required together) filter **`tag_events.occurred_at`** via **`datetime(?)`** bounds; max span **`RECENT_EVENTS_MAX_RANGE_DAYS`** (**366**) in [`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts); **`400`** errors **`occurred_at_range_incomplete`**, **`invalid_occurred_at_range`**, **`occurred_at_range_inverted`**, **`occurred_at_range_too_large`**. Binds range **before** conversation + cursor predicates. Vitest [`events.test.ts`](apps/api/test/events.test.ts).

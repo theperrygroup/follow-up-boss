@@ -9,3 +9,4 @@ export * from "./heatmap-metrics.js";
 export * from "./pace-metric.js";
 export * from "./performance-chart-math.js";
 export * from "./recording-url.js";
+export * from "./call-audit-score.js";

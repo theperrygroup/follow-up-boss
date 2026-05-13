@@ -11,7 +11,8 @@
     "./types": "./src/types.ts",
     "./dashboard-config": "./src/dashboard-config.ts",
     "./normalization": "./src/normalization.ts",
-    "./recording-url": "./src/recording-url.ts"
+    "./recording-url": "./src/recording-url.ts",
+    "./call-audit-score": "./src/call-audit-score.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"
