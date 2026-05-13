@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Tailwind CSS v4 — global CSS uses `@import "tailwindcss"` + `@config`
+
+**Decided:** In [`apps/web/src/styles/index.css`](apps/web/src/styles/index.css), use **`@import "tailwindcss";`** (not v3 **`@tailwind base/components/utilities`**, which v4 removed). Load the existing JS theme file explicitly with **`@config "../../tailwind.config.js";`** relative to `src/styles/`. Set **`body { font-family: var(--font-sans); }`** instead of **`theme("fontFamily.sans")`** so the stack resolves against v4’s CSS theme variables.
+
+**Reason:** **`@tailwindcss/postcss`** alone does not expand legacy **`@tailwind`** directives; without the v4 import, almost no generated utilities ship, which breaks the entire dashboard layout. JS configs are not auto-discovered in v4 without **`@config`**.
+
+**Rejected alternatives:** Pinning Tailwind to v3 (already on **^4.x**); removing **`tailwind.config.js`** without migrating **`content`** / **`theme.extend`** to CSS (**`@theme`**) — unnecessary churn for a one-line import + config directive.
+
+**Do not suggest:** Re-adding **`@tailwind base`** in this app while staying on Tailwind 4.
+
+---
+
 ### 2026-05-13: Tailwind CSS v4 — PostCSS uses `@tailwindcss/postcss`
 
 **Decided:** In [`apps/web/postcss.config.js`](apps/web/postcss.config.js), replace the **`tailwindcss`** (and separate **`autoprefixer`**) PostCSS plugin entries with the **`@tailwindcss/postcss`** plugin only. Add **`@tailwindcss/postcss`** to [`apps/web/package.json`](apps/web/package.json) **`devDependencies`** (keep **`tailwindcss`** **^4.x** for the framework; it no longer registers itself as a PostCSS plugin the way v3 did).

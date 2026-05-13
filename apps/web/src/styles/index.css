@@ -1,6 +1,6 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
+
+@config "../../tailwind.config.js";
 
 html,
 body,
@@ -9,7 +9,7 @@ body,
 }
 
 body {
-  font-family: theme("fontFamily.sans");
+  font-family: var(--font-sans);
   background: linear-gradient(180deg, #020617 0%, #0f172a 100%);
   min-height: 100vh;
 }
