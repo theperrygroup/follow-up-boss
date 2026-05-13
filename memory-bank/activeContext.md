@@ -2,6 +2,14 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — six-stream verify, Tailwind v4 PostCSS, Cloudflare deploy)
+
+- **Stream verification:** **A** API Vitest **401** tests (45 files); **B** `python3 -m pytest` **183 passed**, **165 deselected** (default markers in `pyproject.toml`); **C** root `npm run typecheck`; **D** `npm --workspace apps/web run build`; **E** focused API Vitest on webhooks / reconcile / `cookieAuth` / transfer-handoff / `verify` — **106** tests across **9** files; **F** `npm run lint` (API + web **`tsc --noEmit`**).
+- **Build fix:** Tailwind **4** requires the separate PostCSS plugin — [`apps/web/postcss.config.js`](apps/web/postcss.config.js) now uses **`@tailwindcss/postcss`**; [`apps/web/package.json`](apps/web/package.json) adds **`@tailwindcss/postcss`**; root **`npm install`** updated the lockfile.
+- **Deploy:** **`npm run deploy:api`** → Worker **`fub-isa-api`** version **`0735da9f-e219-448b-bb3d-a3bf8ee77ec2`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`** (route **`isa-web.theperry.group/api/*`** unchanged). **`npm run deploy:web`** → Pages **`https://b90713c9.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; custom domain **`https://isa-web.theperry.group`**).
+- **Smoke (read-only curl):** Worker **`/healthz`** **200** `{"ok":true}`; **`https://isa-web.theperry.group/api/auth/me`** **401** without cookie; SPA **`/`** **200**. **`npm audit --omit=dev`:** **0** vulnerabilities (informational).
+- **First verification wave:** bare **`pytest`** was missing on `PATH`; reran **B** as **`python3 -m pytest`**. **D** initially failed until the PostCSS change above.
+
 ## Note (2026-05-13 — fork Dependabot PR queue cleared + TS6/React dedupe)
 
 - **GitHub:** Merged **26** open Dependabot PRs on **`johnbarry-tpg/follow-up-boss`** via **`gh pr merge --repo johnbarry-tpg/follow-up-boss --merge`** (used **`@dependabot rebase`** when branches conflicted). **`gh pr list --repo … --state open`** is empty.

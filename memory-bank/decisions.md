@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Tailwind CSS v4 — PostCSS uses `@tailwindcss/postcss`
+
+**Decided:** In [`apps/web/postcss.config.js`](apps/web/postcss.config.js), replace the **`tailwindcss`** (and separate **`autoprefixer`**) PostCSS plugin entries with the **`@tailwindcss/postcss`** plugin only. Add **`@tailwindcss/postcss`** to [`apps/web/package.json`](apps/web/package.json) **`devDependencies`** (keep **`tailwindcss`** **^4.x** for the framework; it no longer registers itself as a PostCSS plugin the way v3 did).
+
+**Reason:** **`tailwindcss` v4** throws at build time if PostCSS loads **`tailwindcss: {}`** directly — the PostCSS adapter lives in **`@tailwindcss/postcss`**, which is what **Vite 8** + **`postcss`** invoke during **`apps/web`** production CSS processing.
+
+**Rejected alternatives:** Pinning Tailwind back to **v3** (would fight the repo’s **^4.3** range and Dependabot trajectory); adding ad-hoc Vite-only CSS pipelines (duplicates what PostCSS already owns).
+
+**Do not suggest:** Re-adding **`tailwindcss: {}`** under **`plugins`** in PostCSS for this app without confirming upstream Tailwind re-merged the plugin.
+
+---
+
 ### 2026-05-13: Post-Dependabot TypeScript 6 + single React 19 in npm workspaces
 
 **Decided:** After merging Dependabot bumps (including **TypeScript 6** and **React 19**), add **`"ignoreDeprecations": "6.0"`** under **`compilerOptions`** in [`tsconfig.base.json`](tsconfig.base.json) (silences **`baseUrl`** deprecation noise until a paths migration). Set **`compilerOptions.rootDir`** to **`"../.."`** in [`apps/api/tsconfig.json`](apps/api/tsconfig.json) and [`apps/web/tsconfig.json`](apps/web/tsconfig.json) so included **`packages/shared/src`** sources satisfy TS 6 **`TS6059`** / **`rootDir`** rules. Add root [`package.json`](package.json) **`overrides`** for **`react`** and **`react-dom`** to **`^19.2.6`** and regenerate **`package-lock.json`** so **Recharts 3**, **Floating UI**, **react-router**, and **Testing Library** resolve the same **React 19** instance (avoids “Objects are not valid as a React child” from mixed React copies).
