@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: SPA `datetime-local` values → API ISO timestamps (local wall clock)
+
+**Decided:** **`inputValueToIso`** in [`apps/web/src/lib/dates.ts`](apps/web/src/lib/dates.ts) parses **`datetime-local`** strings (**`YYYY-MM-DDTHH:mm`**, optional **`:ss`**) with the **local** `Date` constructor (`new Date(year, monthIndex, …)`) and returns **`toISOString()`** (UTC instant) for the API. Do not use **`new Date(trimmedString)`** for this path: ISO-like strings **without** a `Z` / offset are interpreted inconsistently across engines and process timezone (e.g. **`TZ=UTC`** in CI or servers treats some forms as UTC wall time, shifting **`fromOccurredAt` / `toOccurredAt`**, export CSV bounds, and dashboard range controls).
+
+**Reason:** Operators expect the picker to mean “my local 14:00,” matching **`localToInputValue`**.
+
+**Rejected alternatives:** Appending **`Z`** manually (forces UTC wall clock); relying on **`Date.parse`** spec edge cases.
+
+**Do not suggest:** Reverting to string-only `Date` parsing for shared `inputValueToIso` without checking all callers (**`LiveFeed`**, **`RangeControls`**, **`Dashboard`** export).
+
+---
+
 ### 2026-05-13: ISA Call Audit Scoring (Live + Historical activity)
 
 **Decided:** **D1 `call_audits`** table (**`0015_call_audits.sql`**) stores **one row per `fub_call_id`** (FK to **`calls`**), with three **1–5** category scores, required **accent** enums per category (snake_case in DB / API), optional per-category and overall comments, **`audit_status`** **`draft` | `complete`** (complete only when all six required fields are set). **`computed_final_score`** (0–100) and **`computed_final_rating`** are **always recomputed on the Worker** using shared [`call-audit-score.ts`](packages/shared/src/call-audit-score.ts) (40% / 35% / 25% weights, transfer-accent **+5 / +2 / −5** modifier, clamp 0–100, rating bands 90 / 75 / 60). **API:** **`POST /api/call-audits/batch`** (body **`callIds`**, max **100**) and **`PUT /api/call-audits/:fubCallId`** partial merge; **`404`** if **`calls`** row missing. **Auditor** is **`auditor_email`** from cookie auth (**`c.var.user.email`**, else **`dev@local`** in non-production). **SPA:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) batch-loads audits for visible outbound **`fub_call_id`s**, shows **Audit summary header** + **filters** (client-side on loaded rows), **Audit** drawer with auto-save (debounced comments). **v1:** any authenticated user may edit the single row per call (last writer wins).

@@ -50,8 +50,8 @@ const completeAudit = (cid: number, rating: CallAuditApiResponse["computedFinalR
 describe("callAuditSummary", () => {
   it("computes team average from completed audits only", () => {
     const rows = [
-      row({ id: 1, occurred_at: "2026-05-10T12:00:00.000Z", last_outbound_fub_call_id: 10 }),
-      row({ id: 2, occurred_at: "2026-05-10T13:00:00.000Z", last_outbound_fub_call_id: 20 }),
+      row({ id: 1, fub_person_id: 1001, occurred_at: "2026-05-10T12:00:00.000Z", last_outbound_fub_call_id: 10 }),
+      row({ id: 2, fub_person_id: 1002, occurred_at: "2026-05-10T13:00:00.000Z", last_outbound_fub_call_id: 20 }),
     ];
     const audits = new Map<number, CallAuditApiResponse | null>([
       [10, completeAudit(10, "excellent")],
@@ -67,8 +67,8 @@ describe("callAuditSummary", () => {
 
   it("filters by rating band", () => {
     const rows = [
-      row({ id: 1, occurred_at: "2026-05-10T12:00:00.000Z", last_outbound_fub_call_id: 10, isa_user_id: 7 }),
-      row({ id: 2, occurred_at: "2026-05-10T13:00:00.000Z", last_outbound_fub_call_id: 20, isa_user_id: 7 }),
+      row({ id: 1, fub_person_id: 1001, occurred_at: "2026-05-10T12:00:00.000Z", last_outbound_fub_call_id: 10, isa_user_id: 7 }),
+      row({ id: 2, fub_person_id: 1002, occurred_at: "2026-05-10T13:00:00.000Z", last_outbound_fub_call_id: 20, isa_user_id: 7 }),
     ];
     const audits = new Map<number, CallAuditApiResponse | null>([
       [10, completeAudit(10, "excellent")],

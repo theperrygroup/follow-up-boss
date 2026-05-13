@@ -2,6 +2,10 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — SPA `datetime-local` → ISO uses local wall clock)
+
+- **[`apps/web/src/lib/dates.ts`](apps/web/src/lib/dates.ts)** — **`inputValueToIso`** parses **`YYYY-MM-DDTHH:mm`** (optional **`:ss`**) with **`new Date(y, m, d, h, min, s)`** so the instant matches the browser’s local calendar (avoids **`Date(string)`** / ISO-without-offset ambiguity under **`TZ=UTC`** or differing engines). Callers unchanged: **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** Load range, **[`RangeControls.tsx`](apps/web/src/components/RangeControls.tsx)**, **[`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx)** CSV export. Vitest **[`dates.test.ts`](apps/web/src/lib/dates.test.ts)** round-trip vs **`localToInputValue`**. **`callAuditSummary.test.ts`** — added missing **`fub_person_id`** on fixture rows (typecheck). **`npm run typecheck`**; web Vitest **30**.
+
 ## Note (2026-05-13 — ISA Call Audit Scoring in Live activity)
 
 - **D1:** [`0015_call_audits.sql`](apps/api/migrations/0015_call_audits.sql) — **`call_audits`** keyed by **`fub_call_id`** (FK **`calls`**), scores + accents + optional comments, server-computed **`computed_final_score`** / **`computed_final_rating`** / **`audit_status`**; scoring math in [`packages/shared/src/call-audit-score.ts`](packages/shared/src/call-audit-score.ts).
