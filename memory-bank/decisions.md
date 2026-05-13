@@ -21,6 +21,8 @@
 
 **Do not suggest:** Asserting full transcripts are always available via FUB REST.
 
+**Amendment (2026-05-13):** FUB may return a **non-URL placeholder** in `recordingUrl` (e.g. text about privacy) instead of `null`. Treat as **no URL**: sanitize in **`ingestCall`** and **`GET /api/events/recent`** via **`isUsableRecordingUrl`** ([`packages/shared/src/recording-url.ts`](packages/shared/src/recording-url.ts)); UI only links **`http(s)://`** values so the SPA does not resolve junk as a path on **`isa-web.theperry.group`**.
+
 ---
 
 ### 2026-05-13: Manager View — Source scatter dot color uses a minimum-dials floor

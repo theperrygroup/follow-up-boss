@@ -10,7 +10,8 @@
     "./tags": "./src/tags.ts",
     "./types": "./src/types.ts",
     "./dashboard-config": "./src/dashboard-config.ts",
-    "./normalization": "./src/normalization.ts"
+    "./normalization": "./src/normalization.ts",
+    "./recording-url": "./src/recording-url.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

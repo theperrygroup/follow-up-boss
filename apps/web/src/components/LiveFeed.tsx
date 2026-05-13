@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
 import type { IsaTag } from "@fub-isa/shared/tags";
+import { isUsableRecordingUrl } from "@fub-isa/shared/recording-url";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { fubLeadUrl } from "../lib/fub.js";
@@ -188,7 +189,8 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
               r.last_outbound_called_at != null && r.last_outbound_called_at.length > 0
                 ? new Date(r.last_outbound_called_at).toLocaleString()
                 : null;
-            const rec = r.last_outbound_recording_url?.trim();
+            const recRaw = r.last_outbound_recording_url?.trim() ?? "";
+            const rec = recRaw.length > 0 && isUsableRecordingUrl(recRaw) ? recRaw : null;
             return (
               <li
                 key={r.id}
@@ -245,7 +247,9 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
                       Recording
                     </a>
                   ) : r.last_outbound_fub_call_id != null ? (
-                    <span className="text-slate-600">No recording URL</span>
+                    <span className="text-slate-600" title="FUB may omit recordings or return a non-URL privacy placeholder">
+                      Recording unavailable
+                    </span>
                   ) : null}
                 </div>
                 {hasTranscript ? (

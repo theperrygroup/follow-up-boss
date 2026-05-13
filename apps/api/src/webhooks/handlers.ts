@@ -10,6 +10,7 @@ import {
   normalizeIsaTag,
   normalizeTagListForStorage,
 } from "@fub-isa/shared/tags";
+import { isUsableRecordingUrl } from "@fub-isa/shared/recording-url";
 import { verifyFubSignature } from "./verify.js";
 import { creditIsaUserIdForTag } from "../lib/isa-attribution.js";
 
@@ -489,7 +490,10 @@ async function ingestCall(
     durationSeconds: call.duration ?? 0,
     outcome: call.outcome ?? null,
     isIncoming: Boolean(call.isIncoming),
-    recordingUrl: call.recordingUrl ?? null,
+    recordingUrl:
+      typeof call.recordingUrl === "string" && isUsableRecordingUrl(call.recordingUrl)
+        ? call.recordingUrl.trim()
+        : null,
     raw: call,
   });
 

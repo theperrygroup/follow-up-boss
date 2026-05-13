@@ -11,7 +11,7 @@
 
 - **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — **`last_outbound_fub_call_id`**, **`last_outbound_called_at`**, **`last_outbound_duration_seconds`**, **`last_outbound_recording_url`**, **`last_outbound_transcript`** (14d outbound window; ISA-preferring join + **`json_extract`** transcript paths; **48k** cap via [`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts)). Vitest [`events.test.ts`](apps/api/test/events.test.ts).
 - **UI:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — duration badge color buckets, call timestamp, **Recording** link, **Full transcript** `<details>` + download; [`api.ts`](apps/web/src/lib/api.ts) types.
-- **Checks:** **`npm run typecheck`**; API Vitest **371**; web **20**.
+- **Checks:** **`npm run typecheck`**; API Vitest **377**; web **20**. **Recording links:** FUB sometimes returns a **privacy placeholder** instead of an `https://` URL; **`isUsableRecordingUrl`** strips it in API + **`ingestCall`** so the SPA never uses it as `href` (avoids `isa-web…/*%20Recording…` broken URLs).
 
 ## Note (2026-05-13 — Manager View: Source performance chart)
 

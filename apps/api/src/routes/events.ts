@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { isUsableRecordingUrl } from "@fub-isa/shared/recording-url";
 import type { AppContext } from "../env.js";
 import {
   RECENT_EVENTS_CALL_LOOKBACK_DAYS,
@@ -102,10 +103,16 @@ eventsRoute.get("/recent", async (c) => {
     .all();
 
   const results = (raw.results ?? []) as Record<string, unknown>[];
-  const rows = results.map((row) => ({
-    ...row,
-    last_outbound_transcript: capRecentEventTranscript(row.last_outbound_transcript),
-  }));
+  const rows = results.map((row) => {
+    const rawRec = row.last_outbound_recording_url;
+    const last_outbound_recording_url =
+      typeof rawRec === "string" && isUsableRecordingUrl(rawRec) ? rawRec.trim() : null;
+    return {
+      ...row,
+      last_outbound_recording_url,
+      last_outbound_transcript: capRecentEventTranscript(row.last_outbound_transcript),
+    };
+  });
 
   return c.json({ rows });
 });

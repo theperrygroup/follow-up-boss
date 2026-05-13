@@ -99,6 +99,34 @@ describe("GET /api/events/recent", () => {
     expect(t).toContain("truncated for API");
   });
 
+  it("nulls non-http recording_url from the JSON response (FUB privacy placeholder)", async () => {
+    const rows = [
+      {
+        id: 2,
+        tag: "ISA-VIEWED",
+        fub_person_id: 201,
+        isa_user_id: 2,
+        occurred_at: "2026-05-02T00:00:00.000Z",
+        isa_name: null,
+        lead_phone: null,
+        lead_email: null,
+        lead_source: null,
+        lead_url: null,
+        last_outbound_fub_call_id: 901,
+        last_outbound_called_at: "2026-05-01T12:00:00.000Z",
+        last_outbound_duration_seconds: 90,
+        last_outbound_recording_url: "* Recording URL is hidden for privacy reasons *",
+        last_outbound_transcript: null,
+      },
+    ];
+    const { env } = makeEnv(rows);
+
+    const res = await eventsRoute.request("http://local/recent?limit=10", {}, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { rows: Array<{ last_outbound_recording_url: string | null }> };
+    expect(body.rows[0]?.last_outbound_recording_url).toBeNull();
+  });
+
   it("uses default limit 50 when limit is omitted", async () => {
     const { env, queries } = makeEnv([]);
 
