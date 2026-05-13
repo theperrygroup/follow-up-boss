@@ -51,6 +51,22 @@ describe("IsaCommunicationVolume", () => {
     sessionStorage.removeItem(COLLAPSE_KEY);
   });
 
+  it("passes isaIds to the API when a single ISA is selected", async () => {
+    communicationVolume.mockResolvedValue(makeVolumeResponse());
+
+    render(<IsaCommunicationVolume toIso="2026-05-01T18:00:00.000Z" isaIds={[42]} />);
+
+    await waitFor(() => {
+      expect(communicationVolume).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: "2026-05-01T18:00:00.000Z",
+          period: "day",
+          isaIds: [42],
+        }),
+      );
+    });
+  });
+
   it("expanded: renders radial gauge labels after data loads", async () => {
     communicationVolume.mockResolvedValue(makeVolumeResponse());
 

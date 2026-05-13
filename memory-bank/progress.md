@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **ISA Dashboard — pipeline ISA chips + comm single-chip + LiveFeed tooltip + 90s conversation (2026-05-13):** [`computeIsaPipelineSnapshot`](apps/api/src/services/isa-pipeline-snapshot.ts) + [`GET /api/stats/isa-pipeline-snapshot`](apps/api/src/routes/stats.ts) **`isaIds`**; [`IsaPipelineSnapshot.tsx`](apps/web/src/components/IsaPipelineSnapshot.tsx) + [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx); [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx); [`PlainInfoTooltip.tsx`](apps/web/src/components/PlainInfoTooltip.tsx) + [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx); [`RECENT_EVENTS_CONVERSATION_MIN_SEC`](apps/api/src/lib/recent-events-call-fields.ts) **90**; [`api.ts`](apps/web/src/lib/api.ts); Vitest updates. **`npm run typecheck`**; targeted API + web tests green.
+
 - [x] **Cloudflare deploy — Active ISA roster + SPA (2026-05-13):** **`npm run deploy:api`** → **`fub-isa-api`** **`2776eb3e-0080-4c7e-ba02-4b00992722f9`**; **`build:web`** + **`deploy:web`** → **`https://2667c397.fub-isa-web.pages.dev`**. Primary SPA **`https://isa-web.theperry.group`**. Smoke: **`/healthz`** **`{"ok":true}`**; **`/api/auth/me`** **401** without cookie. Preflight: **`npm run typecheck`**; API Vitest **383**. No D1 migration.
 
 - [x] **ISA Dashboard — Live activity active ISA roster only (2026-05-13):** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — **`INNER JOIN isas … AND i.active = 1`**; [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) copy; [`events.test.ts`](apps/api/test/events.test.ts). ADR **`decisions.md` 2026-05-13**. **`npm run typecheck`**; API Vitest **383**; web **20**.

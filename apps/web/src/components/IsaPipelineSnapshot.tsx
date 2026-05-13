@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   IsaPipelineSnapshotAssigneeRow,
   IsaPipelineSnapshotResponse,
@@ -33,7 +33,7 @@ function assigneeLabel(row: IsaPipelineSnapshotAssigneeRow): string {
   return "Unassigned";
 }
 
-export function IsaPipelineSnapshot() {
+export function IsaPipelineSnapshot({ isaIds }: { isaIds: number[] }) {
   const [collapsedTeam, setCollapsedTeam] = useState(() =>
     readCollapsed(COLLAPSE_TEAM_KEY),
   );
@@ -45,10 +45,17 @@ export function IsaPipelineSnapshot() {
   const [loading, setLoading] = useState(true);
   const [lastOkAt, setLastOkAt] = useState<number | null>(null);
 
+  const isaIdsKey = isaIds.join(",");
+  const isaIdsRef = useRef(isaIds);
+  isaIdsRef.current = isaIds;
+
   const load = useCallback(async () => {
     try {
       setError(null);
-      const res = await api.isaPipelineSnapshot();
+      const ids = isaIdsRef.current;
+      const res = await api.isaPipelineSnapshot({
+        isaIds: ids.length > 0 ? ids : undefined,
+      });
       setData(res);
       setLastOkAt(Date.now());
     } catch (e) {
@@ -56,7 +63,7 @@ export function IsaPipelineSnapshot() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isaIdsKey]);
 
   useEffect(() => {
     void load();
@@ -262,7 +269,8 @@ export function IsaPipelineSnapshot() {
       </div>
 
       <p className="text-[11px] leading-snug text-slate-600">
-        Source: Dashboard D1 (<code className="rounded bg-slate-900 px-1">leads.tag_state_json</code> +{" "}
+        Point-in-time D1 inventory (not filtered by the KPI date range above). Source: Dashboard D1 (
+        <code className="rounded bg-slate-900 px-1">leads.tag_state_json</code> +{" "}
         <code className="rounded bg-slate-900 px-1">last_seen_assigned_user_id</code>) synced via webhooks and
         reconcile — may lag Follow Up Boss. For live FUB parity run{" "}
         <code className="rounded bg-slate-900 px-1">npm --workspace apps/api run export:agent-isa-pipeline-counts</code>.

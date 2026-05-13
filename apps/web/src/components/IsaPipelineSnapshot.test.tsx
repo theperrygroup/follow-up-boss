@@ -67,10 +67,10 @@ describe("IsaPipelineSnapshot", () => {
   it("expanded: renders team totals and assignee table after load", async () => {
     isaPipelineSnapshot.mockResolvedValue(makeSnapshot());
 
-    render(<IsaPipelineSnapshot />);
+    render(<IsaPipelineSnapshot isaIds={[]} />);
 
     await waitFor(() => {
-      expect(isaPipelineSnapshot).toHaveBeenCalled();
+      expect(isaPipelineSnapshot).toHaveBeenCalledWith({ isaIds: undefined });
     });
 
     await waitFor(() => {
@@ -88,11 +88,21 @@ describe("IsaPipelineSnapshot", () => {
     sessionStorage.setItem(TEAM_KEY, "1");
     isaPipelineSnapshot.mockResolvedValue(makeSnapshot());
 
-    render(<IsaPipelineSnapshot />);
+    render(<IsaPipelineSnapshot isaIds={[]} />);
 
     await waitFor(() => {
       expect(screen.getByText(/2 distinct leads with any ISA tag/)).toBeInTheDocument();
     });
     expect(screen.getByText(/Click header to expand tag grid/)).toBeInTheDocument();
+  });
+
+  it("passes isaIds to the API when dashboard chips are selected", async () => {
+    isaPipelineSnapshot.mockResolvedValue(makeSnapshot());
+
+    render(<IsaPipelineSnapshot isaIds={[7, 12]} />);
+
+    await waitFor(() => {
+      expect(isaPipelineSnapshot).toHaveBeenCalledWith({ isaIds: [7, 12] });
+    });
   });
 });

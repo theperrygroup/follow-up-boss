@@ -196,4 +196,43 @@ describe("computeIsaPipelineSnapshot", () => {
     expect(out.totals.total_distinct_isa_leads).toBe(2);
     expect(out.totals.counts_by_tag["ISA_TRANSFER_SUCCESSFUL"]).toBe(2);
   });
+
+  it("filters rows and totals to selected assignee fub_user_ids", async () => {
+    const leads: LeadFixture[] = [
+      {
+        fub_person_id: 1,
+        last_seen_assigned_user_id: 10,
+        tag_state_json: JSON.stringify(["ISA-WORKING"]),
+      },
+      {
+        fub_person_id: 2,
+        last_seen_assigned_user_id: 20,
+        tag_state_json: JSON.stringify(["ISA-WORKING"]),
+      },
+    ];
+    const env = makeEnv(leads, [
+      { fub_user_id: 10, name: "Ten" },
+      { fub_user_id: 20, name: "Twenty" },
+    ]);
+    const out = await computeIsaPipelineSnapshot(env, { isaIds: [20] });
+    expect(out.rows).toHaveLength(1);
+    expect(out.rows[0]!.assigned_user_id).toBe(20);
+    expect(out.totals.total_distinct_isa_leads).toBe(1);
+    expect(out.totals.counts_by_tag["ISA-WORKING"]).toBe(1);
+  });
+
+  it("returns empty rows and zero totals when isaIds filter matches no assignee", async () => {
+    const leads: LeadFixture[] = [
+      {
+        fub_person_id: 1,
+        last_seen_assigned_user_id: 10,
+        tag_state_json: JSON.stringify(["ISA-WORKING"]),
+      },
+    ];
+    const env = makeEnv(leads, [{ fub_user_id: 10, name: "Ten" }]);
+    const out = await computeIsaPipelineSnapshot(env, { isaIds: [999] });
+    expect(out.rows).toHaveLength(0);
+    expect(out.totals.total_distinct_isa_leads).toBe(0);
+    expect(out.totals.counts_by_tag["ISA-WORKING"]).toBe(0);
+  });
 });

@@ -247,10 +247,7 @@ export function IsaCommunicationVolume({
   const load = useCallback(async () => {
     try {
       setError(null);
-      // Single chip: load full active roster so rank badges reflect team position;
-      // multi-chip or all: restrict to the visible ISA set (ranks among selection).
-      const fetchIsaIds =
-        isaIds.length === 1 ? undefined : isaIds.length > 0 ? isaIds : undefined;
+      const fetchIsaIds = isaIds.length > 0 ? isaIds : undefined;
       const res = await api.communicationVolume({
         to: toIso,
         period,

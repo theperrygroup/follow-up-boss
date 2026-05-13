@@ -472,7 +472,7 @@ export function Dashboard() {
 
       <IsaCommunicationVolume toIso={range.toIso} isaIds={range.isaIds} />
 
-      <IsaPipelineSnapshot />
+      <IsaPipelineSnapshot isaIds={range.isaIds} />
 
       <section className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2 space-y-4">

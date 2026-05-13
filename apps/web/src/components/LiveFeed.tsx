@@ -10,13 +10,22 @@ import { api, type RecentEventsRow } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { fubLeadUrl } from "../lib/fub.js";
 import { FubLeadLink } from "./FubLeadLink.js";
+import { PlainInfoTooltip } from "./PlainInfoTooltip.js";
 
 /** Matches `RECENT_EVENTS_CALL_LOOKBACK_DAYS` in the API (outbound call join window). */
 const OUTBOUND_CALL_LOOKBACK_LABEL = "14d";
 
+const RECENT_TAG_STATE_HELP =
+  "Leads that currently carry an ISA tag, for assignees on the active ISA roster (Manage ISAs) only, " +
+  "ordered by the last time that tag appeared in our state table. Removed tags disappear here; if a tag is " +
+  "re-applied later, it shows with the newer time—not necessarily a brand-new lead. Outbound call length is " +
+  `the latest dial to that lead in the last ${OUTBOUND_CALL_LOOKBACK_LABEL} (preferring the ISA on the row ` +
+  "when known). Recording links may require an active Follow Up Boss browser session. Scroll the list to load " +
+  "older rows when available.";
+
 /**
  * Outbound talk-time badge colors (auditor buckets).
- * API `callFilter=conversation` uses **120–300s** only (first orange + green); see
+ * API `callFilter=conversation` uses **90–300s** only (first orange + green); see
  * `RECENT_EVENTS_CONVERSATION_*` in `apps/api/src/lib/recent-events-call-fields.ts`.
  */
 function formatCallDurationMmSs(totalSeconds: number): string {
@@ -248,17 +257,14 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
+        <div className="min-w-0 flex flex-wrap items-center gap-2">
           {title}
-          <p className="mt-1 max-w-xl text-xs leading-snug text-slate-500">
-            Leads that currently carry an ISA tag, for assignees on the active ISA roster
-            (Manage ISAs) only, ordered by the last time that tag appeared in our state table.
-            Removed tags disappear here; if a tag is re-applied later, it shows with the newer
-            time—not necessarily a brand-new lead. Outbound call length is the latest dial to
-            that lead in the last {OUTBOUND_CALL_LOOKBACK_LABEL} (preferring the ISA on the row
-            when known). Recording links may require an active Follow Up Boss browser session.
-            Scroll the list to load older rows when available.
-          </p>
+          <PlainInfoTooltip
+            label={
+              variant === "hud" ? "About live activity" : "About recent tag state changes"
+            }
+            body={RECENT_TAG_STATE_HELP}
+          />
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
@@ -268,8 +274,8 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
               checked={conversationOnly}
               onChange={(e) => setConversationOnly(e.target.checked)}
             />
-            <span title="Outbound calls between 2 and 5 minutes (latest dial in the 14d window)">
-              2–5 min outbound only
+            <span title="Outbound calls between 90 seconds and 5 minutes (latest dial in the 14d window)">
+              90s–5 min outbound only
             </span>
           </label>
           <span className="flex items-center gap-2 text-xs text-slate-500">

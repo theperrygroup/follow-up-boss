@@ -2,6 +2,13 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — ISA dashboard: pipeline chips, comm volume, LiveFeed tooltip, 90s conversation filter)
+
+- **Pipeline:** [`GET /api/stats/isa-pipeline-snapshot`](apps/api/src/routes/stats.ts) optional **`isaIds`**; [`computeIsaPipelineSnapshot`](apps/api/src/services/isa-pipeline-snapshot.ts) filters assignee rows + totals; [`IsaPipelineSnapshot.tsx`](apps/web/src/components/IsaPipelineSnapshot.tsx) refetches on chip key; footer notes point-in-time vs KPI range.
+- **Comm volume:** [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) passes **`isaIds`** for single- and multi-chip (no more “full roster for one chip”).
+- **Live activity:** [`RECENT_EVENTS_CONVERSATION_MIN_SEC`](apps/api/src/lib/recent-events-call-fields.ts) **90**; [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) **90s–5 min** checkbox + [`PlainInfoTooltip.tsx`](apps/web/src/components/PlainInfoTooltip.tsx) for long help copy.
+- **Checks:** **`npm run typecheck`**; targeted API Vitest (`isa-pipeline-snapshot`, `events`, `communication-volume`) + web (`IsaPipelineSnapshot`, `IsaCommunicationVolume`).
+
 ## Note (2026-05-13 — Cloudflare deploy: active ISA roster live)
 
 - **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`2776eb3e-0080-4c7e-ba02-4b00992722f9`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**. Ships **`GET /api/events/recent`** **`INNER JOIN isas … AND i.active = 1`**. No D1 migration.
@@ -22,8 +29,8 @@
 
 ## Note (2026-05-13 — Live activity: infinite scroll + 2–5 min call filter)
 
-- **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — optional cursor **`beforeOccurredAt`** + **`beforeId`** (stable paging); **`callFilter=conversation`** restricts to outbound **`COALESCE(isa, any)` duration** in **[`RECENT_EVENTS_CONVERSATION_MIN_SEC`, `RECENT_EVENTS_CONVERSATION_MAX_SEC`)** = **120–300s** ([`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts)); response adds **`hasMore`** (fetches **`limit + 1`**); assignee scope **`INNER JOIN isas … AND i.active = 1`**. Vitest [`events.test.ts`](apps/api/test/events.test.ts).
-- **UI:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — head/tail merge with **8s** poll on first page only; **`IntersectionObserver`** on scroll container loads older rows; checkbox **2–5 min outbound only**. [`api.ts`](apps/web/src/lib/api.ts) — **`recentEvents`**, **`RecentEventsParams`**, **`RecentEventsResponse`**.
+- **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — optional cursor **`beforeOccurredAt`** + **`beforeId`** (stable paging); **`callFilter=conversation`** restricts to outbound **`COALESCE(isa, any)` duration** in **[`RECENT_EVENTS_CONVERSATION_MIN_SEC`, `RECENT_EVENTS_CONVERSATION_MAX_SEC`)** = **90–300s** ([`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts)); response adds **`hasMore`** (fetches **`limit + 1`**); assignee scope **`INNER JOIN isas … AND i.active = 1`**. Vitest [`events.test.ts`](apps/api/test/events.test.ts).
+- **UI:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — head/tail merge with **8s** poll on first page only; **`IntersectionObserver`** on scroll container loads older rows; checkbox **90s–5 min outbound only**. [`api.ts`](apps/web/src/lib/api.ts) — **`recentEvents`**, **`RecentEventsParams`**, **`RecentEventsResponse`**.
 - **Checks:** **`npm run typecheck`**; API Vitest **382**; web **20**.
 
 ## Note (2026-05-13 — Cloudflare deploy: recording URL sanitize + SPA)

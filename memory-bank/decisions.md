@@ -25,13 +25,25 @@
 
 ### 2026-05-13: Live activity — cursor paging + conversation duration filter
 
-**Decided:** **`GET /api/events/recent`** supports optional cursor **`beforeOccurredAt`** (ISO) + **`beforeId`** (both required to apply; partial params ignored) for stable **`ORDER BY te.occurred_at DESC, te.id DESC`** paging. Optional **`callFilter=conversation`** keeps rows whose joined latest outbound duration is **≥ 120s and < 300s** (2–5 minute “orange + green” auditor window; excludes sub-2m, 5m+, and no-call rows). Responses include **`hasMore`**; the Worker queries **`LIMIT limit + 1`** and trims to **`limit`**. **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** polls the first page only, appends tail pages on scroll, and exposes a **2–5 min outbound only** checkbox.
+**Decided:** **`GET /api/events/recent`** supports optional cursor **`beforeOccurredAt`** (ISO) + **`beforeId`** (both required to apply; partial params ignored) for stable **`ORDER BY te.occurred_at DESC, te.id DESC`** paging. Optional **`callFilter=conversation`** keeps rows whose joined latest outbound duration is **≥ 90s and < 300s** (90s–5 minute “orange + green” auditor window; excludes sub-90s, 5m+, and no-call rows). Responses include **`hasMore`**; the Worker queries **`LIMIT limit + 1`** and trims to **`limit`**. **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** polls the first page only, appends tail pages on scroll, and exposes a **90s–5 min outbound only** checkbox.
 
 **Reason:** Ops wall needs older history without raising default poll payload; managers asked to focus on calls likely worth reviewing.
 
 **Rejected alternatives:** Offset-only paging (unstable under live inserts); client-only duration filter (wastes sparse pages when filtering).
 
 **Do not suggest:** Re-expanding **`callFilter=conversation`** to include **≥ 300s** without an explicit product decision (user chose sweet-spot only).
+
+---
+
+### 2026-05-13: ISA dashboard — pipeline snapshot ISA chips + comm volume single-chip + LiveFeed help UX
+
+**Decided:** **`GET /api/stats/isa-pipeline-snapshot`** accepts optional **`isaIds`/`isaId`** (FUB user ids); **[`computeIsaPipelineSnapshot`](apps/api/src/services/isa-pipeline-snapshot.ts)** filters assignee buckets and recomputes totals. SPA passes dashboard chips; footer clarifies point-in-time D1 inventory vs KPI date range. **`IsaCommunicationVolume`** always passes **`isaIds`** when the selection is non-empty (fixes single-chip team rollup). **`PlainInfoTooltip`** + **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** replace inline help copy; conversation filter floor **90s** (was **120s**).
+
+**Reason:** Filters and copy matched operator expectations; single-chip comm volume was a deliberate rank hack that read wrong for totals.
+
+**Rejected alternatives:** Applying KPI **`tag_event_log`** range to pipeline snapshot without a historical state model (would mix semantics).
+
+**Do not suggest:** Dropping **`PlainInfoTooltip`** touch parity with **`KpiInfoTooltip`** without an explicit a11y alternative.
 
 ---
 

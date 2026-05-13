@@ -496,10 +496,28 @@ statsRoute.get("/communication-volume", async (c) => {
  * `GET /api/stats/isa-pipeline-snapshot`
  *
  * D1 snapshot: `leads.tag_state_json` + `last_seen_assigned_user_id`. Not live FUB.
+ * Optional `isaIds` / `isaId` (FUB user ids) scopes assignee buckets to the selection.
  */
 statsRoute.get("/isa-pipeline-snapshot", async (c) => {
+  const url = new URL(c.req.url);
+  const isaIdParam = url.searchParams.get("isaId");
+  const isaIdsParam = url.searchParams.get("isaIds");
+  const filterIsaIds: number[] = [];
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  } else if (isaIdParam) {
+    const id = Number.parseInt(isaIdParam, 10);
+    if (!Number.isFinite(id)) return c.json({ error: "bad isaId" }, 400);
+    filterIsaIds.push(id);
+  }
+
   try {
-    const out = await computeIsaPipelineSnapshot(c.env);
+    const out = await computeIsaPipelineSnapshot(c.env, {
+      isaIds: filterIsaIds.length > 0 ? filterIsaIds : undefined,
+    });
     return c.json(out);
   } catch (err) {
     return c.json({ error: messageFromUnknown(err) }, 400);

@@ -196,8 +196,15 @@ export const api = {
     }
     return get(`/api/stats/communication-volume?${sp.toString()}`);
   },
-  isaPipelineSnapshot(): Promise<IsaPipelineSnapshotResponse> {
-    return get(`/api/stats/isa-pipeline-snapshot`);
+  isaPipelineSnapshot(opts?: { isaIds?: number[] }): Promise<IsaPipelineSnapshotResponse> {
+    const sp = new URLSearchParams();
+    if (opts?.isaIds && opts.isaIds.length > 0) {
+      sp.set("isaIds", opts.isaIds.join(","));
+    }
+    const q = sp.toString();
+    return get(
+      q ? `/api/stats/isa-pipeline-snapshot?${q}` : `/api/stats/isa-pipeline-snapshot`,
+    );
   },
   qaSummary(
     from: string,

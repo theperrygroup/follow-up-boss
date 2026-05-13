@@ -21,6 +21,11 @@ function emptyTagCounts(): IsaPipelineTagCounts {
   return o;
 }
 
+export type ComputeIsaPipelineSnapshotOpts = {
+  /** FUB user ids (dashboard chips). When non-empty, only those assignee buckets are returned and totals are recomputed from them. */
+  isaIds?: number[];
+};
+
 /**
  * Snapshot of leads in D1 that currently carry ≥1 ISA tag on `tag_state_json`,
  * grouped by `last_seen_assigned_user_id`. Not live FUB — parity depends on
@@ -28,6 +33,7 @@ function emptyTagCounts(): IsaPipelineTagCounts {
  */
 export async function computeIsaPipelineSnapshot(
   env: Env,
+  opts?: ComputeIsaPipelineSnapshotOpts,
 ): Promise<IsaPipelineSnapshotResponse> {
   const sql = `
     SELECT fub_person_id, last_seen_assigned_user_id, tag_state_json
@@ -138,11 +144,19 @@ export async function computeIsaPipelineSnapshot(
     return ia - ib;
   });
 
+  const rawIds = opts?.isaIds?.filter((id) => Number.isFinite(id)) ?? [];
+  const filterSet = rawIds.length > 0 ? new Set(rawIds) : null;
+  const filteredRows = filterSet
+    ? rows.filter(
+        (r) => r.assigned_user_id != null && filterSet.has(r.assigned_user_id),
+      )
+    : rows;
+
   const totals: IsaPipelineSnapshotTotals = {
     counts_by_tag: emptyTagCounts(),
     total_distinct_isa_leads: 0,
   };
-  for (const r of rows) {
+  for (const r of filteredRows) {
     totals.total_distinct_isa_leads += r.total_distinct_isa_leads;
     for (const t of ISA_TAGS) {
       totals.counts_by_tag[t] += r.counts_by_tag[t];
@@ -154,6 +168,6 @@ export async function computeIsaPipelineSnapshot(
     generated_at: new Date().toISOString(),
     tag_order: [...ISA_TAGS],
     totals,
-    rows,
+    rows: filteredRows,
   };
 }
