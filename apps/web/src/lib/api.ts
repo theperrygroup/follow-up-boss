@@ -510,6 +510,10 @@ export const api = {
         dials: number;
         conversations: number;
         transfers: number;
+        talk_time_seconds: number;
+        unique_leads_dialed: number;
+        conversation_rate: number;
+        transfer_rate: number;
       }>;
       window: { from: string; to_exclusive: string };
     }> {

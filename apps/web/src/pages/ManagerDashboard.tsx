@@ -7,6 +7,7 @@ import {
   Legend,
   Line,
   ReferenceArea,
+  ReferenceLine,
   ResponsiveContainer,
   Scatter,
   ScatterChart,
@@ -456,29 +457,81 @@ function SpeedToLeadDetailModal({
   );
 }
 
+/** Avoid misleading “hot” color when the denominator is tiny. */
+const SOURCE_COLOR_MIN_DIALS = 5;
+
+type SourceRow = SourcesResp["rows"][number];
+
+type SourceScatterRow = SourceRow & { dialsPlot: number };
+
+function sourceTransferFill(row: SourceRow): string {
+  if (row.dials < SOURCE_COLOR_MIN_DIALS) return "#64748b";
+  const t = Math.min(1, row.transfer_rate * 25);
+  const h = Math.round(250 - t * 130);
+  const s = Math.round(55 + t * 15);
+  const l = Math.round(48 + t * 12);
+  return `hsl(${h} ${s}% ${l}%)`;
+}
+
 function SourceDotShape(props: {
   cx?: number;
   cy?: number;
-  payload?: SourcesResp["rows"][number];
+  payload?: SourceScatterRow;
 }) {
   const { cx, cy, payload } = props;
   if (cx == null || cy == null || !payload) return null;
   const r = Math.min(22, 8 + Math.sqrt(payload.conversations + 1));
+  const fill = sourceTransferFill(payload);
   return (
     <g>
-      <circle cx={cx} cy={cy} r={r} fill="#6366f1" fillOpacity={0.85} />
-      <text
-        x={cx}
-        y={cy - r - 4}
-        textAnchor="middle"
-        fill="#cbd5e1"
-        fontSize={10}
-      >
-        {payload.source.length > 14
-          ? `${payload.source.slice(0, 12)}…`
-          : payload.source}
-      </text>
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r}
+        fill={fill}
+        fillOpacity={0.9}
+        stroke="#0f172a"
+        strokeWidth={1}
+      />
     </g>
+  );
+}
+
+function SourcePerformanceTooltip(props: {
+  active?: boolean;
+  payload?: ReadonlyArray<{ payload?: SourceScatterRow }>;
+}) {
+  const { active, payload } = props;
+  if (!active || !payload?.length) return null;
+  const row = payload[0]?.payload;
+  if (!row) return null;
+  const connPct = (row.conversation_rate * 100).toFixed(1);
+  const xferPct = (row.transfer_rate * 100).toFixed(1);
+  return (
+    <div className="max-w-xs rounded border border-slate-600 bg-slate-950 px-3 py-2 text-xs shadow-lg">
+      <p className="mb-2 font-semibold leading-snug text-slate-100">{row.source}</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 tabular-nums text-slate-300">
+        <dt className="text-slate-500">Dials</dt>
+        <dd>{row.dials}</dd>
+        <dt className="text-slate-500">Conversations</dt>
+        <dd>{row.conversations}</dd>
+        <dt className="text-slate-500">Transfers</dt>
+        <dd>{row.transfers}</dd>
+        <dt className="text-slate-500">Connect %</dt>
+        <dd>{connPct}%</dd>
+        <dt className="text-slate-500">Transfer %</dt>
+        <dd>{xferPct}%</dd>
+        <dt className="text-slate-500">Unique leads</dt>
+        <dd>{row.unique_leads_dialed}</dd>
+        <dt className="text-slate-500">Talk time</dt>
+        <dd>{formatTalkSecs(row.talk_time_seconds)}</dd>
+      </dl>
+      {row.dials < SOURCE_COLOR_MIN_DIALS ? (
+        <p className="mt-2 border-t border-slate-800 pt-2 text-[10px] leading-tight text-slate-500">
+          Neutral dot color: fewer than {SOURCE_COLOR_MIN_DIALS} dials (transfer % is noisy).
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -602,6 +655,35 @@ export function ManagerDashboard() {
       };
     });
   }, [hourly, overview]);
+
+  const sourceScatter = useMemo(() => {
+    if (!sources?.rows.length) {
+      return {
+        scatterData: [] as SourceScatterRow[],
+        useLogX: false,
+        medianDials: 0,
+        medianTransfers: 0,
+      };
+    }
+    const rows = sources.rows;
+    const dialsPositive = rows.map((r) => r.dials).filter((d) => d > 0);
+    const useLogX =
+      dialsPositive.length >= 2 &&
+      Math.max(...dialsPositive) / Math.min(...dialsPositive) > 50;
+    const mid = (values: number[]): number => {
+      if (values.length === 0) return 0;
+      const s = [...values].sort((a, b) => a - b);
+      const i = Math.floor(s.length / 2);
+      return s.length % 2 === 1 ? s[i]! : (s[i - 1]! + s[i]!) / 2;
+    };
+    const medianDials = mid(rows.map((r) => r.dials));
+    const medianTransfers = mid(rows.map((r) => r.transfers));
+    const scatterData: SourceScatterRow[] = rows.map((r) => ({
+      ...r,
+      dialsPlot: useLogX ? Math.max(1, r.dials) : r.dials,
+    }));
+    return { scatterData, useLogX, medianDials, medianTransfers };
+  }, [sources]);
 
   const speedDisplay = useMemo(() => {
     const avg = overview?.speed_to_lead_seconds_avg;
@@ -1078,56 +1160,116 @@ export function ManagerDashboard() {
               Source performance
             </h2>
             {sources && sources.rows.length > 0 ? (
-              <div className="h-80 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ScatterChart margin={{ top: 24, right: 16, bottom: 8, left: 8 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                    <XAxis
-                      type="number"
-                      dataKey="dials"
-                      name="Dials"
-                      stroke="#94a3b8"
-                    />
-                    <YAxis
-                      type="number"
-                      dataKey="transfers"
-                      name="Transfers"
-                      stroke="#94a3b8"
-                    />
-                    <ZAxis
-                      type="number"
-                      dataKey="conversations"
-                      range={[60, 400]}
-                      name="Conversations"
-                    />
-                    <Tooltip
-                      cursor={{ strokeDasharray: "3 3" }}
-                      contentStyle={{
-                        background: "#0f172a",
-                        border: "1px solid #334155",
-                      }}
-                      formatter={(value: number, name: string) => [
-                        value,
-                        name,
-                      ]}
-                    />
-                    <Scatter
-                      name="Sources"
-                      data={sources.rows}
-                      fill="#6366f1"
-                      shape={(p: unknown) => (
-                        <SourceDotShape
-                          {...(p as {
-                            cx?: number;
-                            cy?: number;
-                            payload?: SourcesResp["rows"][number];
-                          })}
+              <>
+                <p className="mb-2 text-[11px] leading-relaxed text-slate-500">
+                  Bubble area ∝ conversations (qualifying call length). Dot color ∝ transfer rate
+                  (neutral if under {SOURCE_COLOR_MIN_DIALS} dials). Hover for full source name and
+                  metrics.
+                  {sourceScatter.useLogX ? (
+                    <span className="block text-amber-200/90">
+                      Log scale on dials to separate very high-volume sources from the long tail.
+                    </span>
+                  ) : null}
+                </p>
+                <p className="mb-2 font-mono text-[10px] text-slate-500">
+                  {sources.window.from.slice(0, 16)}… → {sources.window.to_exclusive.slice(0, 16)}…
+                </p>
+                <div className="h-80 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ScatterChart
+                      margin={{ top: 32, right: 20, bottom: 28, left: 12 }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                      <XAxis
+                        type="number"
+                        dataKey={sourceScatter.useLogX ? "dialsPlot" : "dials"}
+                        name="Dials"
+                        stroke="#94a3b8"
+                        scale={sourceScatter.useLogX ? "log" : "linear"}
+                        domain={sourceScatter.useLogX ? [1, "auto"] : ["auto", "auto"]}
+                        tickFormatter={(v: number) =>
+                          sourceScatter.useLogX && v >= 1000
+                            ? `${Math.round(v / 1000)}k`
+                            : String(v)
+                        }
+                        label={{
+                          value: sourceScatter.useLogX
+                            ? "Dials (today, log scale)"
+                            : "Dials (today)",
+                          position: "bottom",
+                          offset: 12,
+                          fill: "#94a3b8",
+                          fontSize: 11,
+                        }}
+                      />
+                      <YAxis
+                        type="number"
+                        dataKey="transfers"
+                        name="Transfers"
+                        stroke="#94a3b8"
+                        allowDecimals={false}
+                        label={{
+                          value: "Transfers (today)",
+                          angle: -90,
+                          position: "insideLeft",
+                          fill: "#94a3b8",
+                          fontSize: 11,
+                        }}
+                      />
+                      <ZAxis
+                        type="number"
+                        dataKey="conversations"
+                        range={[60, 400]}
+                        name="Conversations"
+                      />
+                      {sourceScatter.medianDials > 0 ? (
+                        <ReferenceLine
+                          x={sourceScatter.useLogX ? Math.max(1, sourceScatter.medianDials) : sourceScatter.medianDials}
+                          stroke="#475569"
+                          strokeDasharray="5 5"
+                          label={{
+                            value: "Median dials",
+                            position: "top",
+                            fill: "#64748b",
+                            fontSize: 10,
+                          }}
                         />
-                      )}
-                    />
-                  </ScatterChart>
-                </ResponsiveContainer>
-              </div>
+                      ) : null}
+                      {sourceScatter.medianTransfers > 0 ? (
+                        <ReferenceLine
+                          y={sourceScatter.medianTransfers}
+                          stroke="#475569"
+                          strokeDasharray="5 5"
+                          label={{
+                            value: "Median transfers",
+                            position: "right",
+                            fill: "#64748b",
+                            fontSize: 10,
+                          }}
+                        />
+                      ) : null}
+                      <Tooltip
+                        cursor={{ strokeDasharray: "3 3" }}
+                        content={<SourcePerformanceTooltip />}
+                      />
+                      <Scatter
+                        name="Sources"
+                        data={sourceScatter.scatterData}
+                        fill="#6366f1"
+                        shape={(p: unknown) => (
+                          <SourceDotShape
+                            {...(p as {
+                              cx?: number;
+                              cy?: number;
+                              payload?: SourceScatterRow;
+                            })}
+                          />
+                        )}
+                      />
+                    </ScatterChart>
+                  </ResponsiveContainer>
+                </div>
+              </>
             ) : loading ? (
               <div className="h-80 animate-pulse rounded-lg bg-slate-800/60" />
             ) : (

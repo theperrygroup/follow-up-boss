@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **ISA Dashboard — Manager Source performance chart (2026-05-13):** [`GET /api/manager/sources`](apps/api/src/routes/manager.ts) — **`talk_time_seconds`**, **`unique_leads_dialed`**, **`conversation_rate`**, **`transfer_rate`**; [`ManagerDashboard.tsx`](apps/web/src/pages/ManagerDashboard.tsx) scatter UX (tooltip, medians, conditional log X, transfer-rate dot color with **5**-dial floor); [`api.ts`](apps/web/src/lib/api.ts) types; [`manager-sources.test.ts`](apps/api/test/manager-sources.test.ts). **`npm run typecheck`**; API Vitest **367**; web **20**.
+
 - [x] **ISA Dashboard — Vite config ESM dirname (2026-05-12):** [`apps/web/vite.config.ts`](apps/web/vite.config.ts) — **`path.resolve(import.meta.dirname, …)`** for **`@fub-isa/shared`** and **`cookie`** aliases (replacing **`__dirname`** under **`"type": "module"`**). **`npm --workspace apps/web run typecheck`** clean.
 
 - [x] **ISA Dashboard — Agent work-back v2 (2026-05-13):** Tiered receiving-agent resolution (**`receiving-agent-resolve.ts`**) + names; **`loadOutcomeBundle`** leads + TE snapshot; activity window + **`isa_outbound_messages`** via **`json_extract(personId)`**; EngagementScore v1 + outcome buckets + slippage; **`schema_version: 2`**; SPA table + definitions; **`routes/settings.ts`** **`handoffWorkbackActivityWindowDays`**; types **`HandoffAgentWorkbackAgentRollupRow`**; tests **`receiving-agent-resolve.test.ts`** + funnel/handoff mock fixes. **`npm run typecheck`**; API **366** / web **20** tests. ADR **`decisions.md` 2026-05-13**.

@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Manager View — Source scatter dot color uses a minimum-dials floor
+
+**Decided:** On the manager **Source performance** scatter, encode **transfer rate** as dot fill only when **`dials >= 5`**; otherwise use a fixed neutral slate (`#64748b`). The API still returns exact rates; the hover tooltip lists all metrics and explains the floor when it applies.
+
+**Reason:** Very small denominators make transfer percentage visually misleading at a glance.
+
+**Rejected alternatives:** Capping or hiding rates in the API response (would reduce transparency for exports or future drill-downs).
+
+**Do not suggest:** Dropping raw rates from JSON or the tooltip.
+
+---
+
 ### 2026-05-13: Agent work-back v2 — engagement score, outcomes, comms volume, tiered assignee
 
 **Decided:** Extend **`GET /api/stats/handoff-agent-workback`** to **`schema_version: 2`**: (1) **Receiving agent** uses shared [`receiving-agent-resolve.ts`](apps/api/src/services/receiving-agent-resolve.ts) (same tiers as the receiving-agent leaderboard: confirmed / snapshot / inferred / unresolved) plus roster or snapshot **`assignedTo`** display names. (2) **`loadOutcomeBundle`** includes **`transfer_events.lead_snapshot_json`** and **`leads.last_seen_assigned_user_id`** per cohort person. (3) **Activity window** (default **14d**, **`handoffWorkbackActivityWindowDays`** in dashboard settings) bounds outbound **calls**, **`isa_outbound_messages`** matched by **`json_extract(raw_json, '$.personId')`**, stage-change caps, and **EngagementScore v1** (`scoring_model_version` **`2026-05-13-engagement-v1`**) — weighted sum of agent-attributed calls, other outbound calls, qualifying bonus, SMS/email, stage motion (capped), and funnel **milestone** bonuses from **`evaluateFunnelStageFlags`** (appointment, deal, in_contract, closed, commission). Weights and model id are echoed in JSON. (4) **Outcome buckets** per lead: success (closed/commission flags), in_flight, fallout_no_agent (funnel “not received” within 7d), fallout_stalled (received agent known but no outbound and no qualifying touch in the activity window); cohort totals + **`by_agent`** rollups include counts and **median seconds** to first qualifying call and first appointment. (5) **Slippage:** median hours from **`entry_at`** to first outbound in window, first qualifying call, first appointment **`created_at`**. SPA **`HandoffWorkbackPage`** shows v2 KPIs, sortable agent table, and an inline **Definitions** block.

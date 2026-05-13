@@ -94,6 +94,11 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
+/** 0–1 rates for JSON (four decimal places). */
+function rate4(n: number): number {
+  return Math.round(n * 10_000) / 10_000;
+}
+
 managerRoute.get("/overview", async (c) => {
   try {
     const settings = await loadSettings(c.env);
@@ -849,22 +854,65 @@ managerRoute.get("/sources", async (c) => {
       .bind(...bind)
       .all<{ source: string; n: number }>();
 
+    const talkRows = await c.env.DB.prepare(
+      `SELECT TRIM(l.source) AS source,
+              SUM(COALESCE(c.duration, c.duration_seconds, 0)) AS talk_time_seconds
+       FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
+       INNER JOIN leads l ON l.fub_person_id = c.fub_person_id
+       WHERE ${SQL_OUTBOUND_CALL}
+         AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?
+         AND l.source IS NOT NULL AND TRIM(l.source) != ''
+       GROUP BY TRIM(l.source)
+       LIMIT 100`,
+    )
+      .bind(...bind)
+      .all<{ source: string; talk_time_seconds: number }>();
+
+    const uniqueRows = await c.env.DB.prepare(
+      `SELECT TRIM(l.source) AS source, COUNT(DISTINCT c.fub_person_id) AS n
+       FROM ${SQL_CALLS_FROM_ACTIVE_ISA}
+       INNER JOIN leads l ON l.fub_person_id = c.fub_person_id
+       WHERE ${SQL_OUTBOUND_CALL}
+         AND ${SQL_CALL_TS} >= ? AND ${SQL_CALL_TS} < ?
+         AND l.source IS NOT NULL AND TRIM(l.source) != ''
+       GROUP BY TRIM(l.source)
+       LIMIT 100`,
+    )
+      .bind(...bind)
+      .all<{ source: string; n: number }>();
+
     const dMap = new Map((dialRows.results ?? []).map((r) => [r.source, r.n]));
     const cMap = new Map((convRows.results ?? []).map((r) => [r.source, r.n]));
     const tMap = new Map((xferRows.results ?? []).map((r) => [r.source, r.n]));
+    const talkMap = new Map(
+      (talkRows.results ?? []).map((r) => [r.source, r.talk_time_seconds ?? 0]),
+    );
+    const uMap = new Map((uniqueRows.results ?? []).map((r) => [r.source, r.n]));
 
     const sources = new Set<string>([
       ...dMap.keys(),
       ...cMap.keys(),
       ...tMap.keys(),
+      ...talkMap.keys(),
+      ...uMap.keys(),
     ]);
 
-    const rows = [...sources].map((source) => ({
-      source,
-      dials: dMap.get(source) ?? 0,
-      conversations: cMap.get(source) ?? 0,
-      transfers: tMap.get(source) ?? 0,
-    }));
+    const rows = [...sources].map((source) => {
+      const dials = dMap.get(source) ?? 0;
+      const conversations = cMap.get(source) ?? 0;
+      const transfers = tMap.get(source) ?? 0;
+      const denom = Math.max(1, dials);
+      return {
+        source,
+        dials,
+        conversations,
+        transfers,
+        talk_time_seconds: Math.floor(talkMap.get(source) ?? 0),
+        unique_leads_dialed: uMap.get(source) ?? 0,
+        conversation_rate: rate4(conversations / denom),
+        transfer_rate: rate4(transfers / denom),
+      };
+    });
 
     rows.sort((a, b) => b.dials - a.dials);
 

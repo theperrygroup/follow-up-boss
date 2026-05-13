@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — Manager View: Source performance chart)
+
+- **API:** `GET /api/manager/sources` rows now include **`talk_time_seconds`**, **`unique_leads_dialed`**, **`conversation_rate`**, and **`transfer_rate`** (four decimal places); two extra D1 aggregates merged with existing dial / conversation / transfer groupings ([`apps/api/src/routes/manager.ts`](apps/api/src/routes/manager.ts)).
+- **UI:** [`ManagerDashboard.tsx`](apps/web/src/pages/ManagerDashboard.tsx) — removed per-dot source text; rich hover tooltip; axis labels and window caption; median **ReferenceLine**s on dials and transfers; **log** X-axis when max/min positive dials ratio exceeds **50** (plot uses **`dialsPlot`** = `max(1, dials)` only for positioning under log); dot fill from transfer rate with **neutral slate** when **`dials < 5`**.
+- **Tests:** [`apps/api/test/manager-sources.test.ts`](apps/api/test/manager-sources.test.ts). **`npm run typecheck`**; API Vitest **367**; web Vitest **20**.
+
 ## Note (2026-05-12 — Vite ESM config: `import.meta.dirname`)
 
 - **`apps/web/vite.config.ts`:** Replaced **`__dirname`** with **`import.meta.dirname`** for **`resolve.alias`** paths (`@fub-isa/shared`, **`cookie`** pin). Matches **`"type": "module"`** and repo **`engines.node >= 24`**; avoids reliance on config **`__dirname`** shimming. **`npm --workspace apps/web run typecheck`** clean.
