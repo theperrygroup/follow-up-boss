@@ -144,11 +144,13 @@ interface CohortRow {
   entry_at: string;
 }
 
-interface OutcomeBundle {
+export interface OutcomeBundle {
   /** transfer_events keyed by person id (newest first). */
   teByPerson: Map<number, TeRow[]>;
   /** Latest lead_assignments per person (assigned_user_id + changed_at). */
   laByPerson: Map<number, LaRow[]>;
+  /** Current lead assignee snapshot from `leads` (for receiving-agent inference). */
+  leadsByPerson: Map<number, { last_seen_assigned_user_id: number | null }>;
   /** Calls per person (called_at + duration + direction + FUB userId). */
   callsByPerson: Map<
     number,
@@ -175,6 +177,8 @@ interface TeRow {
   status: "monitoring" | "resolved" | "stale";
   qa_status: "pending" | "approved" | "rejected";
   agent_assigned_at: string | null;
+  /** Person snapshot JSON at transfer time (assignedUserId, assignedTo, …). */
+  lead_snapshot_json: string;
 }
 
 interface LaRow {
@@ -311,6 +315,7 @@ export async function loadOutcomeBundle(
   const out: OutcomeBundle = {
     teByPerson: new Map(),
     laByPerson: new Map(),
+    leadsByPerson: new Map(),
     callsByPerson: new Map(),
     apptCreatedByPerson: new Map(),
     dealsByPerson: new Map(),
@@ -323,7 +328,7 @@ export async function loadOutcomeBundle(
 
     const teRows = await env.DB.prepare(
       `SELECT id, fub_person_id, transferred_at, transferred_to_agent_id,
-              status, qa_status, agent_assigned_at
+              status, qa_status, agent_assigned_at, lead_snapshot_json
        FROM transfer_events WHERE fub_person_id IN (${ph})`,
     )
       .bind(...ch)
@@ -345,6 +350,17 @@ export async function loadOutcomeBundle(
       const list = out.laByPerson.get(r.fub_person_id) ?? [];
       list.push(r);
       out.laByPerson.set(r.fub_person_id, list);
+    }
+
+    const leadRows = await env.DB.prepare(
+      `SELECT fub_person_id, last_seen_assigned_user_id FROM leads WHERE fub_person_id IN (${ph})`,
+    )
+      .bind(...ch)
+      .all<{ fub_person_id: number; last_seen_assigned_user_id: number | null }>();
+    for (const r of leadRows.results ?? []) {
+      out.leadsByPerson.set(r.fub_person_id, {
+        last_seen_assigned_user_id: r.last_seen_assigned_user_id,
+      });
     }
 
     const callRows = await env.DB.prepare(
@@ -679,6 +695,31 @@ function evaluatePerson(
     }
   }
   return flags;
+}
+
+export type FunnelPersonCohortRow = {
+  fub_person_id: number;
+  isa_user_id: number | null;
+  isa_name: string | null;
+  entry_kind: "live" | "handoff";
+  entry_at: string;
+};
+
+/**
+ * Same 12-stage ladder as {@link computeTransferHandoffFunnel} for one person
+ * (exported for handoff work-back scoring / outcomes).
+ */
+export function evaluateFunnelStageFlags(
+  cohort: FunnelPersonCohortRow,
+  bundle: OutcomeBundle,
+  cfg: {
+    minCallDurationSeconds: number;
+    qaApprovedRequiredForFunnel: boolean;
+    handoffAssignmentWindowMs: number;
+    handoffRetentionMs: number;
+  },
+): boolean[] {
+  return evaluatePerson(cohort as CohortRow, bundle, cfg);
 }
 
 export async function computeTransferHandoffFunnel(

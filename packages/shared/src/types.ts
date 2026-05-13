@@ -525,9 +525,16 @@ export interface HandoffAgentWorkbackHistogramBin {
   count: number;
 }
 
+/** How the receiving agent id was derived (aligned with receiving-agent leaderboard). */
+export type HandoffWorkbackAttributionTier =
+  | "confirmed"
+  | "snapshot"
+  | "inferred"
+  | "unresolved";
+
 /**
- * `by_isa`: credited ISA (`isa_user_id`). `by_agent`: receiving agent FUB user id
- * (`isa_user_id` field re-used for JSON shape); `0` = unresolved assignee.
+ * `by_isa`: credited ISA (`isa_user_id`). Touch = first outbound call within 7d
+ * of cohort entry (`calls.is_incoming = 0`).
  */
 export interface HandoffAgentWorkbackRollupRow {
   isa_user_id: number;
@@ -538,11 +545,41 @@ export interface HandoffAgentWorkbackRollupRow {
 }
 
 /**
- * SLA-style work-back metrics for the transfer + handoff cohort (see
- * `GET /api/stats/handoff-agent-workback`). Touch = first outbound call on the
- * lead at/after `entry_at` (`calls.is_incoming = 0`).
+ * Per receiving agent (`isa_user_id` re-used for JSON shape); `0` = unresolved assignee.
+ * Outcomes and activity-window metrics align with the transfer & handoff funnel ladder.
+ */
+export interface HandoffAgentWorkbackAgentRollupRow {
+  isa_user_id: number;
+  isa_name: string | null;
+  cohort: number;
+  touched_168h: number;
+  median_sec_to_first_outbound: number | null;
+  attribution_tier_primary: HandoffWorkbackAttributionTier;
+  outbound_calls_after_entry: number;
+  outbound_call_seconds_after_entry: number;
+  sms_outbound_after_entry: number;
+  email_outbound_after_entry: number;
+  engagement_score_sum: number;
+  engagement_score_mean: number | null;
+  outcome_success: number;
+  outcome_in_flight: number;
+  outcome_fallout_no_agent: number;
+  outcome_fallout_stalled: number;
+  median_sec_to_qualifying: number | null;
+  median_sec_to_appointment: number | null;
+}
+
+/**
+ * SLA + engagement work-back for the transfer + handoff cohort (see
+ * `GET /api/stats/handoff-agent-workback`). `schema_version` 2 adds scoring,
+ * activity-window comms volume, funnel outcome buckets, and slippage medians.
  */
 export interface HandoffAgentWorkbackResponse {
+  schema_version?: 1 | 2;
+  scoring_model_version?: string;
+  /** Weights used for `engagement_score_*` (EngagementScore v1). */
+  scoring_weights?: Record<string, number>;
+  activity_window_days?: number;
   from: string;
   to: string;
   entry_kind: FunnelEntryKind;
@@ -566,7 +603,19 @@ export interface HandoffAgentWorkbackResponse {
   no_outbound_touch_168h: number;
   touch_latency_histogram: HandoffAgentWorkbackHistogramBin[];
   by_isa: HandoffAgentWorkbackRollupRow[];
-  by_agent: HandoffAgentWorkbackRollupRow[];
+  by_agent: HandoffAgentWorkbackAgentRollupRow[];
+  total_outbound_calls_activity_window?: number;
+  total_outbound_call_seconds_activity_window?: number;
+  total_sms_activity_window?: number;
+  total_email_activity_window?: number;
+  cohort_success?: number;
+  cohort_in_flight?: number;
+  cohort_fallout_no_agent?: number;
+  cohort_fallout_stalled?: number;
+  mean_engagement_score?: number | null;
+  median_hours_to_first_outbound?: number | null;
+  median_hours_to_qualifying?: number | null;
+  median_hours_to_appointment?: number | null;
 }
 
 export interface TransferHandoffFunnelDiagnostics {

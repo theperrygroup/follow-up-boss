@@ -2,6 +2,13 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — Agent work-back v2: scoring, outcomes, comms, tiered assignee)
+
+- **API:** `GET /api/stats/handoff-agent-workback` returns **`schema_version: 2`** with engagement score (EngagementScore v1), activity-window call/SMS/email totals, funnel-aligned outcome buckets, slippage medians, and **`by_agent`** rows including **`attribution_tier_primary`**. Shared resolver: **`receiving-agent-resolve.ts`**; bundle includes **`leads.last_seen_assigned_user_id`** and TE **`lead_snapshot_json`**. Settings: **`handoffWorkbackActivityWindowDays`** (1–90); **`PUT /api/settings`** validates via **`routes/settings.ts`**.
+- **UI:** **`HandoffWorkbackPage`** — v2 summary KPIs, sortable receiving-agent table, **Definitions** `<details>`; types in **`packages/shared/src/types.ts`** (`HandoffAgentWorkbackAgentRollupRow`, `HandoffWorkbackAttributionTier`).
+- **Tests:** **`receiving-agent-resolve.test.ts`**; funnel + handoff mocks handle **`leads`** query and TE snapshot JSON; engagement score cap/milestone tests. **`npm run typecheck`**, **`npm --workspace apps/api run test`** **366**, **`npm --workspace apps/web run test`** **20**.
+- **ADR:** **`memory-bank/decisions.md`** **2026-05-13** Agent work-back v2.
+
 ## Note (2026-05-12 — Pages deploy: dashboard tabs live)
 
 - **Deploy:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://91ff3763.fub-isa-web.pages.dev`** (SPA includes **`/manager`**, **`/live-activity`**, **`/handoff-workback`**). Worker not redeployed (no API change for this release). **`migrate:remote`** skipped.

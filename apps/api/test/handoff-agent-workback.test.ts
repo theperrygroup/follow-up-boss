@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   analyzeCallsAfterEntry,
+  computeEngagementScore,
   computeHandoffAgentWorkback,
+  DEFAULT_SCORING_WEIGHTS,
 } from "../src/services/handoff-agent-workback.js";
 import type { Env } from "../src/env.js";
 
@@ -101,6 +103,7 @@ interface MockState {
   leadAssignments: LaRow[];
   calls: CallRow[];
   stageEvents: StageEventRow[];
+  leads?: Array<{ fub_person_id: number; last_seen_assigned_user_id: number | null }>;
 }
 
 function makeEnv(state: MockState): Env {
@@ -168,11 +171,30 @@ function makeEnv(state: MockState): Env {
               const personIds = bound.filter(
                 (x) => typeof x === "number",
               ) as number[];
+              const rows = state.transferEvents.filter((e) =>
+                personIds.includes(e.fub_person_id),
+              );
               return Promise.resolve({
-                results: state.transferEvents.filter((e) =>
-                  personIds.includes(e.fub_person_id),
-                ),
+                results: rows.map((e) => ({
+                  ...e,
+                  lead_snapshot_json:
+                    "lead_snapshot_json" in e && typeof e.lead_snapshot_json === "string"
+                      ? e.lead_snapshot_json
+                      : "{}",
+                })),
               });
+            }
+            if (/FROM leads WHERE fub_person_id IN/i.test(sql)) {
+              const personIds = bound.filter(
+                (x) => typeof x === "number",
+              ) as number[];
+              const leads = state.leads ?? [];
+              return Promise.resolve({
+                results: leads.filter((l) => personIds.includes(l.fub_person_id)),
+              });
+            }
+            if (/FROM isa_outbound_messages/i.test(sql)) {
+              return Promise.resolve({ results: [] });
             }
             if (/FROM lead_assignments/i.test(sql)) {
               const personIds = bound.filter(
@@ -238,6 +260,48 @@ function makeEnv(state: MockState): Env {
   } as unknown as Env;
 }
 
+describe("computeEngagementScore", () => {
+  it("caps at 100", () => {
+    const flags = new Array(12).fill(false) as boolean[];
+    flags[4] = true;
+    flags[6] = true;
+    flags[7] = true;
+    flags[9] = true;
+    flags[10] = true;
+    const s = computeEngagementScore({
+      weights: DEFAULT_SCORING_WEIGHTS,
+      outboundAgent: 20,
+      outboundOther: 20,
+      qualifyingHit: true,
+      smsAgent: 50,
+      emailAgent: 50,
+      stageChanges: 10,
+      flags,
+    });
+    expect(s).toBe(100);
+  });
+
+  it("adds milestone bonuses from funnel flags", () => {
+    const flags = new Array(12).fill(false) as boolean[];
+    flags[4] = true;
+    flags[9] = true;
+    const s = computeEngagementScore({
+      weights: DEFAULT_SCORING_WEIGHTS,
+      outboundAgent: 0,
+      outboundOther: 0,
+      qualifyingHit: false,
+      smsAgent: 0,
+      emailAgent: 0,
+      stageChanges: 0,
+      flags,
+    });
+    expect(s).toBe(
+      (DEFAULT_SCORING_WEIGHTS.milestone_appt ?? 0) +
+        (DEFAULT_SCORING_WEIGHTS.milestone_closed ?? 0),
+    );
+  });
+});
+
 describe("computeHandoffAgentWorkback", () => {
   it("counts handoff cohort touch within 7d", async () => {
     const state: MockState = {
@@ -245,6 +309,7 @@ describe("computeHandoffAgentWorkback", () => {
         { fub_user_id: 100, name: "ISA Pat", active: 1 },
         { fub_user_id: 200, name: "Agent Kim", active: 0 },
       ],
+      leads: [{ fub_person_id: 501, last_seen_assigned_user_id: null }],
       tagEvents: [
         {
           tag: "ISA-HANDOFF",
@@ -287,6 +352,7 @@ describe("computeHandoffAgentWorkback", () => {
       "2026-04-30T00:00:00Z",
       { entryKind: "handoff" },
     );
+    expect(r.schema_version).toBe(2);
     expect(r.cohort_total).toBe(1);
     expect(r.with_outbound_within_168h).toBe(1);
     expect(r.with_qualifying_call_within_168h).toBe(1);
@@ -298,7 +364,11 @@ describe("computeHandoffAgentWorkback", () => {
     );
     expect(
       r.by_agent.some(
-        (x) => x.isa_user_id === 200 && x.isa_name === "Agent Kim" && x.touched_168h === 1,
+        (x) =>
+          x.isa_user_id === 200 &&
+          x.isa_name === "Agent Kim" &&
+          x.touched_168h === 1 &&
+          x.attribution_tier_primary === "confirmed",
       ),
     ).toBe(true);
   });

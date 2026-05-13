@@ -95,6 +95,11 @@ export interface DashboardSettings {
    * actually picked up the lead.
    */
   funnelHandoffRetentionMinutesForAccepted: number;
+  /**
+   * Post-entry window (days) for agent work-back volume, SMS/email counts,
+   * engagement score, and stalled fallout (default 14).
+   */
+  handoffWorkbackActivityWindowDays: number;
   communicationTargets: CommunicationTargets;
   managerTargets: ManagerTargets;
 }
@@ -117,6 +122,7 @@ export const DEFAULT_DASHBOARD_SETTINGS: DashboardSettings = {
   funnelEntryDedupRule: "live_wins",
   funnelHandoffAssignmentWindowMinutes: 60,
   funnelHandoffRetentionMinutesForAccepted: 60,
+  handoffWorkbackActivityWindowDays: 14,
   communicationTargets: {
     dailyCalls: 25,
     dailyEmails: 15,
@@ -140,6 +146,7 @@ export const SETTINGS_KEYS = [
   "funnelEntryDedupRule",
   "funnelHandoffAssignmentWindowMinutes",
   "funnelHandoffRetentionMinutesForAccepted",
+  "handoffWorkbackActivityWindowDays",
   "communicationTargets",
   "managerTargets",
 ] as const;

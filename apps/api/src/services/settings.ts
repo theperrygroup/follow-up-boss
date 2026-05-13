@@ -53,6 +53,8 @@ export async function loadSettings(env: Env): Promise<DashboardSettings> {
       DEFAULT_DASHBOARD_SETTINGS.funnelHandoffAssignmentWindowMinutes,
     funnelHandoffRetentionMinutesForAccepted:
       DEFAULT_DASHBOARD_SETTINGS.funnelHandoffRetentionMinutesForAccepted,
+    handoffWorkbackActivityWindowDays:
+      DEFAULT_DASHBOARD_SETTINGS.handoffWorkbackActivityWindowDays,
     communicationTargets: { ...DEFAULT_COMM_TARGETS },
     managerTargets: { ...DEFAULT_MANAGER_TARGETS },
   };
@@ -134,6 +136,14 @@ function applySettingRow(
         const value = coerceFiniteNumber(parsed);
         if (value !== null && value >= 0 && value <= 24 * 60 * 30) {
           settings.funnelHandoffRetentionMinutesForAccepted = Math.floor(value);
+        }
+      }
+      return;
+    case "handoffWorkbackActivityWindowDays":
+      {
+        const value = coerceFiniteNumber(parsed);
+        if (value !== null && value >= 1 && value <= 90) {
+          settings.handoffWorkbackActivityWindowDays = Math.floor(value);
         }
       }
       return;

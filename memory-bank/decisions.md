@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Agent work-back v2 — engagement score, outcomes, comms volume, tiered assignee
+
+**Decided:** Extend **`GET /api/stats/handoff-agent-workback`** to **`schema_version: 2`**: (1) **Receiving agent** uses shared [`receiving-agent-resolve.ts`](apps/api/src/services/receiving-agent-resolve.ts) (same tiers as the receiving-agent leaderboard: confirmed / snapshot / inferred / unresolved) plus roster or snapshot **`assignedTo`** display names. (2) **`loadOutcomeBundle`** includes **`transfer_events.lead_snapshot_json`** and **`leads.last_seen_assigned_user_id`** per cohort person. (3) **Activity window** (default **14d**, **`handoffWorkbackActivityWindowDays`** in dashboard settings) bounds outbound **calls**, **`isa_outbound_messages`** matched by **`json_extract(raw_json, '$.personId')`**, stage-change caps, and **EngagementScore v1** (`scoring_model_version` **`2026-05-13-engagement-v1`**) — weighted sum of agent-attributed calls, other outbound calls, qualifying bonus, SMS/email, stage motion (capped), and funnel **milestone** bonuses from **`evaluateFunnelStageFlags`** (appointment, deal, in_contract, closed, commission). Weights and model id are echoed in JSON. (4) **Outcome buckets** per lead: success (closed/commission flags), in_flight, fallout_no_agent (funnel “not received” within 7d), fallout_stalled (received agent known but no outbound and no qualifying touch in the activity window); cohort totals + **`by_agent`** rollups include counts and **median seconds** to first qualifying call and first appointment. (5) **Slippage:** median hours from **`entry_at`** to first outbound in window, first qualifying call, first appointment **`created_at`**. SPA **`HandoffWorkbackPage`** shows v2 KPIs, sortable agent table, and an inline **Definitions** block.
+
+**Reason:** v1 under-attributed receiving agents (LA-only handoff path, no snapshot/inferred) and mis-labeled non-roster agents; managers need interpretable engagement and funnel-aligned coaching buckets without a second conflicting ladder. JSON-extract on **`isa_outbound_messages`** avoids a migration in this phase while staying Worker-bounded (80-id chunking).
+
+**Rejected alternatives:** A separate conflicting “conversion score” not tied to **`evaluatePerson`** flags; attributing SMS/email with **`isa_user_id`** alone when **`user_id`** represents the sender.
+
+**Do not suggest:** Removing **`HMAC`** webhook verification; storing raw comms content in new tables without an explicit product ask.
+
+---
+
 ### 2026-05-12: Vite 6 — `cookie` package resolve alias (Pages production build)
 
 **Decided:** In [`apps/web/vite.config.ts`](apps/web/vite.config.ts), add **`resolve.alias.cookie`** → repo-hoisted **`node_modules/cookie/dist/index.js`** (absolute via `path.resolve`).

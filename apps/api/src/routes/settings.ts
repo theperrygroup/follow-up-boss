@@ -113,6 +113,8 @@ function validateSettingValue(
       return validateNonNegativeInt(raw, 0, 24 * 60 * 30);
     case "funnelHandoffRetentionMinutesForAccepted":
       return validateNonNegativeInt(raw, 0, 24 * 60 * 30);
+    case "handoffWorkbackActivityWindowDays":
+      return validateNonNegativeInt(raw, 1, 90);
     case "communicationTargets":
       return validateCommunicationTargets(raw);
     case "managerTargets":

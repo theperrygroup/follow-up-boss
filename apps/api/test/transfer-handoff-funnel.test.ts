@@ -28,6 +28,7 @@ interface TeRow {
   status: "monitoring" | "resolved" | "stale";
   qa_status: "pending" | "approved" | "rejected";
   agent_assigned_at: string | null;
+  lead_snapshot_json?: string;
 }
 
 interface LaRow {
@@ -80,6 +81,7 @@ interface State {
   deals: DealRow[];
   stageEvents: StageEventRow[];
   settingsRows?: Array<{ key: string; value_json: string }>;
+  leads?: Array<{ fub_person_id: number; last_seen_assigned_user_id: number | null }>;
 }
 
 function makeEnv(state: State): Env {
@@ -165,7 +167,21 @@ function makeEnv(state: State): Env {
               const matched = state.transferEvents.filter((e) =>
                 personIds.includes(e.fub_person_id),
               );
-              return Promise.resolve({ results: matched });
+              return Promise.resolve({
+                results: matched.map((e) => ({
+                  ...e,
+                  lead_snapshot_json: e.lead_snapshot_json ?? "{}",
+                })),
+              });
+            }
+            if (/FROM leads WHERE fub_person_id IN/i.test(sql)) {
+              const personIds = bound.filter(
+                (x) => typeof x === "number",
+              ) as number[];
+              const leads = state.leads ?? [];
+              return Promise.resolve({
+                results: leads.filter((l) => personIds.includes(l.fub_person_id)),
+              });
             }
             if (/FROM lead_assignments/i.test(sql)) {
               const personIds = bound.filter(

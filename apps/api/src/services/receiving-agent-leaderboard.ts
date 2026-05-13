@@ -15,6 +15,7 @@ import type {
 } from "@fub-isa/shared/types";
 import { totalToDailyPace } from "@fub-isa/shared/normalization";
 import { selectFirstOccurrenceRows } from "./tag-events-log.js";
+import { resolveLiveReceivingAgent } from "./receiving-agent-resolve.js";
 
 interface CohortRow {
   fub_person_id: number;
@@ -64,18 +65,6 @@ export function receivingAgentDisplaySlots(distinctAgentCount: number): number {
   );
 }
 
-function parseSnapshotAssignee(jsonStr: string | null | undefined): number | null {
-  if (jsonStr == null || jsonStr === "") return null;
-  try {
-    const o = JSON.parse(jsonStr) as { assignedUserId?: unknown };
-    const id = o.assignedUserId;
-    if (typeof id === "number" && Number.isFinite(id)) return id;
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * Prefer TE rows that already resolved an agent, then resolved status,
  * then monitoring vs stale, then latest `transferred_at`.
@@ -107,29 +96,6 @@ function pickTeForCohort(
   );
   if (inWindow.length === 0) return null;
   return [...inWindow].sort(compareTePriority)[0] ?? null;
-}
-
-function resolveAttributionForCohortRow(
-  isaUserId: number,
-  te: TeRow | null,
-  leadAssignee: number | null,
-): {
-  agentId: number | null;
-  tier: "confirmed" | "snapshot" | "inferred" | "unresolved";
-} {
-  if (te?.transferred_to_agent_id != null) {
-    return { agentId: te.transferred_to_agent_id, tier: "confirmed" };
-  }
-  if (te != null) {
-    const snap = parseSnapshotAssignee(te.lead_snapshot_json);
-    if (snap != null && snap !== isaUserId) {
-      return { agentId: snap, tier: "snapshot" };
-    }
-  }
-  if (leadAssignee != null && leadAssignee !== isaUserId) {
-    return { agentId: leadAssignee, tier: "inferred" };
-  }
-  return { agentId: null, tier: "unresolved" };
 }
 
 function primaryTierFromAgg(agg: PerAgentAgg): ReceivingAgentAttributionTier {
@@ -230,7 +196,16 @@ export async function computeReceivingAgentLeaderboard(
       byPersonIsa,
     );
     const leadAssignee = leadByPerson.get(row.fub_person_id) ?? null;
-    const { agentId, tier } = resolveAttributionForCohortRow(row.isa_user_id, te, leadAssignee);
+    const { agentId, tier } = resolveLiveReceivingAgent(
+      row.isa_user_id,
+      te
+        ? {
+            transferred_to_agent_id: te.transferred_to_agent_id,
+            lead_snapshot_json: te.lead_snapshot_json,
+          }
+        : null,
+      leadAssignee,
+    );
 
     if (agentId == null) {
       unresolved++;
