@@ -33,6 +33,9 @@ export type RecentEventsParams = {
   beforeOccurredAt?: string;
   beforeId?: number;
   callFilter?: RecentEventsCallFilter;
+  /** Both required by the API when either is used (historical window on `tag_events.occurred_at`). */
+  fromOccurredAt?: string;
+  toOccurredAt?: string;
 };
 
 export type RecentEventsRow = {
@@ -70,6 +73,12 @@ function buildRecentEventsQuery(params: RecentEventsParams): string {
   }
   if (params.callFilter === "conversation") {
     qs.set("callFilter", "conversation");
+  }
+  if (params.fromOccurredAt != null && params.fromOccurredAt.length > 0) {
+    qs.set("fromOccurredAt", params.fromOccurredAt);
+  }
+  if (params.toOccurredAt != null && params.toOccurredAt.length > 0) {
+    qs.set("toOccurredAt", params.toOccurredAt);
   }
   return qs.toString();
 }

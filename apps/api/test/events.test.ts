@@ -267,6 +267,113 @@ describe("GET /api/events/recent", () => {
     expect(body.rows).toHaveLength(10);
     expect(body.hasMore).toBe(true);
   });
+
+  const rangeFrom = "2026-04-01T00:00:00.000Z";
+  const rangeTo = "2026-04-30T23:59:59.999Z";
+
+  it("adds occurred_at range filter and binds after lookback when both range params set", async () => {
+    const { env, queries } = makeEnv([]);
+
+    const res = await eventsRoute.request(
+      `http://local/recent?limit=10&fromOccurredAt=${encodeURIComponent(rangeFrom)}&toOccurredAt=${encodeURIComponent(rangeTo)}`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(200);
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).toMatch(/datetime\(te\.occurred_at\) >= datetime\(\?\)/i);
+    expect(q?.sql).toMatch(/datetime\(te\.occurred_at\) <= datetime\(\?\)/i);
+    expect(q?.params).toEqual([...tailBind, rangeFrom, rangeTo, 11]);
+  });
+
+  it("binds range before conversation and cursor", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request(
+      `http://local/recent?limit=10&fromOccurredAt=${encodeURIComponent(rangeFrom)}&toOccurredAt=${encodeURIComponent(rangeTo)}&callFilter=conversation&beforeOccurredAt=2026-05-01T00:00:00.000Z&beforeId=42`,
+      {},
+      env,
+    );
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.params).toEqual([
+      ...tailBind,
+      rangeFrom,
+      rangeTo,
+      RECENT_EVENTS_CONVERSATION_MIN_SEC,
+      RECENT_EVENTS_CONVERSATION_MAX_SEC,
+      "2026-05-01T00:00:00.000Z",
+      "2026-05-01T00:00:00.000Z",
+      42,
+      11,
+    ]);
+  });
+
+  it("returns 400 when only fromOccurredAt is set", async () => {
+    const { env, queries } = makeEnv([]);
+
+    const res = await eventsRoute.request(
+      `http://local/recent?limit=10&fromOccurredAt=${encodeURIComponent(rangeFrom)}`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("occurred_at_range_incomplete");
+    expect(queries.length).toBe(0);
+  });
+
+  it("returns 400 when only toOccurredAt is set", async () => {
+    const { env, queries } = makeEnv([]);
+
+    const res = await eventsRoute.request(
+      `http://local/recent?limit=10&toOccurredAt=${encodeURIComponent(rangeTo)}`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(400);
+    expect(queries.length).toBe(0);
+  });
+
+  it("returns 400 when from is after to", async () => {
+    const { env } = makeEnv([]);
+
+    const res = await eventsRoute.request(
+      `http://local/recent?limit=10&fromOccurredAt=${encodeURIComponent(rangeTo)}&toOccurredAt=${encodeURIComponent(rangeFrom)}`,
+      {},
+      env,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("occurred_at_range_inverted");
+  });
+
+  it("returns 400 when range span exceeds max days", async () => {
+    const { env } = makeEnv([]);
+
+    const res = await eventsRoute.request(
+      "http://local/recent?limit=10&fromOccurredAt=2020-01-01T00:00:00.000Z&toOccurredAt=2022-06-01T00:00:00.000Z",
+      {},
+      env,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("occurred_at_range_too_large");
+  });
+
+  it("returns 400 for non-ISO occurred_at values", async () => {
+    const { env } = makeEnv([]);
+
+    const res = await eventsRoute.request(
+      "http://local/recent?limit=10&fromOccurredAt=not-a-date&toOccurredAt=2026-05-01T00:00:00.000Z",
+      {},
+      env,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("invalid_occurred_at_range");
+  });
 });
 
 describe("capRecentEventTranscript", () => {

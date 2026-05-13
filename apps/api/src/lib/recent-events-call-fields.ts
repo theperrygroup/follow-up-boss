@@ -8,6 +8,9 @@
  */
 export const RECENT_EVENTS_CALL_LOOKBACK_DAYS = 14;
 
+/** Max `toOccurredAt − fromOccurredAt` span for `GET /api/events/recent` date-range filter (Worker guard). */
+export const RECENT_EVENTS_MAX_RANGE_DAYS = 366;
+
 /**
  * Live activity “conversation” filter: outbound talk time in [min, max) seconds
  * (matches orange + green auditor bands in the SPA; excludes 5m+ orange).

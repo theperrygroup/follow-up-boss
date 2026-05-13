@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — Live activity: Historical subtab + date range)
+
+- **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) optional **`fromOccurredAt`** + **`toOccurredAt`** (both required together) filter **`tag_events.occurred_at`** via **`datetime(?)`** bounds; max span **`RECENT_EVENTS_MAX_RANGE_DAYS`** (**366**) in [`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts); **`400`** errors **`occurred_at_range_incomplete`**, **`invalid_occurred_at_range`**, **`occurred_at_range_inverted`**, **`occurred_at_range_too_large`**. Binds range **before** conversation + cursor predicates. Vitest [`events.test.ts`](apps/api/test/events.test.ts).
+- **Web:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — **Live** | **Historical** subtabs; historical presets (Today … 90d), **`datetime-local`** + **Load range**, no polling; infinite scroll + conversation filter pass range on every fetch. [`api.ts`](apps/web/src/lib/api.ts) **`RecentEventsParams`**. [`LiveFeed.test.tsx`](apps/web/src/components/LiveFeed.test.tsx).
+- **Checks:** **`npm run typecheck`**; API Vitest **392**; web **24**.
+
 ## Note (2026-05-13 — ISA dashboard: pipeline chips, comm volume, LiveFeed tooltip, 90s conversation filter)
 
 - **Pipeline:** [`GET /api/stats/isa-pipeline-snapshot`](apps/api/src/routes/stats.ts) optional **`isaIds`**; [`computeIsaPipelineSnapshot`](apps/api/src/services/isa-pipeline-snapshot.ts) filters assignee rows + totals; [`IsaPipelineSnapshot.tsx`](apps/web/src/components/IsaPipelineSnapshot.tsx) refetches on chip key; footer notes point-in-time vs KPI range.

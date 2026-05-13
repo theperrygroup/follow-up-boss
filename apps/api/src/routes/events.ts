@@ -5,6 +5,7 @@ import {
   RECENT_EVENTS_CALL_LOOKBACK_DAYS,
   RECENT_EVENTS_CONVERSATION_MAX_SEC,
   RECENT_EVENTS_CONVERSATION_MIN_SEC,
+  RECENT_EVENTS_MAX_RANGE_DAYS,
   capRecentEventTranscript,
 } from "../lib/recent-events-call-fields.js";
 
@@ -32,10 +33,54 @@ const SQL_CALL_RECORDING = `COALESCE(
 
 const SQL_EFFECTIVE_DURATION = "COALESCE(c_isa.duration_sec, c_any.duration_sec)";
 
+const SQL_TE_OCCURRED_RANGE = `datetime(te.occurred_at) >= datetime(?) AND datetime(te.occurred_at) <= datetime(?)`;
+
+function parseRecentEventsRange(
+  fromRaw: string,
+  toRaw: string,
+):
+  | { ok: true; fromOccurredAt: string; toOccurredAt: string }
+  | { ok: false; error: string } {
+  const fromOccurredAt = fromRaw.trim();
+  const toOccurredAt = toRaw.trim();
+  const fromMs = Date.parse(fromOccurredAt);
+  const toMs = Date.parse(toOccurredAt);
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) {
+    return { ok: false, error: "invalid_occurred_at_range" };
+  }
+  if (fromMs > toMs) {
+    return { ok: false, error: "occurred_at_range_inverted" };
+  }
+  const maxSpanMs = RECENT_EVENTS_MAX_RANGE_DAYS * 86_400_000;
+  if (toMs - fromMs > maxSpanMs) {
+    return { ok: false, error: "occurred_at_range_too_large" };
+  }
+  return { ok: true, fromOccurredAt, toOccurredAt };
+}
+
 eventsRoute.get("/recent", async (c) => {
   const url = new URL(c.req.url);
   const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 200);
   const fetchLimit = limit + 1;
+
+  const fromOccurredAtRaw = url.searchParams.get("fromOccurredAt");
+  const toOccurredAtRaw = url.searchParams.get("toOccurredAt");
+  const fromOccurredAtParam =
+    fromOccurredAtRaw != null && fromOccurredAtRaw.length > 0 ? fromOccurredAtRaw : "";
+  const toOccurredAtParam =
+    toOccurredAtRaw != null && toOccurredAtRaw.length > 0 ? toOccurredAtRaw : "";
+  const hasAnyRangeParam = fromOccurredAtParam.length > 0 || toOccurredAtParam.length > 0;
+  let occurredRange: { from: string; to: string } | null = null;
+  if (hasAnyRangeParam) {
+    if (fromOccurredAtParam.length === 0 || toOccurredAtParam.length === 0) {
+      return c.json({ error: "occurred_at_range_incomplete" }, 400);
+    }
+    const parsed = parseRecentEventsRange(fromOccurredAtParam, toOccurredAtParam);
+    if (!parsed.ok) {
+      return c.json({ error: parsed.error }, 400);
+    }
+    occurredRange = { from: parsed.fromOccurredAt, to: parsed.toOccurredAt };
+  }
 
   const beforeOccurredAt = (url.searchParams.get("beforeOccurredAt") ?? "").trim();
   const beforeIdRaw = url.searchParams.get("beforeId");
@@ -53,6 +98,11 @@ eventsRoute.get("/recent", async (c) => {
 
   const whereParts: string[] = [];
   const bindAfterLookback: unknown[] = [];
+
+  if (occurredRange) {
+    whereParts.push(SQL_TE_OCCURRED_RANGE);
+    bindAfterLookback.push(occurredRange.from, occurredRange.to);
+  }
 
   if (conversationFilter) {
     whereParts.push(

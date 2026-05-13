@@ -7,6 +7,12 @@ import {
 } from "react";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
 import { api, type RecentEventsRow } from "../lib/api.js";
+import {
+  endOfTodayLocal,
+  inputValueToIso,
+  localToInputValue,
+  startOfTodayLocal,
+} from "../lib/dates.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { fubLeadUrl } from "../lib/fub.js";
 import { FubLeadLink } from "./FubLeadLink.js";
@@ -22,6 +28,10 @@ const RECENT_TAG_STATE_HELP =
   `the latest dial to that lead in the last ${OUTBOUND_CALL_LOOKBACK_LABEL} (preferring the ISA on the row ` +
   "when known). Recording links may require an active Follow Up Boss browser session. Scroll the list to load " +
   "older rows when available.";
+
+const HISTORICAL_RANGE_NOTE =
+  "Historical filters rows by when that tag state last changed in the window. Outbound badges still use the latest dial in the rolling " +
+  `${OUTBOUND_CALL_LOOKBACK_LABEL} from now (not tied to the window dates).`;
 
 /**
  * Outbound talk-time badge colors (auditor buckets).
@@ -109,6 +119,136 @@ function mergeDisplayRows(head: RecentEventsRow[], tail: RecentEventsRow[]): Rec
   return out;
 }
 
+function rollingDaysDraft(daysMinusOne: number): { fromIso: string; toIso: string } {
+  const end = endOfTodayLocal();
+  const start = new Date(end);
+  start.setDate(start.getDate() - daysMinusOne);
+  start.setHours(0, 0, 0, 0);
+  return { fromIso: start.toISOString(), toIso: end.toISOString() };
+}
+
+const HISTORICAL_PRESETS: Array<{ id: string; label: string; build: () => { fromIso: string; toIso: string } }> = [
+  {
+    id: "today",
+    label: "Today",
+    build: () => ({
+      fromIso: startOfTodayLocal().toISOString(),
+      toIso: endOfTodayLocal().toISOString(),
+    }),
+  },
+  {
+    id: "yesterday",
+    label: "Yesterday",
+    build: () => {
+      const start = startOfTodayLocal();
+      start.setDate(start.getDate() - 1);
+      const end = new Date(start);
+      end.setHours(23, 59, 59, 999);
+      return { fromIso: start.toISOString(), toIso: end.toISOString() };
+    },
+  },
+  { id: "7d", label: "7 days", build: () => rollingDaysDraft(6) },
+  { id: "30d", label: "30 days", build: () => rollingDaysDraft(29) },
+  { id: "90d", label: "90 days", build: () => rollingDaysDraft(89) },
+];
+
+function formatRangeSummary(fromIso: string, toIso: string): string {
+  const a = new Date(fromIso);
+  const b = new Date(toIso);
+  return `${a.toLocaleString()} — ${b.toLocaleString()}`;
+}
+
+function LiveFeedEventRow({ r }: { r: RecentEventsRow }) {
+  const primaryHref = r.lead_url ?? fubLeadUrl(r.fub_person_id);
+  const badge = outboundCallBadge(r.last_outbound_fub_call_id, r.last_outbound_duration_seconds);
+  const transcript = r.last_outbound_transcript?.trim() ?? "";
+  const hasTranscript = transcript.length > 0;
+  const callTs =
+    r.last_outbound_called_at != null && r.last_outbound_called_at.length > 0
+      ? new Date(r.last_outbound_called_at).toLocaleString()
+      : null;
+  const rec = r.last_outbound_recording_url?.trim();
+  return (
+    <li className="rounded-lg border border-slate-800 bg-slate-950/80 px-3 py-2 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <span
+          className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
+          style={{
+            backgroundColor: `${TAG_COLORS[r.tag]}20`,
+            color: TAG_COLORS[r.tag],
+          }}
+        >
+          {TAG_LABELS[r.tag]}
+        </span>
+        <span className="text-xs text-slate-500">{new Date(r.occurred_at).toLocaleString()}</span>
+      </div>
+      <p className="mt-1 text-slate-200">
+        <span className="font-medium">{r.isa_name ?? `User #${r.isa_user_id ?? "?"}`}</span> touched lead{" "}
+        <a
+          className="text-sky-400 underline-offset-2 hover:underline"
+          href={primaryHref}
+          target="_blank"
+          rel="noreferrer"
+        >
+          {r.lead_phone ?? r.lead_email ?? `#${r.fub_person_id}`}
+        </a>
+        <FubLeadLink fubPersonId={r.fub_person_id} />
+        {r.lead_source ? ` · ${r.lead_source}` : ""}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2 text-xs">
+        <span
+          className={`inline-flex items-center rounded border px-2 py-0.5 font-mono tabular-nums ${badge.className}`}
+          title="Outbound call talk time (latest in lookback window)"
+        >
+          {badge.label}
+        </span>
+        {callTs != null ? (
+          <span className="text-slate-500" title="When that outbound call started">
+            Call {callTs}
+          </span>
+        ) : null}
+        {rec ? (
+          <a
+            className="font-medium text-sky-400 underline-offset-2 hover:underline"
+            href={rec}
+            target="_blank"
+            rel="noreferrer"
+            title="Opens FUB-hosted recording; may require login"
+          >
+            Recording
+          </a>
+        ) : r.last_outbound_fub_call_id != null ? (
+          <span className="text-slate-600">No recording URL</span>
+        ) : null}
+      </div>
+      {hasTranscript ? (
+        <details className="mt-2 text-xs text-slate-400">
+          <summary className="cursor-pointer select-none text-slate-400 hover:text-slate-300">
+            Full transcript
+          </summary>
+          <div className="mt-2 space-y-2">
+            <button
+              type="button"
+              className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              onClick={() =>
+                downloadTranscriptFile(
+                  transcript,
+                  `lead-${r.fub_person_id}-call-${r.last_outbound_fub_call_id ?? "unknown"}`,
+                )
+              }
+            >
+              Download .txt
+            </button>
+            <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950/90 p-2 text-[11px] leading-relaxed text-slate-300">
+              {transcript}
+            </pre>
+          </div>
+        </details>
+      ) : null}
+    </li>
+  );
+}
+
 export type LiveFeedVariant = "panel" | "hud";
 
 export interface LiveFeedProps {
@@ -118,10 +258,19 @@ export interface LiveFeedProps {
   limit?: number;
 }
 
+type FeedTab = "live" | "historical";
+
 const POLL_MS = 8000;
 
 export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps) {
   const pageSize = limitProp ?? (variant === "hud" ? 64 : 30);
+  const [feedTab, setFeedTab] = useState<FeedTab>("live");
+
+  const defaultDraft = useMemo(() => rollingDaysDraft(6), []);
+  const [fromInput, setFromInput] = useState(() => localToInputValue(new Date(defaultDraft.fromIso)));
+  const [toInput, setToInput] = useState(() => localToInputValue(new Date(defaultDraft.toIso)));
+  const [committedRange, setCommittedRange] = useState<{ fromIso: string; toIso: string } | null>(null);
+
   const [headRows, setHeadRows] = useState<RecentEventsRow[]>([]);
   const [tailRows, setTailRows] = useState<RecentEventsRow[]>([]);
   const [page0HasMore, setPage0HasMore] = useState(false);
@@ -143,20 +292,36 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const loadingMoreRef = useRef(false);
 
   const scrollStateRef = useRef({
+    feedTab,
     canLoadMore,
     displayRows,
     conversationOnly,
     pageSize,
+    historicalRange: committedRange,
   });
-  scrollStateRef.current = { canLoadMore, displayRows, conversationOnly, pageSize };
+  scrollStateRef.current = {
+    feedTab,
+    canLoadMore,
+    displayRows,
+    conversationOnly,
+    pageSize,
+    historicalRange: committedRange,
+  };
 
   const loadMore = useCallback(async () => {
     if (loadingMoreRef.current) return;
-    const { canLoadMore: more, displayRows: rows, conversationOnly: conv, pageSize: ps } =
-      scrollStateRef.current;
+    const {
+      canLoadMore: more,
+      displayRows: rows,
+      conversationOnly: conv,
+      pageSize: ps,
+      feedTab: tab,
+      historicalRange,
+    } = scrollStateRef.current;
     if (!more) return;
     const last = rows[rows.length - 1];
     if (!last) return;
+    if (tab === "historical" && historicalRange == null) return;
 
     loadingMoreRef.current = true;
     setLoadingMore(true);
@@ -166,6 +331,12 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
         beforeOccurredAt: last.occurred_at,
         beforeId: last.id,
         ...(conv ? { callFilter: "conversation" as const } : {}),
+        ...(tab === "historical" && historicalRange != null
+          ? {
+              fromOccurredAt: historicalRange.fromIso,
+              toOccurredAt: historicalRange.toIso,
+            }
+          : {}),
       });
       setTailRows((prev) => {
         const ids = new Set(prev.map((x) => x.id));
@@ -183,10 +354,12 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   }, []);
 
   useEffect(() => {
+    if (feedTab !== "live") return;
     let cancelled = false;
     let timer: number | undefined;
     setTailRows([]);
     setLastAppendHasMore(false);
+    setLoading(true);
 
     const tick = async () => {
       try {
@@ -217,7 +390,47 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [pageSize, conversationOnly]);
+  }, [feedTab, pageSize, conversationOnly]);
+
+  useEffect(() => {
+    if (feedTab !== "historical") return;
+    if (committedRange == null) {
+      setLoading(false);
+      setHeadRows([]);
+      setTailRows([]);
+      setPage0HasMore(false);
+      setLastAppendHasMore(false);
+      return;
+    }
+    let cancelled = false;
+    setTailRows([]);
+    setLastAppendHasMore(false);
+    setLoading(true);
+
+    void (async () => {
+      try {
+        const r = await api.recentEvents({
+          limit: pageSize,
+          fromOccurredAt: committedRange.fromIso,
+          toOccurredAt: committedRange.toIso,
+          ...(conversationOnly ? { callFilter: "conversation" as const } : {}),
+        });
+        if (!cancelled) {
+          setHeadRows(r.rows);
+          setPage0HasMore(r.hasMore);
+          setError(null);
+        }
+      } catch (err) {
+        if (!cancelled) setError(getErrorMessage(err));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [feedTab, committedRange, pageSize, conversationOnly]);
 
   useEffect(() => {
     const root = listRef.current;
@@ -238,7 +451,30 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     return () => {
       io.disconnect();
     };
-  }, [loadMore, conversationOnly, pageSize, loading, canLoadMore]);
+  }, [loadMore, conversationOnly, pageSize, loading, canLoadMore, feedTab, committedRange]);
+
+  const applyHistoricalPreset = (build: () => { fromIso: string; toIso: string }) => {
+    const { fromIso, toIso } = build();
+    setFromInput(localToInputValue(new Date(fromIso)));
+    setToInput(localToInputValue(new Date(toIso)));
+    setCommittedRange({ fromIso, toIso });
+    setError(null);
+  };
+
+  const loadHistoricalFromInputs = () => {
+    try {
+      const fromIso = inputValueToIso(fromInput);
+      const toIso = inputValueToIso(toInput);
+      if (new Date(fromIso).getTime() > new Date(toIso).getTime()) {
+        setError("Start must be before end.");
+        return;
+      }
+      setError(null);
+      setCommittedRange({ fromIso, toIso });
+    } catch {
+      setError("Invalid date values.");
+    }
+  };
 
   const title =
     variant === "hud" ? (
@@ -254,19 +490,112 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const listMaxClass =
     variant === "hud" ? "max-h-[min(85vh,56rem)]" : "max-h-96";
 
+  const tooltipBody = RECENT_TAG_STATE_HELP;
+
+  const emptyMessage =
+    feedTab === "historical" && committedRange == null
+      ? "Pick a preset or set the range below, then Load range."
+      : feedTab === "historical"
+        ? "No events in this window."
+        : "No events yet.";
+
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0 flex flex-wrap items-center gap-2">
-          {title}
-          <PlainInfoTooltip
-            label={
-              variant === "hud" ? "About live activity" : "About recent tag state changes"
-            }
-            body={RECENT_TAG_STATE_HELP}
-          />
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0 flex flex-wrap items-center gap-2">
+            {title}
+            <PlainInfoTooltip
+              label={variant === "hud" ? "About live activity" : "About recent tag state changes"}
+              body={tooltipBody}
+            />
+          </div>
+          <div
+            className="inline-flex shrink-0 rounded-full border border-slate-700/90 bg-slate-950/80 p-0.5 shadow-inner shadow-black/30 ring-1 ring-white/5"
+            role="tablist"
+            aria-label="Feed mode"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedTab === "live"}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                feedTab === "live"
+                  ? "bg-gradient-to-b from-emerald-500/25 to-emerald-600/15 text-emerald-100 shadow-sm ring-1 ring-emerald-500/40"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+              onClick={() => setFeedTab("live")}
+            >
+              Live
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedTab === "historical"}
+              className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+                feedTab === "historical"
+                  ? "bg-gradient-to-b from-sky-500/25 to-sky-600/15 text-sky-100 shadow-sm ring-1 ring-sky-500/40"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+              onClick={() => setFeedTab("historical")}
+            >
+              Historical
+            </button>
+          </div>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-2 sm:flex-row sm:items-center">
+
+        {feedTab === "historical" ? (
+          <div className="rounded-lg border border-slate-800/90 bg-gradient-to-br from-slate-950/90 via-slate-900/60 to-slate-950/80 p-3 shadow-inner shadow-black/20 ring-1 ring-slate-700/40">
+            <p className="mb-2 text-[11px] leading-snug text-slate-500">{HISTORICAL_RANGE_NOTE}</p>
+            <div className="flex flex-wrap gap-2">
+              {HISTORICAL_PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className="rounded-full border border-slate-600/80 bg-slate-900/90 px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:border-sky-500/50 hover:bg-slate-800 hover:text-sky-100"
+                  onClick={() => applyHistoricalPreset(p.build)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
+              <label className="flex min-w-[10rem] flex-1 flex-col gap-1 text-[11px] text-slate-500">
+                From
+                <input
+                  type="datetime-local"
+                  className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 focus:border-sky-500/60 focus:outline-none focus:ring-1 focus:ring-sky-500/30"
+                  value={fromInput}
+                  onChange={(e) => setFromInput(e.target.value)}
+                />
+              </label>
+              <label className="flex min-w-[10rem] flex-1 flex-col gap-1 text-[11px] text-slate-500">
+                To
+                <input
+                  type="datetime-local"
+                  className="rounded-md border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-slate-200 focus:border-sky-500/60 focus:outline-none focus:ring-1 focus:ring-sky-500/30"
+                  value={toInput}
+                  onChange={(e) => setToInput(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="rounded-lg bg-gradient-to-b from-sky-600 to-sky-700 px-4 py-2 text-xs font-semibold text-white shadow-md shadow-sky-900/40 ring-1 ring-sky-400/30 transition hover:from-sky-500 hover:to-sky-600"
+                onClick={() => loadHistoricalFromInputs()}
+              >
+                Load range
+              </button>
+            </div>
+            {committedRange != null ? (
+              <p className="mt-2 text-xs font-medium text-slate-400">
+                Showing{" "}
+                <span className="text-slate-200">{formatRangeSummary(committedRange.fromIso, committedRange.toIso)}</span>
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
             <input
               type="checkbox"
@@ -278,12 +607,17 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
               90s–5 min outbound only
             </span>
           </label>
-          <span className="flex items-center gap-2 text-xs text-slate-500">
-            <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-            polling every 8s
-          </span>
+          {feedTab === "live" ? (
+            <span className="flex items-center gap-2 text-xs text-slate-500">
+              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+              polling every 8s
+            </span>
+          ) : (
+            <span className="text-xs text-slate-500">Loads on demand (no polling)</span>
+          )}
         </div>
       </div>
+
       {error && (
         <p className="mt-2 rounded bg-red-900/40 px-2 py-1 text-xs text-red-300">{error}</p>
       )}
@@ -296,109 +630,10 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
             Loading…
           </li>
         )}
-        {!loading &&
-          displayRows.map((r) => {
-            const primaryHref = r.lead_url ?? fubLeadUrl(r.fub_person_id);
-            const badge = outboundCallBadge(
-              r.last_outbound_fub_call_id,
-              r.last_outbound_duration_seconds,
-            );
-            const transcript = r.last_outbound_transcript?.trim() ?? "";
-            const hasTranscript = transcript.length > 0;
-            const callTs =
-              r.last_outbound_called_at != null && r.last_outbound_called_at.length > 0
-                ? new Date(r.last_outbound_called_at).toLocaleString()
-                : null;
-            const rec = r.last_outbound_recording_url?.trim();
-            return (
-              <li
-                key={r.id}
-                className="rounded-lg border border-slate-800 bg-slate-950/80 px-3 py-2 text-sm"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
-                    style={{
-                      backgroundColor: `${TAG_COLORS[r.tag]}20`,
-                      color: TAG_COLORS[r.tag],
-                    }}
-                  >
-                    {TAG_LABELS[r.tag]}
-                  </span>
-                  <span className="text-xs text-slate-500">
-                    {new Date(r.occurred_at).toLocaleString()}
-                  </span>
-                </div>
-                <p className="mt-1 text-slate-200">
-                  <span className="font-medium">{r.isa_name ?? `User #${r.isa_user_id ?? "?"}`}</span>{" "}
-                  touched lead{" "}
-                  <a
-                    className="text-sky-400 underline-offset-2 hover:underline"
-                    href={primaryHref}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {r.lead_phone ?? r.lead_email ?? `#${r.fub_person_id}`}
-                  </a>
-                  <FubLeadLink fubPersonId={r.fub_person_id} />
-                  {r.lead_source ? ` · ${r.lead_source}` : ""}
-                </p>
-                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2 text-xs">
-                  <span
-                    className={`inline-flex items-center rounded border px-2 py-0.5 font-mono tabular-nums ${badge.className}`}
-                    title="Outbound call talk time (latest in lookback window)"
-                  >
-                    {badge.label}
-                  </span>
-                  {callTs != null ? (
-                    <span className="text-slate-500" title="When that outbound call started">
-                      Call {callTs}
-                    </span>
-                  ) : null}
-                  {rec ? (
-                    <a
-                      className="font-medium text-sky-400 underline-offset-2 hover:underline"
-                      href={rec}
-                      target="_blank"
-                      rel="noreferrer"
-                      title="Opens FUB-hosted recording; may require login"
-                    >
-                      Recording
-                    </a>
-                  ) : r.last_outbound_fub_call_id != null ? (
-                    <span className="text-slate-600">No recording URL</span>
-                  ) : null}
-                </div>
-                {hasTranscript ? (
-                  <details className="mt-2 text-xs text-slate-400">
-                    <summary className="cursor-pointer select-none text-slate-400 hover:text-slate-300">
-                      Full transcript
-                    </summary>
-                    <div className="mt-2 space-y-2">
-                      <button
-                        type="button"
-                        className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
-                        onClick={() =>
-                          downloadTranscriptFile(
-                            transcript,
-                            `lead-${r.fub_person_id}-call-${r.last_outbound_fub_call_id ?? "unknown"}`,
-                          )
-                        }
-                      >
-                        Download .txt
-                      </button>
-                      <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950/90 p-2 text-[11px] leading-relaxed text-slate-300">
-                        {transcript}
-                      </pre>
-                    </div>
-                  </details>
-                ) : null}
-              </li>
-            );
-          })}
+        {!loading && displayRows.map((r) => <LiveFeedEventRow key={r.id} r={r} />)}
         {!loading && displayRows.length === 0 && (
           <li className="rounded-lg border border-dashed border-slate-800 px-3 py-6 text-center text-sm text-slate-500">
-            No events yet.
+            {emptyMessage}
           </li>
         )}
         {!loading && canLoadMore ? (

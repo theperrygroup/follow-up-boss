@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Live activity — Historical subtab + `occurred_at` range query
+
+**Decided:** **`GET /api/events/recent`** accepts optional **`fromOccurredAt`** and **`toOccurredAt`** (ISO timestamps; **both required** when either is present, else **`400 occurred_at_range_incomplete`**). When set, the Worker adds **`datetime(te.occurred_at) >= datetime(?) AND datetime(te.occurred_at) <= datetime(?)`** with **`Date.parse`** validation, **`from <= to`**, and a hard cap **`RECENT_EVENTS_MAX_RANGE_DAYS` (366)** (**`400 occurred_at_range_too_large`** if exceeded). Range binds are applied **after** the two outbound-call lookback binds and **before** optional conversation-duration and cursor predicates so placeholder order stays stable. **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** adds **Live** vs **Historical** subtabs: historical uses presets + **`datetime-local`** + **Load range**, no 8s polling, reuses scroll paging and **`callFilter=conversation`** with the same endpoint. Outbound call columns remain **rolling 14d from “now”** (unchanged); only **`tag_events.occurred_at`** is windowed for historical browsing.
+
+**Reason:** Operators need to jump to older **`tag_events`** windows without paging backward from the head of the live stream.
+
+**Rejected alternatives:** Separate `/api/events/historical` route (duplicate handler surface); unbounded ranges (Worker abuse).
+
+**Do not suggest:** Widening the outbound-call join to the UI date window without an explicit product + performance decision.
+
+---
+
 ### 2026-05-13: Live activity — active ISA roster only
 
 **Decided:** **`GET /api/events/recent`** uses **`INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1`** (replacing **`LEFT JOIN isas`** with no active gate). **`tag_events`** rows whose assignee is not on the curated active roster (or has **`isa_user_id` NULL**) are excluded so the wall matches KPI/leaderboard ISA scope.
