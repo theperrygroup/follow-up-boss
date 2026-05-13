@@ -45,7 +45,7 @@ dev = [
 ]
 mcp = [
     "fastmcp>=0.1.0",
-    "pydantic>=2.0.0",
+    "pydantic>=2.13.4",
     "uvloop>=0.22.1",
 ]
 
