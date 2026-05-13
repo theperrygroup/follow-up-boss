@@ -2,11 +2,22 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — Cloudflare deploy: live activity API + SPA)
+
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`999a98d7-0296-4bc2-84cc-5d6574d1221e`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**. No new D1 migration (events query only).
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://51cfc0b0.fub-isa-web.pages.dev`** (production custom domain **`https://isa-web.theperry.group`** same project).
+
+## Note (2026-05-13 — Live activity: outbound call duration, recording, transcript)
+
+- **API:** [`GET /api/events/recent`](apps/api/src/routes/events.ts) — **`last_outbound_fub_call_id`**, **`last_outbound_called_at`**, **`last_outbound_duration_seconds`**, **`last_outbound_recording_url`**, **`last_outbound_transcript`** (14d outbound window; ISA-preferring join + **`json_extract`** transcript paths; **48k** cap via [`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts)). Vitest [`events.test.ts`](apps/api/test/events.test.ts).
+- **UI:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — duration badge color buckets, call timestamp, **Recording** link, **Full transcript** `<details>` + download; [`api.ts`](apps/web/src/lib/api.ts) types.
+- **Checks:** **`npm run typecheck`**; API Vitest **371**; web **20**.
+
 ## Note (2026-05-13 — Manager View: Source performance chart)
 
 - **API:** `GET /api/manager/sources` rows now include **`talk_time_seconds`**, **`unique_leads_dialed`**, **`conversation_rate`**, and **`transfer_rate`** (four decimal places); two extra D1 aggregates merged with existing dial / conversation / transfer groupings ([`apps/api/src/routes/manager.ts`](apps/api/src/routes/manager.ts)).
 - **UI:** [`ManagerDashboard.tsx`](apps/web/src/pages/ManagerDashboard.tsx) — removed per-dot source text; rich hover tooltip; axis labels and window caption; median **ReferenceLine**s on dials and transfers; **log** X-axis when max/min positive dials ratio exceeds **50** (plot uses **`dialsPlot`** = `max(1, dials)` only for positioning under log); dot fill from transfer rate with **neutral slate** when **`dials < 5`**.
-- **Tests:** [`apps/api/test/manager-sources.test.ts`](apps/api/test/manager-sources.test.ts). **`npm run typecheck`**; API Vitest **367**; web Vitest **20**.
+- **Tests:** [`apps/api/test/manager-sources.test.ts`](apps/api/test/manager-sources.test.ts). **`npm run typecheck`**; API Vitest **371**; web Vitest **20**.
 
 ## Note (2026-05-12 — Vite ESM config: `import.meta.dirname`)
 

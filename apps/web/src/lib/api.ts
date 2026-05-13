@@ -255,6 +255,11 @@ export const api = {
       lead_email: string | null;
       lead_source: string | null;
       lead_url: string | null;
+      last_outbound_fub_call_id: number | null;
+      last_outbound_called_at: string | null;
+      last_outbound_duration_seconds: number | null;
+      last_outbound_recording_url: string | null;
+      last_outbound_transcript: string | null;
     }>;
   }> {
     return get(`/api/events/recent?limit=${limit}`);

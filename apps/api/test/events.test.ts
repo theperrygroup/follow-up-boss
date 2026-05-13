@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env.js";
+import {
+  RECENT_EVENTS_TRANSCRIPT_MAX_CHARS,
+  capRecentEventTranscript,
+} from "../src/lib/recent-events-call-fields.js";
 import { eventsRoute } from "../src/routes/events.js";
 
 interface QueryCapture {
@@ -33,6 +37,8 @@ function makeEnv(sampleRows: Record<string, unknown>[]) {
 }
 
 describe("GET /api/events/recent", () => {
+  const tailBind = ["-14 days", "-14 days"] as const;
+
   it("returns enriched rows from tag_events", async () => {
     const rows = [
       {
@@ -46,6 +52,11 @@ describe("GET /api/events/recent", () => {
         lead_email: null,
         lead_source: "Zillow",
         lead_url: "https://example.com/lead",
+        last_outbound_fub_call_id: null,
+        last_outbound_called_at: null,
+        last_outbound_duration_seconds: null,
+        last_outbound_recording_url: null,
+        last_outbound_transcript: null,
       },
     ];
     const { env } = makeEnv(rows);
@@ -56,6 +67,38 @@ describe("GET /api/events/recent", () => {
     expect(body.rows).toEqual(rows);
   });
 
+  it("truncates oversized transcript in the JSON response", async () => {
+    const long = "x".repeat(RECENT_EVENTS_TRANSCRIPT_MAX_CHARS + 500);
+    const rows = [
+      {
+        id: 1,
+        tag: "ISA-VIEWED",
+        fub_person_id: 200,
+        isa_user_id: 1,
+        occurred_at: "2026-05-01T00:00:00.000Z",
+        isa_name: null,
+        lead_phone: null,
+        lead_email: null,
+        lead_source: null,
+        lead_url: null,
+        last_outbound_fub_call_id: 900,
+        last_outbound_called_at: "2026-04-30T12:00:00.000Z",
+        last_outbound_duration_seconds: 45,
+        last_outbound_recording_url: null,
+        last_outbound_transcript: long,
+      },
+    ];
+    const { env } = makeEnv(rows);
+
+    const res = await eventsRoute.request("http://local/recent?limit=10", {}, env);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { rows: Array<{ last_outbound_transcript: string | null }> };
+    const t = body.rows[0]?.last_outbound_transcript;
+    expect(t).toBeTruthy();
+    expect(t!.length).toBeLessThanOrEqual(RECENT_EVENTS_TRANSCRIPT_MAX_CHARS + 40);
+    expect(t).toContain("truncated for API");
+  });
+
   it("uses default limit 50 when limit is omitted", async () => {
     const { env, queries } = makeEnv([]);
 
@@ -63,7 +106,7 @@ describe("GET /api/events/recent", () => {
     expect(res.status).toBe(200);
 
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
-    expect(q?.params).toEqual([50]);
+    expect(q?.params).toEqual([...tailBind, 50]);
   });
 
   it("caps limit at 200", async () => {
@@ -73,7 +116,7 @@ describe("GET /api/events/recent", () => {
     expect(res.status).toBe(200);
 
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
-    expect(q?.params).toEqual([200]);
+    expect(q?.params).toEqual([...tailBind, 200]);
   });
 
   it("falls back to 50 for invalid limit", async () => {
@@ -83,7 +126,7 @@ describe("GET /api/events/recent", () => {
     expect(res.status).toBe(200);
 
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
-    expect(q?.params).toEqual([50]);
+    expect(q?.params).toEqual([...tailBind, 50]);
   });
 
   it("orders by occurred_at desc then id desc for stable paging", async () => {
@@ -93,5 +136,29 @@ describe("GET /api/events/recent", () => {
 
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
     expect(q?.sql).toMatch(/ORDER BY te\.occurred_at DESC,\s*te\.id DESC/i);
+  });
+
+  it("joins ranked outbound calls with a recency window", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request("http://local/recent?limit=10", {}, env);
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).toMatch(/ROW_NUMBER\(\)/i);
+    expect(q?.sql).toMatch(/datetime\('now', \?\)/i);
+    expect(q?.params).toEqual([...tailBind, 10]);
+  });
+});
+
+describe("capRecentEventTranscript", () => {
+  it("returns null for non-strings and empty strings", () => {
+    expect(capRecentEventTranscript(null)).toBeNull();
+    expect(capRecentEventTranscript(undefined)).toBeNull();
+    expect(capRecentEventTranscript(1)).toBeNull();
+    expect(capRecentEventTranscript("")).toBeNull();
+  });
+
+  it("returns short text unchanged", () => {
+    expect(capRecentEventTranscript("hello")).toBe("hello");
   });
 });

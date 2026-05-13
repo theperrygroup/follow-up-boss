@@ -6,6 +6,72 @@ import { getErrorMessage } from "../lib/errors.js";
 import { fubLeadUrl } from "../lib/fub.js";
 import { FubLeadLink } from "./FubLeadLink.js";
 
+/** Matches `RECENT_EVENTS_CALL_LOOKBACK_DAYS` in the API (outbound call join window). */
+const OUTBOUND_CALL_LOOKBACK_LABEL = "14d";
+
+function formatCallDurationMmSs(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${r.toString().padStart(2, "0")}`;
+}
+
+/**
+ * Auditor color buckets: under 60s red, 60–120 yellow, 120s–3m orange, 3–5m green, over 5m orange.
+ * No qualifying outbound in the API window: neutral. Zero-duration outbound: red.
+ */
+function outboundCallBadge(
+  lastCallId: number | null,
+  durationSeconds: number | null,
+): { label: string; className: string } {
+  if (lastCallId == null) {
+    return {
+      label: `No outbound (${OUTBOUND_CALL_LOOKBACK_LABEL})`,
+      className: "border-slate-600 bg-slate-900/80 text-slate-500",
+    };
+  }
+  const d = Math.max(0, Math.floor(durationSeconds ?? 0));
+  const label = formatCallDurationMmSs(d);
+  if (d < 60) {
+    return {
+      label,
+      className: "border-red-600/70 bg-red-950/50 text-red-300",
+    };
+  }
+  if (d < 120) {
+    return {
+      label,
+      className: "border-amber-500/60 bg-amber-950/40 text-amber-200",
+    };
+  }
+  if (d < 180) {
+    return {
+      label,
+      className: "border-orange-500/60 bg-orange-950/35 text-orange-200",
+    };
+  }
+  if (d < 300) {
+    return {
+      label,
+      className: "border-emerald-600/60 bg-emerald-950/40 text-emerald-200",
+    };
+  }
+  return {
+    label,
+    className: "border-orange-500/60 bg-orange-950/35 text-orange-200",
+  };
+}
+
+function downloadTranscriptFile(text: string, baseName: string): void {
+  const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${baseName}-transcript.txt`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 interface Row {
   id: number;
   tag: IsaTag;
@@ -17,6 +83,11 @@ interface Row {
   lead_email: string | null;
   lead_source: string | null;
   lead_url: string | null;
+  last_outbound_fub_call_id: number | null;
+  last_outbound_called_at: string | null;
+  last_outbound_duration_seconds: number | null;
+  last_outbound_recording_url: string | null;
+  last_outbound_transcript: string | null;
 }
 
 export type LiveFeedVariant = "panel" | "hud";
@@ -85,7 +156,9 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
             Leads that currently carry an ISA tag, ordered by the last time that tag
             appeared in our state table. Removed tags disappear here; if a tag is
             re-applied later, it shows with the newer time—not necessarily a brand-new
-            lead.
+            lead. Outbound call length is the latest dial to that lead in the last{" "}
+            {OUTBOUND_CALL_LOOKBACK_LABEL} (preferring the ISA on the row when known).
+            Recording links may require an active Follow Up Boss browser session.
           </p>
         </div>
         <span className="flex shrink-0 items-center gap-2 text-xs text-slate-500">
@@ -105,6 +178,17 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
         {!loading &&
           rows.map((r) => {
             const primaryHref = r.lead_url ?? fubLeadUrl(r.fub_person_id);
+            const badge = outboundCallBadge(
+              r.last_outbound_fub_call_id,
+              r.last_outbound_duration_seconds,
+            );
+            const transcript = r.last_outbound_transcript?.trim() ?? "";
+            const hasTranscript = transcript.length > 0;
+            const callTs =
+              r.last_outbound_called_at != null && r.last_outbound_called_at.length > 0
+                ? new Date(r.last_outbound_called_at).toLocaleString()
+                : null;
+            const rec = r.last_outbound_recording_url?.trim();
             return (
               <li
                 key={r.id}
@@ -138,6 +222,56 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
                   <FubLeadLink fubPersonId={r.fub_person_id} />
                   {r.lead_source ? ` · ${r.lead_source}` : ""}
                 </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-2 text-xs">
+                  <span
+                    className={`inline-flex items-center rounded border px-2 py-0.5 font-mono tabular-nums ${badge.className}`}
+                    title="Outbound call talk time (latest in lookback window)"
+                  >
+                    {badge.label}
+                  </span>
+                  {callTs != null ? (
+                    <span className="text-slate-500" title="When that outbound call started">
+                      Call {callTs}
+                    </span>
+                  ) : null}
+                  {rec ? (
+                    <a
+                      className="font-medium text-sky-400 underline-offset-2 hover:underline"
+                      href={rec}
+                      target="_blank"
+                      rel="noreferrer"
+                      title="Opens FUB-hosted recording; may require login"
+                    >
+                      Recording
+                    </a>
+                  ) : r.last_outbound_fub_call_id != null ? (
+                    <span className="text-slate-600">No recording URL</span>
+                  ) : null}
+                </div>
+                {hasTranscript ? (
+                  <details className="mt-2 text-xs text-slate-400">
+                    <summary className="cursor-pointer select-none text-slate-400 hover:text-slate-300">
+                      Full transcript
+                    </summary>
+                    <div className="mt-2 space-y-2">
+                      <button
+                        type="button"
+                        className="rounded border border-slate-600 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+                        onClick={() =>
+                          downloadTranscriptFile(
+                            transcript,
+                            `lead-${r.fub_person_id}-call-${r.last_outbound_fub_call_id ?? "unknown"}`,
+                          )
+                        }
+                      >
+                        Download .txt
+                      </button>
+                      <pre className="max-h-52 overflow-auto whitespace-pre-wrap rounded border border-slate-800 bg-slate-950/90 p-2 text-[11px] leading-relaxed text-slate-300">
+                        {transcript}
+                      </pre>
+                    </div>
+                  </details>
+                ) : null}
               </li>
             );
           })}

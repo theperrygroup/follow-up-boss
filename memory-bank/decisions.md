@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-13: Live activity — outbound call join, transcript extraction, payload cap
+
+**Decided:** Extend **`GET /api/events/recent`** with **`last_outbound_*`** columns from **`calls`**: latest outbound per **`fub_person_id`** within **`RECENT_EVENTS_CALL_LOOKBACK_DAYS` (14)** UTC, preferring **`json_extract(raw_json,'$.userId') = tag_events.isa_user_id`** when **`isa_user_id`** is set, else falling back to latest outbound for that person. **`last_outbound_transcript`** is **`COALESCE(json_extract` … `)`** over **`transcript`**, **`transcription`**, **`callTranscript`**, **`fullTranscript`** (repo has no fixtures proving FUB populates these; UI shows transcript only when non-empty). Responses run through **`capRecentEventTranscript`** (**48k** chars max per row). **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** shows duration badge color buckets, **Recording** link when **`recording_url`** exists, expandable transcript + **Download .txt**.
+
+**Reason:** Auditors need call length and recording access next to tag state; transcripts are opportunistic from stored API payloads without a separate FUB feature flag.
+
+**Rejected alternatives:** Worker proxy for recordings (only if CORS/auth blocks direct links); shipping uncapped transcript JSON (payload risk).
+
+**Do not suggest:** Asserting full transcripts are always available via FUB REST.
+
+---
+
 ### 2026-05-13: Manager View — Source scatter dot color uses a minimum-dials floor
 
 **Decided:** On the manager **Source performance** scatter, encode **transfer rate** as dot fill only when **`dials >= 5`**; otherwise use a fixed neutral slate (`#64748b`). The API still returns exact rates; the hover tooltip lists all metrics and explains the floor when it applies.

@@ -1,24 +1,111 @@
 import { Hono } from "hono";
 import type { AppContext } from "../env.js";
+import {
+  RECENT_EVENTS_CALL_LOOKBACK_DAYS,
+  capRecentEventTranscript,
+} from "../lib/recent-events-call-fields.js";
 
 export const eventsRoute = new Hono<AppContext>();
+
+/** Outbound call predicate (legacy rows use `is_incoming` only). */
+const SQL_OUTBOUND_CALL =
+  "(c.call_type = 'outbound' OR (c.call_type IS NULL AND c.is_incoming = 0))";
+
+const SQL_CALL_TS = "COALESCE(c.created_at, c.called_at)";
+
+/** Latest outbound transcript-ish fields from stored FUB `raw_json` (may all be null). */
+const SQL_CALL_TRANSCRIPT = `COALESCE(
+       json_extract(c.raw_json, '$.transcript'),
+       json_extract(c.raw_json, '$.transcription'),
+       json_extract(c.raw_json, '$.callTranscript'),
+       json_extract(c.raw_json, '$.fullTranscript')
+     )`;
 
 eventsRoute.get("/recent", async (c) => {
   const url = new URL(c.req.url);
   const limit = Math.min(parseInt(url.searchParams.get("limit") ?? "50", 10) || 50, 200);
 
-  const rows = await c.env.DB.prepare(
+  const lookback = `-${RECENT_EVENTS_CALL_LOOKBACK_DAYS} days`;
+
+  const raw = await c.env.DB.prepare(
     `SELECT te.id, te.tag, te.fub_person_id, te.isa_user_id, te.occurred_at,
             i.name AS isa_name,
-            l.phone AS lead_phone, l.email AS lead_email, l.source AS lead_source, l.lead_url AS lead_url
+            l.phone AS lead_phone, l.email AS lead_email, l.source AS lead_source, l.lead_url AS lead_url,
+            COALESCE(c_isa.fub_call_id, c_any.fub_call_id) AS last_outbound_fub_call_id,
+            COALESCE(c_isa.called_at, c_any.called_at) AS last_outbound_called_at,
+            COALESCE(c_isa.duration_sec, c_any.duration_sec) AS last_outbound_duration_seconds,
+            COALESCE(c_isa.recording_url, c_any.recording_url) AS last_outbound_recording_url,
+            COALESCE(c_isa.call_transcript, c_any.call_transcript) AS last_outbound_transcript
      FROM tag_events te
      LEFT JOIN isas i ON i.fub_user_id = te.isa_user_id
      LEFT JOIN leads l ON l.fub_person_id = te.fub_person_id
+     LEFT JOIN (
+       SELECT
+         fub_person_id,
+         dialer_user_id,
+         fub_call_id,
+         called_at,
+         duration_sec,
+         recording_url,
+         call_transcript
+       FROM (
+         SELECT
+           c.fub_person_id AS fub_person_id,
+           CAST(json_extract(c.raw_json, '$.userId') AS INTEGER) AS dialer_user_id,
+           c.fub_call_id AS fub_call_id,
+           ${SQL_CALL_TS} AS called_at,
+           COALESCE(c.duration, c.duration_seconds, 0) AS duration_sec,
+           c.recording_url AS recording_url,
+           ${SQL_CALL_TRANSCRIPT} AS call_transcript,
+           ROW_NUMBER() OVER (
+             PARTITION BY c.fub_person_id, CAST(json_extract(c.raw_json, '$.userId') AS INTEGER)
+             ORDER BY datetime(${SQL_CALL_TS}) DESC, c.fub_call_id DESC
+           ) AS rn
+         FROM calls c
+         WHERE ${SQL_OUTBOUND_CALL}
+           AND datetime(${SQL_CALL_TS}) >= datetime('now', ?)
+       ) ranked_isa
+       WHERE ranked_isa.rn = 1
+     ) c_isa ON c_isa.fub_person_id = te.fub_person_id
+       AND te.isa_user_id IS NOT NULL
+       AND c_isa.dialer_user_id = te.isa_user_id
+     LEFT JOIN (
+       SELECT
+         fub_person_id,
+         fub_call_id,
+         called_at,
+         duration_sec,
+         recording_url,
+         call_transcript
+       FROM (
+         SELECT
+           c.fub_person_id AS fub_person_id,
+           c.fub_call_id AS fub_call_id,
+           ${SQL_CALL_TS} AS called_at,
+           COALESCE(c.duration, c.duration_seconds, 0) AS duration_sec,
+           c.recording_url AS recording_url,
+           ${SQL_CALL_TRANSCRIPT} AS call_transcript,
+           ROW_NUMBER() OVER (
+             PARTITION BY c.fub_person_id
+             ORDER BY datetime(${SQL_CALL_TS}) DESC, c.fub_call_id DESC
+           ) AS rn
+         FROM calls c
+         WHERE ${SQL_OUTBOUND_CALL}
+           AND datetime(${SQL_CALL_TS}) >= datetime('now', ?)
+       ) ranked_any
+       WHERE ranked_any.rn = 1
+     ) c_any ON c_any.fub_person_id = te.fub_person_id
      ORDER BY te.occurred_at DESC, te.id DESC
      LIMIT ?`,
   )
-    .bind(limit)
+    .bind(lookback, lookback, limit)
     .all();
 
-  return c.json({ rows: rows.results ?? [] });
+  const results = (raw.results ?? []) as Record<string, unknown>[];
+  const rows = results.map((row) => ({
+    ...row,
+    last_outbound_transcript: capRecentEventTranscript(row.last_outbound_transcript),
+  }));
+
+  return c.json({ rows });
 });
