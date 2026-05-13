@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **Cloudflare deploy — Recording URL sanitize live (2026-05-13):** **`npm run deploy:api`** → **`fub-isa-api`** **`abe8f48f-4f7a-4a09-ae84-49103db7892a`**; production **`build:web`** + **`deploy:web`** → **`https://c549d386.fub-isa-web.pages.dev`**. Primary SPA **`https://isa-web.theperry.group`**. Smoke: **`https://fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **`{"ok":true}`**; **`https://isa-web.theperry.group/api/auth/me`** **401** without cookie. No D1 migration.
+
 - [x] **Cloudflare deploy — Live activity call context (2026-05-13):** **`npm run deploy:api`** → **`fub-isa-api`** **`999a98d7-0296-4bc2-84cc-5d6574d1221e`**; **`npm run build:web`** + **`npm run deploy:web`** → **`https://51cfc0b0.fub-isa-web.pages.dev`**. Primary SPA **`https://isa-web.theperry.group`**.
 
 - [x] **ISA Dashboard — Live activity recording URL placeholder fix (2026-05-13):** [`isUsableRecordingUrl`](packages/shared/src/recording-url.ts) — sanitize in [`events.ts`](apps/api/src/routes/events.ts) + [`ingestCall`](apps/api/src/webhooks/handlers.ts); [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx); tests [`recording-url.test.ts`](apps/api/test/recording-url.test.ts), [`events.test.ts`](apps/api/test/events.test.ts). API Vitest **377**.

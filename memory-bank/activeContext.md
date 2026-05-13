@@ -2,10 +2,10 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
-## Note (2026-05-13 — Cloudflare deploy: live activity API + SPA)
+## Note (2026-05-13 — Cloudflare deploy: recording URL sanitize + SPA)
 
-- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`999a98d7-0296-4bc2-84cc-5d6574d1221e`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**. No new D1 migration (events query only).
-- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://51cfc0b0.fub-isa-web.pages.dev`** (production custom domain **`https://isa-web.theperry.group`** same project).
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`abe8f48f-4f7a-4a09-ae84-49103db7892a`**; **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`**. No new D1 migration.
+- **Pages:** production build + **`npm run deploy:web`** → **`https://c549d386.fub-isa-web.pages.dev`** (custom domain **`https://isa-web.theperry.group`** same project). Smoke: **`/healthz`** **`{"ok":true}`**; **`/api/auth/me`** **401** without cookie.
 
 ## Note (2026-05-13 — Live activity: outbound call duration, recording, transcript)
 
