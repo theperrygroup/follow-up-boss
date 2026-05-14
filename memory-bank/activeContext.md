@@ -4,11 +4,11 @@
 
 ## Note (2026-05-13 — Cloudflare deploy: Worker + Pages refresh)
 
-- **Git at deploy time:** **`0d8b9cb`**.
-- **D1 remote:** **`npm run migrate:remote`** — no pending migrations (schema already at **`0018`**).
-- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`ef15a760-e107-41d6-a170-4959e114ab29`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
-- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://c1302ba6.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; custom domain **`https://isa-web.theperry.group`**).
-- **Preflight:** **`npm ci`**; **`npm run typecheck`**; API Vitest **411**; web **34**.
+- **Git at deploy time:** **`6ca2725`**.
+- **D1 remote:** **`npm run migrate:remote`** — no pending migrations.
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`bfcab34b-0c16-4359-bcd4-bc0216be1027`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://a417c3df.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; custom domain **`https://isa-web.theperry.group`**).
+- **Preflight:** **`npm ci`**; **`npm run typecheck`**; API Vitest **412**; web **34**.
 - **Smoke (curl):** Worker **`/healthz`** **200** `{"ok":true}`; **`GET …/api/auth/me`**, **`POST …/api/call-audits/batch`**, **`GET …/api/stats/suspicious-activity-summary`** without cookie **401**.
 
 ## Note (2026-05-13 — Cloudflare deploy: D1 0018 + Transition Quality Worker/Pages)
