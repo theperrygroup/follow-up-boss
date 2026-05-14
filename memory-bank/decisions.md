@@ -61,13 +61,27 @@
 
 ### 2026-05-13: ISA Call Audit Scoring (Live + Historical activity)
 
-**Decided:** **D1 `call_audits`** table (**`0015_call_audits.sql`**) stores **one row per `fub_call_id`** (FK to **`calls`**), with three **1–5** category scores, required **accent** enums per category (snake_case in DB / API), optional per-category and overall comments, **`audit_status`** **`draft` | `complete`** (complete only when all six required fields are set). **`computed_final_score`** (0–100) and **`computed_final_rating`** are **always recomputed on the Worker** using shared [`call-audit-score.ts`](packages/shared/src/call-audit-score.ts) (40% / 35% / 25% weights, transfer-accent **+5 / +2 / −5** modifier, clamp 0–100, rating bands 90 / 75 / 60). **API:** **`POST /api/call-audits/batch`** (body **`callIds`**, max **100**) and **`PUT /api/call-audits/:fubCallId`** partial merge; **`404`** if **`calls`** row missing. **Auditor** is **`auditor_email`** from cookie auth (**`c.var.user.email`**, else **`dev@local`** in non-production). **SPA:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) batch-loads audits for visible outbound **`fub_call_id`s**, shows **Audit summary header** + **filters** (client-side on loaded rows), **Audit** drawer with auto-save (debounced comments). **v1:** any authenticated user may edit the single row per call (last writer wins).
+**Superseded (2026-05-14):** scoring model and schema — see **ISA Call QA scorecard v2** entry above.
+
+**Decided (v1, historical):** **D1 `call_audits`** table (**`0015_call_audits.sql`**) stores **one row per `fub_call_id`** (FK to **`calls`**), with three **1–5** category scores, required **accent** enums per category (snake_case in DB / API), optional per-category and overall comments, **`audit_status`** **`draft` | `complete`** (complete only when all six required fields are set). **`computed_final_score`** (0–100) and **`computed_final_rating`** are **always recomputed on the Worker** using shared [`call-audit-score.ts`](packages/shared/src/call-audit-score.ts) (40% / 35% / 25% weights, transfer-accent **+5 / +2 / −5** modifier, clamp 0–100, rating bands 90 / 75 / 60). **API:** **`POST /api/call-audits/batch`** (body **`callIds`**, max **100**) and **`PUT /api/call-audits/:fubCallId`** partial merge; **`404`** if **`calls`** row missing. **Auditor** is **`auditor_email`** from cookie auth (**`c.var.user.email`**, else **`dev@local`** in non-production). **SPA:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) batch-loads audits for visible outbound **`fub_call_id`s**, shows **Audit summary header** + **filters** (client-side on loaded rows), **Audit** drawer with auto-save (debounced comments). **v1:** any authenticated user may edit the single row per call (last writer wins).
 
 **Reason:** Fast QA on the same surface operators already use; single canonical audit per call keeps row badges and aggregates simple.
 
 **Rejected alternatives:** Per-auditor multiple rows per call (heavier queries + row UI); client-only scoring (tampering).
 
 **Do not suggest:** Removing **`calls`** FK integrity check without a replacement strategy for orphan audits.
+
+---
+
+### 2026-05-14: ISA Call QA scorecard v2 (six Likert metrics, per-ISA coaching header)
+
+**Decided:** Replace the v1 three-score + accent-enum model with **six** manual **1–5** metrics (Qualification, Handoff, Transfer, Accent Intelligibility stored as **`score_accent_intelligibility`**, Speaking Speed, Sentiment), shared math in [`packages/shared/src/call-audit-score.ts`](packages/shared/src/call-audit-score.ts) (weights 24/20/18/14/10/14, guardrails, **acceptable** band 65–79). D1 [`0016_call_audits_six_metrics.sql`](apps/api/migrations/0016_call_audits_six_metrics.sql) rebuilds **`call_audits`** and drops **`accent_*`** columns; existing rows are copied with new scores **NULL** and **draft** status. Main [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) pace section is **full-width** only (no embedded **`LiveFeed`**). [`CallAuditSummaryHeader.tsx`](apps/web/src/components/CallAuditSummaryHeader.tsx) shows **per-ISA** dimension coaching cards; audit drawer surfaces **API error text** on save failure.
+
+**Reason:** Product spec for coaching dimensions; remove duplicate live panel vs **`/live-activity`**; improve save diagnostics.
+
+**Rejected alternatives:** Keeping legacy accent enums alongside new fields (schema noise).
+
+**Do not suggest:** Using accent-outcome enums as transfer modifiers in the new score path.
 
 ---
 

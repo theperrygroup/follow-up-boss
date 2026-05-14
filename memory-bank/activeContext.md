@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-14 — Call QA v2, live layout, coaching header)
+
+- **Scoring:** [`packages/shared/src/call-audit-score.ts`](packages/shared/src/call-audit-score.ts) — six Likert metrics, new weights/guardrails/bands (**acceptable** 65–79). **D1:** [`0016_call_audits_six_metrics.sql`](apps/api/migrations/0016_call_audits_six_metrics.sql) rebuilds **`call_audits`** (run **`npm run migrate:remote`** before prod deploy).
+- **API/UI:** [`call-audits.ts`](apps/api/src/routes/call-audits.ts), [`CallAuditDrawer.tsx`](apps/web/src/components/CallAuditDrawer.tsx) (save error message), [`CallAuditSummaryHeader.tsx`](apps/web/src/components/CallAuditSummaryHeader.tsx) per-ISA coaching cards, [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) pace row no longer embeds **`LiveFeed`**.
+- **Checks:** **`npm run typecheck`**; **`npm --workspace apps/api run test -- call-audits.test.ts call-audit-score.test.ts`**; **`npm --workspace apps/web run test`**.
+
 ## Note (2026-05-13 — `coverage.xml` no longer tracked)
 
 - **Change:** [`.gitignore`](.gitignore) lists **`coverage.xml`**; removed from Git index (**`git rm --cached`**). Pytest-cov XML stays local only; avoids machine-specific paths in commits.

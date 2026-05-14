@@ -11,14 +11,17 @@ type CallAuditRow = {
   opened_from_tag_event_id: number | null;
   call_called_at: string | null;
   score_qualification: number | null;
-  accent_qualification: string | null;
   comment_qualification: string | null;
   score_handoff: number | null;
-  accent_handoff: string | null;
   comment_handoff: string | null;
   score_transfer: number | null;
-  accent_transfer: string | null;
   comment_transfer: string | null;
+  score_accent_intelligibility: number | null;
+  comment_accent_intelligibility: string | null;
+  score_speaking_speed: number | null;
+  comment_speaking_speed: string | null;
+  score_sentiment: number | null;
+  comment_sentiment: string | null;
   overall_comment: string | null;
   computed_final_score: number;
   computed_final_rating: string;
@@ -72,20 +75,23 @@ function makeMockEnv(calls: Set<number>, audits: Map<number, CallAuditRow>) {
             opened_from_tag_event_id: p[3] as number | null,
             call_called_at: p[4] as string | null,
             score_qualification: p[5] as number | null,
-            accent_qualification: p[6] as string | null,
-            comment_qualification: p[7] as string | null,
-            score_handoff: p[8] as number | null,
-            accent_handoff: p[9] as string | null,
-            comment_handoff: p[10] as string | null,
-            score_transfer: p[11] as number | null,
-            accent_transfer: p[12] as string | null,
-            comment_transfer: p[13] as string | null,
-            overall_comment: p[14] as string | null,
-            computed_final_score: p[15] as number,
-            computed_final_rating: p[16] as string,
-            audit_status: p[17] as string,
-            created_at: p[18] as string,
-            updated_at: p[19] as string,
+            comment_qualification: p[6] as string | null,
+            score_handoff: p[7] as number | null,
+            comment_handoff: p[8] as string | null,
+            score_transfer: p[9] as number | null,
+            comment_transfer: p[10] as string | null,
+            score_accent_intelligibility: p[11] as number | null,
+            comment_accent_intelligibility: p[12] as string | null,
+            score_speaking_speed: p[13] as number | null,
+            comment_speaking_speed: p[14] as string | null,
+            score_sentiment: p[15] as number | null,
+            comment_sentiment: p[16] as string | null,
+            overall_comment: p[17] as string | null,
+            computed_final_score: p[18] as number,
+            computed_final_rating: p[19] as string,
+            audit_status: p[20] as string,
+            created_at: p[21] as string,
+            updated_at: p[22] as string,
           };
           audits.set(row.fub_call_id, row);
           return Promise.resolve();
@@ -115,7 +121,7 @@ describe("call-audits API", () => {
     expect(res.status).toBe(404);
   });
 
-  it("PUT inserts draft then completes when all scores and accents set", async () => {
+  it("PUT inserts draft then completes when all six scores set", async () => {
     const audits = new Map<number, CallAuditRow>();
     const { env } = makeMockEnv(new Set([42]), audits);
 
@@ -148,9 +154,9 @@ describe("call-audits API", () => {
         body: JSON.stringify({
           scoreHandoff: 4,
           scoreTransfer: 4,
-          accentQualification: "good",
-          accentHandoff: "agent_ready",
-          accentTransfer: "follow_up_set",
+          scoreAccentIntelligibility: 4,
+          scoreSpeakingSpeed: 4,
+          scoreSentiment: 4,
         }),
       },
       env,
@@ -158,7 +164,7 @@ describe("call-audits API", () => {
     expect(res2.status).toBe(200);
     const b2 = (await res2.json()) as CallAuditResponse;
     expect(b2.auditStatus).toBe("complete");
-    expect(b2.computedFinalScore).toBe(80);
+    expect(b2.computedFinalScore).toBe(85);
     expect(b2.computedFinalRating).toBe("strong");
     expect(b2.auditorEmail).toBe("auditor@test");
   });
@@ -174,17 +180,20 @@ describe("call-audits API", () => {
           opened_from_tag_event_id: null,
           call_called_at: null,
           score_qualification: 3,
-          accent_qualification: "good",
           comment_qualification: null,
           score_handoff: 3,
-          accent_handoff: "agent_ready",
           comment_handoff: null,
           score_transfer: 3,
-          accent_transfer: "follow_up_set",
           comment_transfer: null,
+          score_accent_intelligibility: 3,
+          comment_accent_intelligibility: null,
+          score_speaking_speed: 3,
+          comment_speaking_speed: null,
+          score_sentiment: 3,
+          comment_sentiment: null,
           overall_comment: null,
-          computed_final_score: 60,
-          computed_final_rating: "needs_coaching",
+          computed_final_score: 65,
+          computed_final_rating: "acceptable",
           audit_status: "complete",
           created_at: "2026-01-01T00:00:00.000Z",
           updated_at: "2026-01-01T00:00:00.000Z",
@@ -206,21 +215,5 @@ describe("call-audits API", () => {
     const body = (await res.json()) as { audits: Record<string, CallAuditResponse | null> };
     expect(body.audits["7"]?.auditStatus).toBe("complete");
     expect(body.audits["8"]).toBeNull();
-  });
-
-  it("rejects invalid transfer accent", async () => {
-    const audits = new Map<number, CallAuditRow>();
-    const { env } = makeMockEnv(new Set([1]), audits);
-
-    const res = await callAuditsRoute.request(
-      "http://local/1",
-      {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ accentTransfer: "nope" }),
-      },
-      env,
-    );
-    expect(res.status).toBe(400);
   });
 });

@@ -1,5 +1,4 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { NavLink } from "react-router-dom";
 import { computeKpiPatternAlerts } from "@fub-isa/shared";
 import type {
   AgentReceiveLeaderboardRow,
@@ -22,7 +21,6 @@ import { KpiStrip } from "../components/KpiStrip.js";
 import { IsaCommunicationVolume } from "../components/IsaCommunicationVolume.js";
 import { IsaPipelineSnapshot } from "../components/IsaPipelineSnapshot.js";
 import { Leaderboard } from "../components/Leaderboard.js";
-import { LiveFeed } from "../components/LiveFeed.js";
 import { ManageIsasModal } from "../components/ManageIsasModal.js";
 import { BackfillTransferEventsButton } from "../components/BackfillTransferEventsButton.js";
 import { ReconcileButton } from "../components/ReconcileButton.js";
@@ -474,64 +472,51 @@ export function Dashboard() {
 
       <IsaPipelineSnapshot isaIds={range.isaIds} />
 
-      <section className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-4">
-          <SectionTitle subtitle={paceSectionSubtitle}>{paceChartTitle}</SectionTitle>
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <label className="flex items-center gap-2 text-slate-400">
-              <span className="text-slate-500">Metric</span>
-              <select
-                value={paceMetric}
-                onChange={(e) => setPaceMetric(e.target.value as PaceChartMetric)}
-                className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
-              >
-                <option value="successful">Transfer Successful</option>
-                <option value="handoff">Handoff</option>
-              </select>
-            </label>
-            <label className="flex items-center gap-2 text-slate-400">
-              <span className="text-slate-500">View preset</span>
-              <select
-                value={paceViewPresetId}
-                onChange={(e) => {
-                  const id = e.target.value as PaceViewPresetId;
-                  setPaceViewPresetId(id);
-                  storePaceViewPreset(id);
-                  setPaceWindow(paceWindowFromPreset(id));
-                }}
-                className="max-w-[220px] rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
-              >
-                {(Object.keys(PACE_VIEW_PRESET_LABELS) as PaceViewPresetId[]).map((id) => (
-                  <option key={id} value={id}>
-                    {PACE_VIEW_PRESET_LABELS[id]}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <Suspense fallback={ChartFallback}>
-            <TransferPaceChart
-              data={pace}
-              loading={paceLoading}
-              responsibleEmail={auth?.email ?? null}
-              viewPreset={paceViewPresetId}
-              rangeExceedsMaxWeeks={paceRangeExceedsPresetMax}
-              maxTrimWeeks={maxWeeksForPreset(paceViewPresetId)}
-              onTrimRange={trimPaceRangeToMaxWeeks}
-            />
-          </Suspense>
-        </div>
-        <div className="space-y-4">
-          <LiveFeed />
-          <p className="text-center">
-            <NavLink
-              to="/live-activity"
-              className="text-xs font-medium text-sky-400/90 underline-offset-2 hover:text-sky-300 hover:underline"
+      <section className="space-y-4">
+        <SectionTitle subtitle={paceSectionSubtitle}>{paceChartTitle}</SectionTitle>
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <label className="flex items-center gap-2 text-slate-400">
+            <span className="text-slate-500">Metric</span>
+            <select
+              value={paceMetric}
+              onChange={(e) => setPaceMetric(e.target.value as PaceChartMetric)}
+              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
             >
-              Open full-screen live view →
-            </NavLink>
-          </p>
+              <option value="successful">Transfer Successful</option>
+              <option value="handoff">Handoff</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-2 text-slate-400">
+            <span className="text-slate-500">View preset</span>
+            <select
+              value={paceViewPresetId}
+              onChange={(e) => {
+                const id = e.target.value as PaceViewPresetId;
+                setPaceViewPresetId(id);
+                storePaceViewPreset(id);
+                setPaceWindow(paceWindowFromPreset(id));
+              }}
+              className="max-w-[220px] rounded border border-slate-700 bg-slate-900 px-2 py-1 text-slate-200"
+            >
+              {(Object.keys(PACE_VIEW_PRESET_LABELS) as PaceViewPresetId[]).map((id) => (
+                <option key={id} value={id}>
+                  {PACE_VIEW_PRESET_LABELS[id]}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
+        <Suspense fallback={ChartFallback}>
+          <TransferPaceChart
+            data={pace}
+            loading={paceLoading}
+            responsibleEmail={auth?.email ?? null}
+            viewPreset={paceViewPresetId}
+            rangeExceedsMaxWeeks={paceRangeExceedsPresetMax}
+            maxTrimWeeks={maxWeeksForPreset(paceViewPresetId)}
+            onTrimRange={trimPaceRangeToMaxWeeks}
+          />
+        </Suspense>
       </section>
 
       <section className="space-y-4">

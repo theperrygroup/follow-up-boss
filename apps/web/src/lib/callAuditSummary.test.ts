@@ -31,16 +31,19 @@ const completeAudit = (cid: number, rating: CallAuditApiResponse["computedFinalR
   openedFromTagEventId: 1,
   callCalledAt: "2026-05-01T12:00:00.000Z",
   scoreQualification: 5,
-  accentQualification: "good",
   commentQualification: null,
   scoreHandoff: 5,
-  accentHandoff: "agent_ready",
   commentHandoff: null,
   scoreTransfer: 5,
-  accentTransfer: "live_transfer_completed",
   commentTransfer: null,
+  scoreAccentIntelligibility: 5,
+  commentAccentIntelligibility: null,
+  scoreSpeakingSpeed: 5,
+  commentSpeakingSpeed: null,
+  scoreSentiment: 5,
+  commentSentiment: null,
   overallComment: null,
-  computedFinalScore: rating === "excellent" ? 100 : 70,
+  computedFinalScore: rating === "excellent" ? 100 : rating === "strong" ? 85 : 70,
   computedFinalRating: rating,
   auditStatus: "complete",
   createdAt: "2026-05-01T12:00:00.000Z",
@@ -55,14 +58,13 @@ describe("callAuditSummary", () => {
     ];
     const audits = new Map<number, CallAuditApiResponse | null>([
       [10, completeAudit(10, "excellent")],
-      [20, { ...completeAudit(20, "strong"), computedFinalScore: 80, computedFinalRating: "strong" }],
+      [20, { ...completeAudit(20, "strong"), computedFinalScore: 85, computedFinalRating: "strong" }],
     ]);
     const m = computeAuditHeaderMetrics(rows, audits);
     expect(m.completedAuditedCalls).toBe(2);
-    expect(m.teamAvgScore).toBe(90);
+    expect(m.teamAvgScore).toBe(92.5);
     expect(m.byRating.excellent).toBe(1);
     expect(m.byRating.strong).toBe(1);
-    expect(m.liveTransferWins).toBe(2);
   });
 
   it("filters by rating band", () => {

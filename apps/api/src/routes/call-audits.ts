@@ -4,12 +4,6 @@ import type { AppContext } from "../env.js";
 import {
   computeCallAuditResult,
   type CallAuditRating,
-  type HandoffAccent,
-  type QualificationAccent,
-  type TransferAccent,
-  isHandoffAccent,
-  isQualificationAccent,
-  isTransferAccent,
   type CallAuditScoresInput,
 } from "@fub-isa/shared/call-audit-score";
 
@@ -17,6 +11,16 @@ export const callAuditsRoute = new Hono<AppContext>();
 
 const MAX_BATCH_IDS = 100;
 const MAX_COMMENT_CHARS = 8000;
+
+const SELECT_AUDIT_FIELDS = `fub_call_id, auditor_email, feed_context, opened_from_tag_event_id, call_called_at,
+       score_qualification, comment_qualification,
+       score_handoff, comment_handoff,
+       score_transfer, comment_transfer,
+       score_accent_intelligibility, comment_accent_intelligibility,
+       score_speaking_speed, comment_speaking_speed,
+       score_sentiment, comment_sentiment,
+       overall_comment, computed_final_score, computed_final_rating, audit_status,
+       created_at, updated_at`;
 
 type FeedContext = "live" | "historical";
 
@@ -27,14 +31,17 @@ type CallAuditRow = {
   opened_from_tag_event_id: number | null;
   call_called_at: string | null;
   score_qualification: number | null;
-  accent_qualification: string | null;
   comment_qualification: string | null;
   score_handoff: number | null;
-  accent_handoff: string | null;
   comment_handoff: string | null;
   score_transfer: number | null;
-  accent_transfer: string | null;
   comment_transfer: string | null;
+  score_accent_intelligibility: number | null;
+  comment_accent_intelligibility: string | null;
+  score_speaking_speed: number | null;
+  comment_speaking_speed: string | null;
+  score_sentiment: number | null;
+  comment_sentiment: string | null;
   overall_comment: string | null;
   computed_final_score: number;
   computed_final_rating: CallAuditRating;
@@ -50,14 +57,17 @@ export type CallAuditResponse = {
   openedFromTagEventId: number | null;
   callCalledAt: string | null;
   scoreQualification: number | null;
-  accentQualification: QualificationAccent | null;
   commentQualification: string | null;
   scoreHandoff: number | null;
-  accentHandoff: HandoffAccent | null;
   commentHandoff: string | null;
   scoreTransfer: number | null;
-  accentTransfer: TransferAccent | null;
   commentTransfer: string | null;
+  scoreAccentIntelligibility: number | null;
+  commentAccentIntelligibility: string | null;
+  scoreSpeakingSpeed: number | null;
+  commentSpeakingSpeed: string | null;
+  scoreSentiment: number | null;
+  commentSentiment: string | null;
   overallComment: string | null;
   computedFinalScore: number;
   computedFinalRating: CallAuditRating;
@@ -87,14 +97,17 @@ function rowToResponse(r: CallAuditRow): CallAuditResponse {
     openedFromTagEventId: r.opened_from_tag_event_id,
     callCalledAt: r.call_called_at,
     scoreQualification: r.score_qualification,
-    accentQualification: isQualificationAccent(r.accent_qualification) ? r.accent_qualification : null,
     commentQualification: r.comment_qualification,
     scoreHandoff: r.score_handoff,
-    accentHandoff: isHandoffAccent(r.accent_handoff) ? r.accent_handoff : null,
     commentHandoff: r.comment_handoff,
     scoreTransfer: r.score_transfer,
-    accentTransfer: isTransferAccent(r.accent_transfer) ? r.accent_transfer : null,
     commentTransfer: r.comment_transfer,
+    scoreAccentIntelligibility: r.score_accent_intelligibility,
+    commentAccentIntelligibility: r.comment_accent_intelligibility,
+    scoreSpeakingSpeed: r.score_speaking_speed,
+    commentSpeakingSpeed: r.comment_speaking_speed,
+    scoreSentiment: r.score_sentiment,
+    commentSentiment: r.comment_sentiment,
     overallComment: r.overall_comment,
     computedFinalScore: r.computed_final_score,
     computedFinalRating: r.computed_final_rating,
@@ -137,9 +150,9 @@ function scoresInputFromRow(r: CallAuditRow): CallAuditScoresInput {
     scoreQualification: r.score_qualification,
     scoreHandoff: r.score_handoff,
     scoreTransfer: r.score_transfer,
-    accentQualification: isQualificationAccent(r.accent_qualification) ? r.accent_qualification : null,
-    accentHandoff: isHandoffAccent(r.accent_handoff) ? r.accent_handoff : null,
-    accentTransfer: isTransferAccent(r.accent_transfer) ? r.accent_transfer : null,
+    scoreAccentIntelligibility: r.score_accent_intelligibility,
+    scoreSpeakingSpeed: r.score_speaking_speed,
+    scoreSentiment: r.score_sentiment,
   };
 }
 
@@ -173,12 +186,7 @@ callAuditsRoute.post("/batch", async (c) => {
 
   const uniq = [...new Set(callIds)];
   const placeholders = uniq.map(() => "?").join(", ");
-  const sql = `SELECT fub_call_id, auditor_email, feed_context, opened_from_tag_event_id, call_called_at,
-       score_qualification, accent_qualification, comment_qualification,
-       score_handoff, accent_handoff, comment_handoff,
-       score_transfer, accent_transfer, comment_transfer,
-       overall_comment, computed_final_score, computed_final_rating, audit_status,
-       created_at, updated_at
+  const sql = `SELECT ${SELECT_AUDIT_FIELDS}
      FROM call_audits WHERE fub_call_id IN (${placeholders})`;
 
   const raw = await c.env.DB.prepare(sql).bind(...uniq).all();
@@ -218,12 +226,7 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   const b = body as Record<string, unknown>;
 
   const existing = await c.env.DB.prepare(
-    `SELECT fub_call_id, auditor_email, feed_context, opened_from_tag_event_id, call_called_at,
-            score_qualification, accent_qualification, comment_qualification,
-            score_handoff, accent_handoff, comment_handoff,
-            score_transfer, accent_transfer, comment_transfer,
-            overall_comment, computed_final_score, computed_final_rating, audit_status,
-            created_at, updated_at
+    `SELECT ${SELECT_AUDIT_FIELDS}
        FROM call_audits WHERE fub_call_id = ?`,
   )
     .bind(fubCallId)
@@ -238,14 +241,17 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
       opened_from_tag_event_id: null,
       call_called_at: null,
       score_qualification: null,
-      accent_qualification: null,
       comment_qualification: null,
       score_handoff: null,
-      accent_handoff: null,
       comment_handoff: null,
       score_transfer: null,
-      accent_transfer: null,
       comment_transfer: null,
+      score_accent_intelligibility: null,
+      comment_accent_intelligibility: null,
+      score_speaking_speed: null,
+      comment_speaking_speed: null,
+      score_sentiment: null,
+      comment_sentiment: null,
       overall_comment: null,
       computed_final_score: 0,
       computed_final_rating: "high_risk",
@@ -274,38 +280,14 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   const st = parseScore(b.scoreTransfer);
   if (st !== undefined) merged.score_transfer = st;
 
-  if ("accentQualification" in b) {
-    const v = b.accentQualification;
-    if (v === null) merged.accent_qualification = null;
-    else if (typeof v === "string") {
-      if (!isQualificationAccent(v)) {
-        return c.json({ error: "invalid_accent_qualification" }, 400);
-      }
-      merged.accent_qualification = v;
-    } else return c.json({ error: "invalid_accent_qualification" }, 400);
-  }
+  const sa = parseScore(b.scoreAccentIntelligibility);
+  if (sa !== undefined) merged.score_accent_intelligibility = sa;
 
-  if ("accentHandoff" in b) {
-    const v = b.accentHandoff;
-    if (v === null) merged.accent_handoff = null;
-    else if (typeof v === "string") {
-      if (!isHandoffAccent(v)) {
-        return c.json({ error: "invalid_accent_handoff" }, 400);
-      }
-      merged.accent_handoff = v;
-    } else return c.json({ error: "invalid_accent_handoff" }, 400);
-  }
+  const ss = parseScore(b.scoreSpeakingSpeed);
+  if (ss !== undefined) merged.score_speaking_speed = ss;
 
-  if ("accentTransfer" in b) {
-    const v = b.accentTransfer;
-    if (v === null) merged.accent_transfer = null;
-    else if (typeof v === "string") {
-      if (!isTransferAccent(v)) {
-        return c.json({ error: "invalid_accent_transfer" }, 400);
-      }
-      merged.accent_transfer = v;
-    } else return c.json({ error: "invalid_accent_transfer" }, 400);
-  }
+  const snt = parseScore(b.scoreSentiment);
+  if (snt !== undefined) merged.score_sentiment = snt;
 
   if ("commentQualification" in b) {
     const t = parseOptionalString(b.commentQualification);
@@ -318,6 +300,18 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   if ("commentTransfer" in b) {
     const t = parseOptionalString(b.commentTransfer);
     if (t !== undefined) merged.comment_transfer = trimComment(t);
+  }
+  if ("commentAccentIntelligibility" in b) {
+    const t = parseOptionalString(b.commentAccentIntelligibility);
+    if (t !== undefined) merged.comment_accent_intelligibility = trimComment(t);
+  }
+  if ("commentSpeakingSpeed" in b) {
+    const t = parseOptionalString(b.commentSpeakingSpeed);
+    if (t !== undefined) merged.comment_speaking_speed = trimComment(t);
+  }
+  if ("commentSentiment" in b) {
+    const t = parseOptionalString(b.commentSentiment);
+    if (t !== undefined) merged.comment_sentiment = trimComment(t);
   }
   if ("overallComment" in b) {
     const t = parseOptionalString(b.overallComment);
@@ -337,26 +331,32 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   await c.env.DB.prepare(
     `INSERT INTO call_audits (
        fub_call_id, auditor_email, feed_context, opened_from_tag_event_id, call_called_at,
-       score_qualification, accent_qualification, comment_qualification,
-       score_handoff, accent_handoff, comment_handoff,
-       score_transfer, accent_transfer, comment_transfer,
+       score_qualification, comment_qualification,
+       score_handoff, comment_handoff,
+       score_transfer, comment_transfer,
+       score_accent_intelligibility, comment_accent_intelligibility,
+       score_speaking_speed, comment_speaking_speed,
+       score_sentiment, comment_sentiment,
        overall_comment, computed_final_score, computed_final_rating, audit_status,
        created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(fub_call_id) DO UPDATE SET
        auditor_email = excluded.auditor_email,
        feed_context = excluded.feed_context,
        opened_from_tag_event_id = excluded.opened_from_tag_event_id,
        call_called_at = excluded.call_called_at,
        score_qualification = excluded.score_qualification,
-       accent_qualification = excluded.accent_qualification,
        comment_qualification = excluded.comment_qualification,
        score_handoff = excluded.score_handoff,
-       accent_handoff = excluded.accent_handoff,
        comment_handoff = excluded.comment_handoff,
        score_transfer = excluded.score_transfer,
-       accent_transfer = excluded.accent_transfer,
        comment_transfer = excluded.comment_transfer,
+       score_accent_intelligibility = excluded.score_accent_intelligibility,
+       comment_accent_intelligibility = excluded.comment_accent_intelligibility,
+       score_speaking_speed = excluded.score_speaking_speed,
+       comment_speaking_speed = excluded.comment_speaking_speed,
+       score_sentiment = excluded.score_sentiment,
+       comment_sentiment = excluded.comment_sentiment,
        overall_comment = excluded.overall_comment,
        computed_final_score = excluded.computed_final_score,
        computed_final_rating = excluded.computed_final_rating,
@@ -371,14 +371,17 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
       merged.opened_from_tag_event_id,
       merged.call_called_at,
       merged.score_qualification,
-      merged.accent_qualification,
       merged.comment_qualification,
       merged.score_handoff,
-      merged.accent_handoff,
       merged.comment_handoff,
       merged.score_transfer,
-      merged.accent_transfer,
       merged.comment_transfer,
+      merged.score_accent_intelligibility,
+      merged.comment_accent_intelligibility,
+      merged.score_speaking_speed,
+      merged.comment_speaking_speed,
+      merged.score_sentiment,
+      merged.comment_sentiment,
       merged.overall_comment,
       merged.computed_final_score,
       merged.computed_final_rating,
@@ -389,12 +392,7 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
     .run();
 
   const saved = await c.env.DB.prepare(
-    `SELECT fub_call_id, auditor_email, feed_context, opened_from_tag_event_id, call_called_at,
-            score_qualification, accent_qualification, comment_qualification,
-            score_handoff, accent_handoff, comment_handoff,
-            score_transfer, accent_transfer, comment_transfer,
-            overall_comment, computed_final_score, computed_final_rating, audit_status,
-            created_at, updated_at
+    `SELECT ${SELECT_AUDIT_FIELDS}
        FROM call_audits WHERE fub_call_id = ?`,
   )
     .bind(fubCallId)

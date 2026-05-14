@@ -24,12 +24,7 @@ import type {
   IsaPipelineSnapshotResponse,
 } from "@fub-isa/shared/types";
 import type { IsaTag } from "@fub-isa/shared/tags";
-import type {
-  CallAuditRating,
-  HandoffAccent,
-  QualificationAccent,
-  TransferAccent,
-} from "@fub-isa/shared/call-audit-score";
+import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
 
 export type RecentEventsCallFilter = "conversation" | "all";
@@ -74,14 +69,17 @@ export type CallAuditApiResponse = {
   openedFromTagEventId: number | null;
   callCalledAt: string | null;
   scoreQualification: number | null;
-  accentQualification: QualificationAccent | null;
   commentQualification: string | null;
   scoreHandoff: number | null;
-  accentHandoff: HandoffAccent | null;
   commentHandoff: string | null;
   scoreTransfer: number | null;
-  accentTransfer: TransferAccent | null;
   commentTransfer: string | null;
+  scoreAccentIntelligibility: number | null;
+  commentAccentIntelligibility: string | null;
+  scoreSpeakingSpeed: number | null;
+  commentSpeakingSpeed: string | null;
+  scoreSentiment: number | null;
+  commentSentiment: string | null;
   overallComment: string | null;
   computedFinalScore: number;
   computedFinalRating: CallAuditRating;
@@ -95,14 +93,17 @@ export type CallAuditPutPatch = Partial<{
   openedFromTagEventId: number | null;
   callCalledAt: string | null;
   scoreQualification: number | null;
-  accentQualification: QualificationAccent | null;
   commentQualification: string | null;
   scoreHandoff: number | null;
-  accentHandoff: HandoffAccent | null;
   commentHandoff: string | null;
   scoreTransfer: number | null;
-  accentTransfer: TransferAccent | null;
   commentTransfer: string | null;
+  scoreAccentIntelligibility: number | null;
+  commentAccentIntelligibility: string | null;
+  scoreSpeakingSpeed: number | null;
+  commentSpeakingSpeed: string | null;
+  scoreSentiment: number | null;
+  commentSentiment: string | null;
   overallComment: string | null;
 }>;
 

@@ -1,25 +1,24 @@
 import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
-import { CALL_AUDIT_RATING_HELPER, CALL_AUDIT_RATING_ORDER } from "@fub-isa/shared/call-audit-score";
+import { CALL_AUDIT_RATING_ORDER, computeCallAuditBreakdown, ratingFromFinalScore } from "@fub-isa/shared/call-audit-score";
 import type { ReactNode } from "react";
 import type { CallAuditApiResponse } from "../lib/api.js";
-import type { AuditHeaderMetrics, AuditListFilter } from "../lib/callAuditSummary.js";
-import { formatPct } from "../lib/callAuditSummary.js";
+import type { AuditHeaderMetrics, AuditListFilter, IsaCoachingRow } from "../lib/callAuditSummary.js";
+import { coachingBandForNorm } from "../lib/callAuditSummary.js";
 
-function ratingMeterClass(score: number): string {
-  if (score >= 90) return "text-emerald-300";
-  if (score >= 75) return "text-sky-300";
-  if (score >= 60) return "text-amber-300";
-  return "text-rose-300";
+function barClassForBand(band: ReturnType<typeof coachingBandForNorm>): string {
+  if (band === "strong") return "bg-emerald-500/85";
+  if (band === "normal") return "bg-amber-500/80";
+  return "bg-rose-500/75";
 }
 
-function SemicircleGauge({ score }: { score: number }) {
+function IsaMiniGauge({ score }: { score: number }) {
   const s = Math.max(0, Math.min(100, score));
   const arcLen = 157;
   const dash = (s / 100) * arcLen;
   const stroke =
-    s >= 90 ? "#6ee7b7" : s >= 75 ? "#7dd3fc" : s >= 60 ? "#fcd34d" : "#fb7185";
+    s >= 90 ? "#6ee7b7" : s >= 80 ? "#7dd3fc" : s >= 65 ? "#5eead4" : s >= 50 ? "#fcd34d" : "#fb7185";
   return (
-    <svg viewBox="0 0 120 70" className="h-14 w-24 shrink-0" aria-hidden>
+    <svg viewBox="0 0 120 70" className="h-10 w-16 shrink-0" aria-hidden>
       <path
         d="M 12 60 A 48 48 0 0 1 108 60"
         fill="none"
@@ -35,7 +34,6 @@ function SemicircleGauge({ score }: { score: number }) {
         strokeLinecap="round"
         pathLength={arcLen}
         strokeDasharray={`${dash} ${arcLen}`}
-        className="transition-[stroke-dasharray] duration-300 ease-out"
       />
     </svg>
   );
@@ -44,14 +42,40 @@ function SemicircleGauge({ score }: { score: number }) {
 const RATING_LABEL: Record<CallAuditRating, string> = {
   excellent: "Excellent",
   strong: "Strong",
+  acceptable: "Acceptable",
   needs_coaching: "Needs Coaching",
   high_risk: "High Risk",
 };
 
+const DIM_META: ReadonlyArray<{
+  key: keyof Pick<
+    IsaCoachingRow,
+    | "avgNormQualification"
+    | "avgNormHandoff"
+    | "avgNormTransfer"
+    | "avgNormAccentIntelligibility"
+    | "avgNormSpeakingSpeed"
+    | "avgNormSentiment"
+  >;
+  short: string;
+  label: string;
+}> = [
+  { key: "avgNormQualification", short: "Qual", label: "Qualification Accuracy" },
+  { key: "avgNormHandoff", short: "Hand", label: "Handoff Quality" },
+  { key: "avgNormTransfer", short: "Xfer", label: "Transfer Execution" },
+  { key: "avgNormAccentIntelligibility", short: "Acc", label: "Accent Clarity" },
+  { key: "avgNormSpeakingSpeed", short: "Pace", label: "Speaking Speed" },
+  { key: "avgNormSentiment", short: "Sent", label: "Sentiment" },
+];
+
 export interface CallAuditSummaryHeaderProps {
   metrics: AuditHeaderMetrics;
-  /** When a call audit drawer is open, show this call’s score in the gauge. */
+  /** When a call audit drawer is open, this call’s audit row (for per-call detail on the matching ISA card). */
   openAudit: CallAuditApiResponse | null;
+  /** ISA user id for the open drawer row (when any). */
+  openIsaUserId: number | null;
+  /** Per-ISA coaching aggregates from completed audits in the filtered list. */
+  coachingByIsa: IsaCoachingRow[];
   filters: AuditListFilter;
   onFiltersChange: (f: AuditListFilter) => void;
   auditorOptions: string[];
@@ -86,6 +110,8 @@ function Chip({
 export function CallAuditSummaryHeader({
   metrics,
   openAudit,
+  openIsaUserId,
+  coachingByIsa,
   filters,
   onFiltersChange,
   auditorOptions,
@@ -94,93 +120,116 @@ export function CallAuditSummaryHeader({
 }: CallAuditSummaryHeaderProps) {
   const openComplete = openAudit != null && openAudit.auditStatus === "complete";
   const openDraft = openAudit != null && openAudit.auditStatus === "draft";
-  const gaugeScore = openComplete
-    ? openAudit.computedFinalScore
-    : openDraft
-      ? Math.round(metrics.teamAvgScore ?? 0)
-      : metrics.teamAvgScore != null
-        ? Math.round(metrics.teamAvgScore)
-        : 0;
-  const gaugeLabel = openComplete
-    ? `${openAudit.computedFinalScore} · ${RATING_LABEL[openAudit.computedFinalRating]}`
-    : openDraft
-      ? `Audit in progress (preview uses team avg ${metrics.teamAvgScore?.toFixed(1) ?? "—"})`
-      : metrics.teamAvgScore != null
-        ? `Team avg ${metrics.teamAvgScore.toFixed(1)}`
-        : "No completed audits in view";
-
-  const helper = openComplete
-    ? CALL_AUDIT_RATING_HELPER[openAudit.computedFinalRating]
-    : openDraft
-      ? "Finish all three scores and accents to lock this call’s QA score."
-      : metrics.teamAvgScore != null
-        ? "Average of completed audits in the filtered list."
-        : "Complete an audit to populate this header.";
+  const openBreakdown =
+    openComplete && openAudit != null
+      ? computeCallAuditBreakdown({
+          scoreQualification: openAudit.scoreQualification,
+          scoreHandoff: openAudit.scoreHandoff,
+          scoreTransfer: openAudit.scoreTransfer,
+          scoreAccentIntelligibility: openAudit.scoreAccentIntelligibility,
+          scoreSpeakingSpeed: openAudit.scoreSpeakingSpeed,
+          scoreSentiment: openAudit.scoreSentiment,
+        })
+      : null;
 
   const n = metrics.completedAuditedCalls;
-  const distTotal = CALL_AUDIT_RATING_ORDER.reduce((a, k) => a + metrics.byRating[k], 0);
 
   return (
     <section className="rounded-lg border border-slate-800/90 bg-gradient-to-br from-slate-950/95 to-slate-900/70 p-3 ring-1 ring-slate-800/60">
-      <div className="flex flex-wrap items-start gap-4">
-        <div className="flex items-center gap-3">
-          <SemicircleGauge score={gaugeScore} />
-          <div>
-            <p className={`text-xl font-bold tabular-nums ${ratingMeterClass(gaugeScore)}`}>{gaugeScore}</p>
-            <p className="text-[11px] font-medium text-slate-300">{gaugeLabel}</p>
-            <p className="mt-0.5 max-w-[14rem] text-[10px] leading-snug text-slate-500">{helper}</p>
-          </div>
-        </div>
-        <div className="min-w-0 flex-1 space-y-2">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Rating mix (completed)</p>
-          {distTotal > 0 ? (
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-800">
-              {CALL_AUDIT_RATING_ORDER.map((k) => {
-                const c = metrics.byRating[k];
-                if (c === 0) return null;
-                const w = (c / distTotal) * 100;
-                const bg =
-                  k === "excellent"
-                    ? "bg-emerald-500/80"
-                    : k === "strong"
-                      ? "bg-sky-500/80"
-                      : k === "needs_coaching"
-                        ? "bg-amber-500/80"
-                        : "bg-rose-500/80";
-                return (
-                  <div
-                    key={k}
-                    className={`h-full ${bg} transition-all duration-300`}
-                    style={{ width: `${w}%` }}
-                    title={`${RATING_LABEL[k]}: ${c}`}
-                  />
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-[11px] text-slate-600">No distribution yet.</p>
-          )}
-          <div className="flex flex-wrap gap-2 text-[10px] text-slate-400">
-            <span className="rounded border border-emerald-800/50 bg-emerald-950/30 px-1.5 py-0.5 text-emerald-200/90">
-              Live wins {metrics.liveTransferWins}
-              <span className="text-slate-500"> ({formatPct(metrics.liveTransferWins, n)})</span>
-            </span>
-            <span className="rounded border border-sky-800/50 bg-sky-950/30 px-1.5 py-0.5 text-sky-200/90">
-              Good delayed {metrics.goodDelayedHandoffs}
-              <span className="text-slate-500"> ({formatPct(metrics.goodDelayedHandoffs, n)})</span>
-            </span>
-            <span className="rounded border border-rose-800/50 bg-rose-950/30 px-1.5 py-0.5 text-rose-200/90">
-              Failed handoff {metrics.failedHandoffs}
-              <span className="text-slate-500"> ({formatPct(metrics.failedHandoffs, n)})</span>
-            </span>
-            <span className="rounded border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-slate-300">
-              High risk {metrics.highRiskCount}
-            </span>
-          </div>
-        </div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Coaching by ISA</p>
+        <p className="text-[10px] text-slate-600">
+          {n} completed audit{n === 1 ? "" : "s"}
+          {metrics.teamAvgScore != null ? ` · team avg ${metrics.teamAvgScore.toFixed(1)}` : ""}
+        </p>
       </div>
 
-      <div className="mt-3 border-t border-slate-800/80 pt-2">
+      {coachingByIsa.length === 0 ? (
+        <p className="mb-3 text-[11px] text-slate-600">
+          No completed audits in this filtered view. Complete a six-metric audit on a call to see per-ISA coaching
+          summaries.
+        </p>
+      ) : (
+        <div className="mb-3 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {coachingByIsa.map((isa) => {
+            const highlighted = openIsaUserId != null && openIsaUserId === isa.isaUserId;
+            const band = ratingFromFinalScore(Math.round(isa.avgFinalScore));
+            return (
+              <div
+                key={isa.isaUserId}
+                className={`min-w-[11rem] max-w-[13rem] shrink-0 rounded-lg border p-2 ${
+                  highlighted
+                    ? "border-sky-500/60 bg-slate-900/90 ring-1 ring-sky-500/35"
+                    : "border-slate-800/90 bg-slate-950/50"
+                }`}
+              >
+                <div className="flex items-start gap-2">
+                  <IsaMiniGauge score={Math.round(isa.avgFinalScore)} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[11px] font-semibold text-slate-200">{isa.isaLabel}</p>
+                    <p className="text-[10px] text-slate-500">
+                      {isa.avgFinalScore.toFixed(1)} · {RATING_LABEL[band]}
+                    </p>
+                    <p className="text-[9px] text-slate-600">{isa.completedAuditCount} audit(s)</p>
+                  </div>
+                </div>
+                <div className="mt-2 space-y-1">
+                  {DIM_META.map(({ key, short, label }) => {
+                    const v = isa[key];
+                    const b = coachingBandForNorm(v);
+                    return (
+                      <div key={key} className="flex items-center gap-1" title={`${label}: ${v} (${b})`}>
+                        <span className="w-7 shrink-0 text-[9px] text-slate-500">{short}</span>
+                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
+                          <div
+                            className={`h-full rounded-full ${barClassForBand(b)}`}
+                            style={{ width: `${Math.min(100, v)}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <details className="mt-2 border-t border-slate-800/80 pt-1.5">
+                  <summary className="cursor-pointer text-[10px] font-medium text-sky-400/90 hover:text-sky-300">
+                    Details
+                  </summary>
+                  <ul className="mt-1.5 space-y-0.5 text-[9px] text-slate-400">
+                    {DIM_META.map(({ key, label }) => (
+                      <li key={key}>
+                        {label}: <span className="tabular-nums text-slate-300">{isa[key]}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {highlighted && openComplete && openAudit != null && openBreakdown != null ? (
+                    <div className="mt-2 rounded border border-sky-900/50 bg-sky-950/20 p-1.5 text-[9px] text-slate-400">
+                      <p className="font-medium text-sky-200/90">Open call</p>
+                      <p className="tabular-nums text-slate-300">
+                        Final {openAudit.computedFinalScore} · {RATING_LABEL[openAudit.computedFinalRating]}
+                      </p>
+                      <ul className="mt-1 space-y-0.5">
+                        <li>Qual {openBreakdown.normQualification}</li>
+                        <li>Hand {openBreakdown.normHandoff}</li>
+                        <li>Xfer {openBreakdown.normTransfer}</li>
+                        <li>Accent {openBreakdown.normAccentIntelligibility}</li>
+                        <li>Pace {openBreakdown.normSpeakingSpeed}</li>
+                        <li>Sent {openBreakdown.normSentiment}</li>
+                      </ul>
+                    </div>
+                  ) : null}
+                  {highlighted && openDraft ? (
+                    <p className="mt-2 text-[9px] text-amber-300/90">
+                      Finish all six metric scores on this call to lock its QA score.
+                    </p>
+                  ) : null}
+                </details>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="border-t border-slate-800/80 pt-2">
         <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Filters</p>
         <div className="flex flex-wrap gap-1">
           <Chip active={filters.rating === "all"} onClick={() => onFiltersChange({ ...filters, rating: "all" })}>
@@ -248,7 +297,8 @@ export function CallAuditSummaryHeader({
           </div>
         ) : null}
         <p className="mt-2 text-[10px] text-slate-600">
-          Rates use completed audits in the filtered list as the denominator ({n}).
+          Bars use averages of normalized 0–100 scores from completed audits in the filtered list. Weak / normal /
+          strong bands: under 50, 50–79, 80+.
         </p>
       </div>
     </section>

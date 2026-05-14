@@ -16,6 +16,7 @@ import {
   collectDistinctDays,
   collectDistinctIsaKeys,
   computeAuditHeaderMetrics,
+  computeCoachingByIsa,
   DEFAULT_AUDIT_LIST_FILTER,
   filterRowsByAuditChips,
   type AuditListFilter,
@@ -200,9 +201,11 @@ function LiveFeedEventRow({
         ? "border-emerald-700/50 bg-emerald-950/40 text-emerald-200"
         : audit.computedFinalRating === "strong"
           ? "border-sky-700/50 bg-sky-950/40 text-sky-200"
-          : audit.computedFinalRating === "needs_coaching"
-            ? "border-amber-700/50 bg-amber-950/40 text-amber-200"
-            : "border-rose-700/50 bg-rose-950/40 text-rose-200"
+          : audit.computedFinalRating === "acceptable"
+            ? "border-teal-700/50 bg-teal-950/40 text-teal-200"
+            : audit.computedFinalRating === "needs_coaching"
+              ? "border-amber-700/50 bg-amber-950/40 text-amber-200"
+              : "border-rose-700/50 bg-rose-950/40 text-rose-200"
       : audit != null
         ? "border-amber-800/50 bg-amber-950/30 text-amber-100"
         : "";
@@ -368,6 +371,11 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
 
   const headerMetrics = useMemo(
     () => computeAuditHeaderMetrics(filteredDisplayRows, auditsByCallId),
+    [filteredDisplayRows, auditsByCallId],
+  );
+
+  const coachingByIsa = useMemo(
+    () => computeCoachingByIsa(filteredDisplayRows, auditsByCallId),
     [filteredDisplayRows, auditsByCallId],
   );
 
@@ -643,6 +651,8 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
           <CallAuditSummaryHeader
             metrics={headerMetrics}
             openAudit={openHeaderAudit}
+            openIsaUserId={auditDrawerRow?.isa_user_id ?? null}
+            coachingByIsa={coachingByIsa}
             filters={auditFilter}
             onFiltersChange={setAuditFilter}
             auditorOptions={auditorFilterOptions}

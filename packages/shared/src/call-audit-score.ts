@@ -1,54 +1,43 @@
 /**
- * ISA call QA scorecard: weighted category scores, transfer accent modifiers, rating bands.
+ * ISA call QA scorecard: six weighted Likert metrics, guardrails, rating bands.
  * Used by the Worker (persisted fields) and the SPA (display / previews).
  */
 
-export const QUALIFICATION_ACCENTS = ["good", "bad", "unclear"] as const;
-export type QualificationAccent = (typeof QUALIFICATION_ACCENTS)[number];
-
-export const HANDOFF_ACCENTS = [
-  "agent_ready",
-  "partially_ready",
-  "missing_key_context",
-  "poor_notes_or_summary",
-] as const;
-export type HandoffAccent = (typeof HANDOFF_ACCENTS)[number];
-
-export const TRANSFER_ACCENTS = [
-  "live_transfer_completed",
-  "good_delayed_handoff",
-  "follow_up_set",
-  "opportunity_lost",
-] as const;
-export type TransferAccent = (typeof TRANSFER_ACCENTS)[number];
-
-export type CallAuditRating = "excellent" | "strong" | "needs_coaching" | "high_risk";
+export type CallAuditRating =
+  | "excellent"
+  | "strong"
+  | "acceptable"
+  | "needs_coaching"
+  | "high_risk";
 
 export const CALL_AUDIT_RATING_ORDER: readonly CallAuditRating[] = [
   "excellent",
   "strong",
+  "acceptable",
   "needs_coaching",
   "high_risk",
 ] as const;
 
-/** Numeric score 0–100 → band (before display labels). */
+/** Numeric score 0–100 → band. */
 export function ratingFromFinalScore(score: number): CallAuditRating {
   const s = Math.max(0, Math.min(100, score));
   if (s >= 90) return "excellent";
-  if (s >= 75) return "strong";
-  if (s >= 60) return "needs_coaching";
+  if (s >= 80) return "strong";
+  if (s >= 65) return "acceptable";
+  if (s >= 50) return "needs_coaching";
   return "high_risk";
 }
 
 export const CALL_AUDIT_RATING_HELPER: Record<CallAuditRating, string> = {
   excellent: "Consistently agent-ready outcomes.",
   strong: "Good performance with minor coaching opportunities.",
-  needs_coaching: "Usable performance, but important gaps remain.",
+  acceptable: "Usable performance with room to grow.",
+  needs_coaching: "Important gaps remain; prioritize coaching.",
   high_risk: "Likely harming conversion or agent efficiency.",
 };
 
-/** Map 1–5 Likert to 20–100 for weighted average. */
-export function normalizeLikert1to5(score: number): number {
+/** Qualification, Handoff, Transfer: linear 1–5 → 20–100. */
+export function normalizeStandardLikert1to5(score: number): number {
   if (score === 1) return 20;
   if (score === 2) return 40;
   if (score === 3) return 60;
@@ -57,11 +46,13 @@ export function normalizeLikert1to5(score: number): number {
   return 0;
 }
 
-export function transferAccentModifier(accent: TransferAccent | null): number {
-  if (accent == null) return 0;
-  if (accent === "live_transfer_completed") return 5;
-  if (accent === "good_delayed_handoff") return 2;
-  if (accent === "opportunity_lost") return -5;
+/** Accent Intelligibility, Speaking Speed, Sentiment: 1–5 → per spec. */
+export function normalizeSoftSkillLikert1to5(score: number): number {
+  if (score === 1) return 20;
+  if (score === 2) return 40;
+  if (score === 3) return 70;
+  if (score === 4) return 85;
+  if (score === 5) return 100;
   return 0;
 }
 
@@ -69,9 +60,24 @@ export type CallAuditScoresInput = {
   scoreQualification: number | null;
   scoreHandoff: number | null;
   scoreTransfer: number | null;
-  accentQualification: QualificationAccent | null;
-  accentHandoff: HandoffAccent | null;
-  accentTransfer: TransferAccent | null;
+  scoreAccentIntelligibility: number | null;
+  scoreSpeakingSpeed: number | null;
+  scoreSentiment: number | null;
+};
+
+export type CallAuditBreakdown = {
+  normQualification: number;
+  normHandoff: number;
+  normTransfer: number;
+  normAccentIntelligibility: number;
+  normSpeakingSpeed: number;
+  normSentiment: number;
+  /** Rounded weighted sum before caps / penalties / bonus. */
+  weightedBeforeGuards: number;
+  /** After per-dimension “score = 1” caps only. */
+  afterCaps: number;
+  sentimentPenaltyApplied: boolean;
+  coreBonusApplied: boolean;
 };
 
 export function isCallAuditComplete(input: CallAuditScoresInput): boolean {
@@ -79,79 +85,160 @@ export function isCallAuditComplete(input: CallAuditScoresInput): boolean {
     input.scoreQualification != null &&
     input.scoreHandoff != null &&
     input.scoreTransfer != null &&
-    input.accentQualification != null &&
-    input.accentHandoff != null &&
-    input.accentTransfer != null
+    input.scoreAccentIntelligibility != null &&
+    input.scoreSpeakingSpeed != null &&
+    input.scoreSentiment != null
   );
 }
 
-/**
- * Weighted score before transfer-accent modifier (each category 20–100 normalized).
- */
-export function weightedCategoryAverage(input: CallAuditScoresInput): number | null {
-  const { scoreQualification, scoreHandoff, scoreTransfer } = input;
-  if (
-    scoreQualification == null ||
-    scoreHandoff == null ||
-    scoreTransfer == null
-  ) {
+function normsFromInput(input: CallAuditScoresInput): {
+  nq: number;
+  nh: number;
+  nt: number;
+  na: number;
+  ns: number;
+  nSent: number;
+} | null {
+  const { scoreQualification: q, scoreHandoff: h, scoreTransfer: t } = input;
+  const a = input.scoreAccentIntelligibility;
+  const sp = input.scoreSpeakingSpeed;
+  const sent = input.scoreSentiment;
+  if (q == null || h == null || t == null || a == null || sp == null || sent == null) {
     return null;
   }
-  const q = normalizeLikert1to5(scoreQualification);
-  const h = normalizeLikert1to5(scoreHandoff);
-  const t = normalizeLikert1to5(scoreTransfer);
-  return q * 0.4 + h * 0.35 + t * 0.25;
+  return {
+    nq: normalizeStandardLikert1to5(q),
+    nh: normalizeStandardLikert1to5(h),
+    nt: normalizeStandardLikert1to5(t),
+    na: normalizeSoftSkillLikert1to5(a),
+    ns: normalizeSoftSkillLikert1to5(sp),
+    nSent: normalizeSoftSkillLikert1to5(sent),
+  };
 }
 
-/** Per-category contribution to the weighted average (sums to weighted pre-bonus when complete). */
-export function categoryWeightedBreakdown(input: CallAuditScoresInput): {
-  qualification: number;
-  handoff: number;
-  transfer: number;
-} | null {
-  const w = weightedCategoryAverage(input);
-  if (w == null) return null;
-  const q = input.scoreQualification != null ? normalizeLikert1to5(input.scoreQualification) * 0.4 : 0;
-  const h = input.scoreHandoff != null ? normalizeLikert1to5(input.scoreHandoff) * 0.35 : 0;
-  const t = input.scoreTransfer != null ? normalizeLikert1to5(input.scoreTransfer) * 0.25 : 0;
-  return { qualification: q, handoff: h, transfer: t };
+/** Weighted average of normalized 0–100 components (before guardrails). */
+export function weightedSixMetricAverage(input: CallAuditScoresInput): number | null {
+  const n = normsFromInput(input);
+  if (n == null) return null;
+  return (
+    n.nq * 0.24 +
+    n.nh * 0.2 +
+    n.nt * 0.18 +
+    n.na * 0.14 +
+    n.ns * 0.1 +
+    n.nSent * 0.14
+  );
+}
+
+function applyGuardrails(
+  weightedFloat: number,
+  input: CallAuditScoresInput,
+): { score: number; breakdown: CallAuditBreakdown } {
+  const n = normsFromInput(input)!;
+  const q = input.scoreQualification!;
+  const h = input.scoreHandoff!;
+  const t = input.scoreTransfer!;
+  const a = input.scoreAccentIntelligibility!;
+  const sp = input.scoreSpeakingSpeed!;
+  const sent = input.scoreSentiment!;
+
+  let cap = 100;
+  if (q === 1) cap = Math.min(cap, 64);
+  if (h === 1) cap = Math.min(cap, 64);
+  if (t === 1) cap = Math.min(cap, 59);
+  if (a === 1) cap = Math.min(cap, 59);
+  if (sp === 1) cap = Math.min(cap, 64);
+
+  const weightedBeforeGuards = Math.round(weightedFloat);
+  let s = Math.min(weightedFloat, cap);
+  const afterCaps = Math.round(s);
+  const sentimentPenaltyApplied = sent === 1;
+  if (sentimentPenaltyApplied) {
+    s -= 5;
+  }
+  const coreBonusApplied = q >= 4 && q <= 5 && h >= 4 && h <= 5 && t >= 4 && t <= 5;
+  if (coreBonusApplied) {
+    s += 3;
+  }
+  const score = Math.max(0, Math.min(100, Math.round(s)));
+
+  return {
+    score,
+    breakdown: {
+      normQualification: n.nq,
+      normHandoff: n.nh,
+      normTransfer: n.nt,
+      normAccentIntelligibility: n.na,
+      normSpeakingSpeed: n.ns,
+      normSentiment: n.nSent,
+      weightedBeforeGuards,
+      afterCaps,
+      sentimentPenaltyApplied,
+      coreBonusApplied,
+    },
+  };
 }
 
 export function computeFinalScore(input: CallAuditScoresInput): number {
-  const base = weightedCategoryAverage(input);
-  if (base == null) return 0;
-  const mod = transferAccentModifier(input.accentTransfer);
-  return Math.max(0, Math.min(100, Math.round(base + mod)));
+  if (!isCallAuditComplete(input)) return 0;
+  const w = weightedSixMetricAverage(input);
+  if (w == null) return 0;
+  return applyGuardrails(w, input).score;
+}
+
+export function computeCallAuditBreakdown(input: CallAuditScoresInput): CallAuditBreakdown | null {
+  if (!isCallAuditComplete(input)) return null;
+  const w = weightedSixMetricAverage(input);
+  if (w == null) return null;
+  return applyGuardrails(w, input).breakdown;
 }
 
 export function computeCallAuditResult(input: CallAuditScoresInput): {
   auditStatus: "draft" | "complete";
   computedFinalScore: number;
   computedFinalRating: CallAuditRating;
+  breakdown: CallAuditBreakdown | null;
 } {
   if (!isCallAuditComplete(input)) {
     return {
       auditStatus: "draft",
       computedFinalScore: 0,
       computedFinalRating: "high_risk",
+      breakdown: null,
     };
   }
-  const computedFinalScore = computeFinalScore(input);
+  const w = weightedSixMetricAverage(input)!;
+  const { score, breakdown } = applyGuardrails(w, input);
   return {
     auditStatus: "complete",
-    computedFinalScore,
-    computedFinalRating: ratingFromFinalScore(computedFinalScore),
+    computedFinalScore: score,
+    computedFinalRating: ratingFromFinalScore(score),
+    breakdown,
   };
 }
 
-export function isQualificationAccent(s: string | null | undefined): s is QualificationAccent {
-  return s != null && (QUALIFICATION_ACCENTS as readonly string[]).includes(s);
+/** @deprecated Use weightedSixMetricAverage — kept name for gradual migration. */
+export function weightedCategoryAverage(input: CallAuditScoresInput): number | null {
+  return weightedSixMetricAverage(input);
 }
 
-export function isHandoffAccent(s: string | null | undefined): s is HandoffAccent {
-  return s != null && (HANDOFF_ACCENTS as readonly string[]).includes(s);
-}
-
-export function isTransferAccent(s: string | null | undefined): s is TransferAccent {
-  return s != null && (TRANSFER_ACCENTS as readonly string[]).includes(s);
+/** Per-category weighted contribution to the pre-guardrail sum (each 0–weight*100). */
+export function categoryWeightedBreakdown(input: CallAuditScoresInput): {
+  qualification: number;
+  handoff: number;
+  transfer: number;
+  accentIntelligibility: number;
+  speakingSpeed: number;
+  sentiment: number;
+} | null {
+  const n = normsFromInput(input);
+  if (n == null) return null;
+  return {
+    qualification: n.nq * 0.24,
+    handoff: n.nh * 0.2,
+    transfer: n.nt * 0.18,
+    accentIntelligibility: n.na * 0.14,
+    speakingSpeed: n.ns * 0.1,
+    sentiment: n.nSent * 0.14,
+  };
 }
