@@ -2,6 +2,16 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — Cloudflare deploy: D1 0018 + Transition Quality Worker/Pages)
+
+- **Git at deploy time:** **`41d3746`**.
+- **D1 remote:** **`npm run migrate:remote`** applied **`0018_call_audits_transition_quality.sql`**. Verified remote **`sqlite_master`** for **`call_audits`** includes **`score_transition_quality`** / **`comment_transition_quality`**.
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`a57aaffc-6800-415c-9940-592348bb495c`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://2fc5f5a7.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; custom domain **`https://isa-web.theperry.group`**).
+- **Preflight:** **`npm ci`**; **`npm run typecheck`**; API Vitest **411**; web **34** via **`npm --workspace apps/web run test`**.
+- **Smoke (curl):** **`GET https://fub-isa-api.tpg-cloudflare.workers.dev/healthz`** **200** `{"ok":true}`; **`GET https://isa-web.theperry.group/api/auth/me`** **401** without cookie; **`POST …/api/call-audits/batch`** / **`GET …/api/stats/suspicious-activity-summary`** without cookie **401**. **`GET https://isa-web.theperry.group/healthz`** returns the SPA shell (HTML), not JSON — use the Worker **`*.workers.dev`** URL or **`/api/*`** for Worker-backed checks on that host.
+- **Manual follow-up:** Log in on **`https://isa-web.theperry.group`**, Live activity → **Audit**, confirm **Transition Quality** Likert + suspicious-on-draft + coaching header / summary card behavior.
+
 ## Note (2026-05-13 — Hephaestus: Transition Quality + draft suspicious + recency)
 
 - **Shipped in repo:** Five-metric call QA (Transition Quality replaces Handoff/Transfer), [`0018_call_audits_transition_quality.sql`](apps/api/migrations/0018_call_audits_transition_quality.sql), shared [`call-audit-recency.ts`](packages/shared/src/call-audit-recency.ts), coaching lookback **7/14/30** with recency-weighted vs raw averages, suspicious visible on draft, **`GET /api/stats/suspicious-activity-summary`** **30d** weighted pressure + tier, batch rollup pressure fields, CSV + summary card updates. Root [`.npmrc`](.npmrc) **`install-strategy=nested`** fixes hoisted-only **`tsc`** in **`apps/web`**.
