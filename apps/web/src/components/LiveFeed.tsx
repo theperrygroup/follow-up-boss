@@ -6,17 +6,21 @@ import {
   useState,
 } from "react";
 import { TAG_COLORS, TAG_LABELS } from "@fub-isa/shared/tags";
+import type { IsaRow } from "@fub-isa/shared/types";
 import {
   api,
   type CallAuditApiResponse,
+  type IsaSuspiciousRollup,
   type RecentEventsRow,
 } from "../lib/api.js";
 import {
+  buildIsaCoachingCardsForRoster,
   collectDistinctAuditors,
   collectDistinctDays,
   collectDistinctIsaKeys,
   computeAuditHeaderMetrics,
   computeCoachingByIsa,
+  countRowsByIsaUserId,
   DEFAULT_AUDIT_LIST_FILTER,
   filterRowsByAuditChips,
   type AuditListFilter,
@@ -229,6 +233,12 @@ function LiveFeedEventRow({
               title={`Last updated ${new Date(audit.updatedAt).toLocaleString()} by ${audit.auditorEmail}`}
             >
               QA {audit.computedFinalScore}
+              {audit.suspiciousActivity ? (
+                <span role="img" aria-label="Suspicious activity flagged" title="Suspicious activity flagged">
+                  {" "}
+                  💩
+                </span>
+              ) : null}
               {audit.auditStatus === "draft" ? " · Draft" : ""}
             </span>
           ) : null}
@@ -335,6 +345,11 @@ export interface LiveFeedProps {
 
 type FeedTab = "live" | "historical";
 
+type IsaRosterState =
+  | { kind: "pending" }
+  | { kind: "ready"; rows: IsaRow[] }
+  | { kind: "unavailable" };
+
 const POLL_MS = 8000;
 
 export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps) {
@@ -358,6 +373,30 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const [auditsByCallId, setAuditsByCallId] = useState(() => new Map<number, CallAuditApiResponse | null>());
   const [auditFilter, setAuditFilter] = useState<AuditListFilter>(DEFAULT_AUDIT_LIST_FILTER);
   const [auditDrawerRow, setAuditDrawerRow] = useState<RecentEventsRow | null>(null);
+  const [isaSuspiciousRollups, setIsaSuspiciousRollups] = useState<Record<string, IsaSuspiciousRollup>>({});
+  const auditDrawerCallIdRef = useRef<number | null>(null);
+  const [isaRosterState, setIsaRosterState] = useState<IsaRosterState>({ kind: "pending" });
+
+  useEffect(() => {
+    auditDrawerCallIdRef.current = auditDrawerRow?.last_outbound_fub_call_id ?? null;
+  }, [auditDrawerRow]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .isas()
+      .then((r) => {
+        if (cancelled) return;
+        const rows = r.rows.filter((x) => x.active === 1);
+        setIsaRosterState({ kind: "ready", rows });
+      })
+      .catch(() => {
+        if (!cancelled) setIsaRosterState({ kind: "unavailable" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const displayRows = useMemo(
     () => mergeDisplayRows(headRows, tailRows),
@@ -379,6 +418,17 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     [filteredDisplayRows, auditsByCallId],
   );
 
+  const coachingCards = useMemo(
+    () =>
+      buildIsaCoachingCardsForRoster(
+        isaRosterState.kind === "ready" ? isaRosterState.rows : null,
+        coachingByIsa,
+      ),
+    [isaRosterState, coachingByIsa],
+  );
+
+  const leadCountsByIsa = useMemo(() => countRowsByIsaUserId(filteredDisplayRows), [filteredDisplayRows]);
+
   const auditorFilterOptions = useMemo(
     () => collectDistinctAuditors(displayRows, auditsByCallId),
     [displayRows, auditsByCallId],
@@ -386,8 +436,17 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const isaFilterOptions = useMemo(() => collectDistinctIsaKeys(displayRows), [displayRows]);
   const dayFilterOptions = useMemo(() => collectDistinctDays(displayRows), [displayRows]);
 
-  const onAuditSaved = useCallback((a: CallAuditApiResponse) => {
-    setAuditsByCallId((prev) => new Map(prev).set(a.fubCallId, a));
+  const onAuditSaved = useCallback((a: CallAuditApiResponse | null) => {
+    const cid = auditDrawerCallIdRef.current;
+    setAuditsByCallId((prev) => {
+      const next = new Map(prev);
+      if (a == null) {
+        if (cid != null) next.set(cid, null);
+        return next;
+      }
+      next.set(a.fubCallId, a);
+      return next;
+    });
   }, []);
 
   useEffect(() => {
@@ -412,6 +471,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
             }
             return next;
           });
+          setIsaSuspiciousRollups(res.isaSuspiciousRollups ?? {});
         })
         .catch(() => {
           /* ignore */
@@ -652,12 +712,14 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
             metrics={headerMetrics}
             openAudit={openHeaderAudit}
             openIsaUserId={auditDrawerRow?.isa_user_id ?? null}
-            coachingByIsa={coachingByIsa}
+            coachingCards={coachingCards}
+            leadCountsByIsa={leadCountsByIsa}
             filters={auditFilter}
             onFiltersChange={setAuditFilter}
             auditorOptions={auditorFilterOptions}
             isaOptions={isaFilterOptions}
             dayOptions={dayFilterOptions}
+            isaSuspiciousRollups={isaSuspiciousRollups}
           />
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex flex-wrap items-center gap-2">

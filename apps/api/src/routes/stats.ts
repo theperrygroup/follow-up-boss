@@ -40,6 +40,7 @@ import {
 import { computeQaSummary } from "../services/qa-summary.js";
 import { computeCommunicationVolume } from "../services/communication-volume.js";
 import { computeIsaPipelineSnapshot } from "../services/isa-pipeline-snapshot.js";
+import { computeSuspiciousEscalationStatus } from "../lib/suspicious-escalation.js";
 
 export const statsRoute = new Hono<AppContext>();
 const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
@@ -637,6 +638,143 @@ statsRoute.get("/transfer-events/export.csv", async (c) => {
   const rows = await loadTransferEventDetails(c.env, filters);
   const csv = buildTransferExportCsv(rows);
   const filename = buildTransferExportFilename(filters.range.from, filters.range.to);
+
+  return c.body(csv, 200, {
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${filename}"`,
+    "Cache-Control": "no-store",
+  });
+});
+
+function csvEscapeCell(value: string): string {
+  if (/[",\r\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+  return value;
+}
+
+function isoDaysAgoStats(days: number): string {
+  return new Date(Date.now() - days * 86400000).toISOString();
+}
+
+statsRoute.get("/suspicious-activity-summary", async (c) => {
+  const cut7 = isoDaysAgoStats(7);
+  const cut10 = isoDaysAgoStats(10);
+
+  const flaggedCalls = await c.env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM call_audits
+     WHERE suspicious_activity = 1 AND audit_status = 'complete' AND updated_at >= ?`,
+  )
+    .bind(cut7)
+    .first<{ n: number | null }>();
+
+  const grouped = await c.env.DB.prepare(
+    `SELECT audit_subject_isa_user_id AS isa_id,
+       SUM(CASE WHEN audit_status = 'complete' AND updated_at >= ?1 THEN 1 ELSE 0 END) AS t7,
+       SUM(CASE WHEN audit_status = 'complete' AND updated_at >= ?1 AND suspicious_activity = 1 THEN 1 ELSE 0 END) AS f7,
+       SUM(CASE WHEN audit_status = 'complete' AND updated_at >= ?2 THEN 1 ELSE 0 END) AS t10,
+       SUM(CASE WHEN audit_status = 'complete' AND updated_at >= ?2 AND suspicious_activity = 1 THEN 1 ELSE 0 END) AS f10
+     FROM call_audits
+     WHERE audit_subject_isa_user_id IS NOT NULL
+     GROUP BY audit_subject_isa_user_id`,
+  )
+    .bind(cut7, cut10)
+    .all<{
+      isa_id: number;
+      t7: number | null;
+      f7: number | null;
+      t10: number | null;
+      f10: number | null;
+    }>();
+
+  let isasUnderReview = 0;
+  let isasHighRiskManipulation = 0;
+  for (const row of grouped.results ?? []) {
+    const t7 = Number(row.t7 ?? 0) || 0;
+    const f7 = Number(row.f7 ?? 0) || 0;
+    const t10 = Number(row.t10 ?? 0) || 0;
+    const f10 = Number(row.f10 ?? 0) || 0;
+    if (t7 === 0 && t10 === 0) continue;
+    const st = computeSuspiciousEscalationStatus(f7, t7, f10, t10);
+    if (st === "high_risk_manipulation") isasHighRiskManipulation += 1;
+    else if (st === "under_review") isasUnderReview += 1;
+  }
+
+  return c.json({
+    window: { from: cut7, to: new Date().toISOString() },
+    totalFlaggedCalls7d: Number(flaggedCalls?.n ?? 0) || 0,
+    isasUnderReview,
+    isasHighRiskManipulation,
+  });
+});
+
+statsRoute.get("/call-audits/export.csv", async (c) => {
+  const url = new URL(c.req.url);
+  let range: { from: string; to: string };
+  try {
+    range = clampRange(url.searchParams.get("from") ?? undefined, url.searchParams.get("to") ?? undefined, 30);
+  } catch (err) {
+    return c.json({ error: messageFromUnknown(err) }, 400);
+  }
+
+  const filterIsaIds: number[] = [];
+  const isaIdsParam = url.searchParams.get("isaIds");
+  if (isaIdsParam) {
+    for (const part of isaIdsParam.split(",")) {
+      const id = Number.parseInt(part.trim(), 10);
+      if (Number.isFinite(id)) filterIsaIds.push(id);
+    }
+  }
+
+  let sql = `SELECT ca.fub_call_id, ca.auditor_email, ca.audit_status, ca.computed_final_score, ca.computed_final_rating,
+      ca.updated_at, ca.suspicious_activity, ca.suspicious_reason, ca.suspicious_comment,
+      ca.suspicious_flagged_at, ca.suspicious_flagged_by, ca.suspicious_penalty_applied,
+      ca.rolling_suspicious_rate_7d, ca.rolling_suspicious_penalty_applied, ca.suspicious_escalation_status,
+      ca.audit_subject_isa_user_id,
+      i.name AS isa_name, i.email AS isa_email
+    FROM call_audits ca
+    LEFT JOIN isas i ON i.fub_user_id = ca.audit_subject_isa_user_id
+    WHERE ca.updated_at >= ? AND ca.updated_at <= ?`;
+  const binds: (string | number)[] = [range.from, range.to];
+  if (filterIsaIds.length > 0) {
+    const ph = filterIsaIds.map(() => "?").join(", ");
+    sql += ` AND ca.audit_subject_isa_user_id IN (${ph})`;
+    binds.push(...filterIsaIds);
+  }
+  sql += " ORDER BY ca.updated_at DESC";
+
+  const raw = await c.env.DB.prepare(sql).bind(...binds).all<Record<string, string | number | null>>();
+  const headers = [
+    "fub_call_id",
+    "auditor_email",
+    "audit_status",
+    "computed_final_score",
+    "computed_final_rating",
+    "updated_at",
+    "suspicious_activity",
+    "suspicious_reason",
+    "suspicious_comment",
+    "suspicious_flagged_at",
+    "suspicious_flagged_by",
+    "suspicious_penalty_applied",
+    "rolling_suspicious_rate_7d",
+    "rolling_suspicious_penalty_applied",
+    "suspicious_escalation_status",
+    "audit_subject_isa_user_id",
+    "isa_name",
+    "isa_email",
+  ];
+  const lines = [headers.join(",")];
+  for (const row of raw.results ?? []) {
+    const cells = headers.map((h) => {
+      const v = row[h];
+      if (v == null) return "";
+      return csvEscapeCell(String(v));
+    });
+    lines.push(cells.join(","));
+  }
+  const csv = lines.join("\r\n");
+  const fromSafe = range.from.slice(0, 10);
+  const toSafe = range.to.slice(0, 10);
+  const filename = `call-audits-${fromSafe}-to-${toSafe}.csv`;
 
   return c.body(csv, 200, {
     "Content-Type": "text/csv; charset=utf-8",

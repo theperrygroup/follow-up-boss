@@ -2,6 +2,19 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-14 — ISA Dashboard: QA summary + transfer detail removed)
+
+- **Change:** [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) — dropped **QA summary**, **Transfer detail** (per-row table, in-page TE backfill, transfer-events **Export CSV** modal). Initial range fetch now calls **`summary`**, **`leaderboard`**, and **`reconciliation`** only. Deleted unused SPA files **`QaSummaryPanel.tsx`**, **`TransferTable.tsx`**, **`BackfillTransferEventsButton.tsx`**. [`api.ts`](apps/web/src/lib/api.ts) client methods unchanged.
+- **Checks:** **`cd apps/web && npx tsc -b --noEmit`** green.
+
+## Note (2026-05-13 — Hephaestus: suspicious call audits + clear audit)
+
+- **D1:** new migration [`0017_call_audits_suspicious.sql`](apps/api/migrations/0017_call_audits_suspicious.sql) — `audit_subject_isa_user_id`, suspicious flag/reason/comment/timestamps, penalty snapshots, escalation snapshot; index on `(audit_subject_isa_user_id, updated_at)`. **Deploy:** `npm run migrate:remote` before Worker.
+- **Shared:** [`call-audit-score.ts`](packages/shared/src/call-audit-score.ts) — `SUSPICIOUS_REASONS`, `computeBaseCallAuditResult`, `applySuspiciousAndRollingPenalties` (order: −15, fake cap at 49 before rolling, rolling subtract, clamp, rating; fake → `high_risk`; else flagged → rating capped at `needs_coaching`), `rollingPenaltyFromRate7d`. Tests in [`call-audit-score.test.ts`](apps/api/test/call-audit-score.test.ts).
+- **API:** [`call-audits.ts`](apps/api/src/routes/call-audits.ts) — `DELETE /api/call-audits/:fubCallId`; PUT merges suspicious fields (400 `audit_incomplete_for_suspicious` / `suspicious_reason_required`); rolling 7d penalty excludes current call; escalation snapshot on each complete save with ISA; batch returns `isaSuspiciousRollups`. [`suspicious-escalation.ts`](apps/api/src/lib/suspicious-escalation.ts). [`stats.ts`](apps/api/src/routes/stats.ts) — `GET /api/stats/suspicious-activity-summary`, `GET /api/stats/call-audits/export.csv`.
+- **Web:** drawer clear + suspicious UI + 💩 badge + `auditSubjectIsaUserId` on save; [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) row badge + rollups; [`CallAuditSummaryHeader.tsx`](apps/web/src/components/CallAuditSummaryHeader.tsx) flagged-in-view + rollup lines + 5/7/10d display toggle; [`SuspiciousActivitySummaryCard.tsx`](apps/web/src/components/SuspiciousActivitySummaryCard.tsx) on [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx); [`api.ts`](apps/web/src/lib/api.ts) types + `deleteCallAudit` / `suspiciousActivitySummary`.
+- **Checks:** `npm run typecheck`; `npm --workspace apps/api run test` (**411**); `npm --workspace apps/web run test` (**34**). **`LiveFeed.test.tsx`** first case uses a **15s** per-test timeout so cold Vitest runs do not hit the default **5s** limit before **`recentEvents`** fires.
+
 ## Note (2026-05-14 — Cloudflare deploy: Call QA v2 production)
 
 - **Git at deploy time:** **`e683228`** (`feat(Hephaestus): enhance call audit scoring and response structure`).
@@ -54,7 +67,7 @@
 
 ## Note (2026-05-13 — SPA `datetime-local` → ISO uses local wall clock)
 
-- **[`apps/web/src/lib/dates.ts`](apps/web/src/lib/dates.ts)** — **`inputValueToIso`** parses **`YYYY-MM-DDTHH:mm`** (optional **`:ss`**) with **`new Date(y, m, d, h, min, s)`** so the instant matches the browser’s local calendar (avoids **`Date(string)`** / ISO-without-offset ambiguity under **`TZ=UTC`** or differing engines). Callers unchanged: **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** Load range, **[`RangeControls.tsx`](apps/web/src/components/RangeControls.tsx)**, **[`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx)** CSV export. Vitest **[`dates.test.ts`](apps/web/src/lib/dates.test.ts)** round-trip vs **`localToInputValue`**. **`callAuditSummary.test.ts`** — added missing **`fub_person_id`** on fixture rows (typecheck). **`npm run typecheck`**; web Vitest **30**.
+- **[`apps/web/src/lib/dates.ts`](apps/web/src/lib/dates.ts)** — **`inputValueToIso`** parses **`YYYY-MM-DDTHH:mm`** (optional **`:ss`**) with **`new Date(y, m, d, h, min, s)`** so the instant matches the browser’s local calendar (avoids **`Date(string)`** / ISO-without-offset ambiguity under **`TZ=UTC`** or differing engines). Callers: **[`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx)** Load range, **[`RangeControls.tsx`](apps/web/src/components/RangeControls.tsx)**. Vitest **[`dates.test.ts`](apps/web/src/lib/dates.test.ts)** round-trip vs **`localToInputValue`**. **`callAuditSummary.test.ts`** — added missing **`fub_person_id`** on fixture rows (typecheck). **`npm run typecheck`**; web Vitest **30**.
 
 ## Note (2026-05-13 — ISA Call Audit Scoring in Live activity)
 

@@ -1,8 +1,9 @@
 import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
 import { CALL_AUDIT_RATING_ORDER, computeCallAuditBreakdown, ratingFromFinalScore } from "@fub-isa/shared/call-audit-score";
 import type { ReactNode } from "react";
-import type { CallAuditApiResponse } from "../lib/api.js";
-import type { AuditHeaderMetrics, AuditListFilter, IsaCoachingRow } from "../lib/callAuditSummary.js";
+import { useState } from "react";
+import type { CallAuditApiResponse, IsaSuspiciousRollup } from "../lib/api.js";
+import type { AuditHeaderMetrics, AuditListFilter, IsaCoachingCard, IsaCoachingRow } from "../lib/callAuditSummary.js";
 import { coachingBandForNorm } from "../lib/callAuditSummary.js";
 
 function barClassForBand(band: ReturnType<typeof coachingBandForNorm>): string {
@@ -47,6 +48,34 @@ const RATING_LABEL: Record<CallAuditRating, string> = {
   high_risk: "High Risk",
 };
 
+function formatSuspiciousRateLine(
+  rollup: IsaSuspiciousRollup,
+  window: 5 | 7 | 10,
+): string {
+  if (window === 5) {
+    const t = rollup.totalAudited5d;
+    if (t <= 0) return "5d rate: —";
+    const pct = rollup.rate5d != null ? (rollup.rate5d * 100).toFixed(0) : "—";
+    return `5d rate: ${pct}% (${rollup.flagged5d}/${t})`;
+  }
+  if (window === 7) {
+    const t = rollup.totalAudited7d;
+    if (t <= 0) return "7d rate: —";
+    const pct = rollup.rate7d != null ? (rollup.rate7d * 100).toFixed(0) : "—";
+    return `7d rate: ${pct}% (${rollup.flagged7d}/${t})`;
+  }
+  const t = rollup.totalAudited10d;
+  if (t <= 0) return "10d rate: —";
+  const pct = rollup.rate10d != null ? (rollup.rate10d * 100).toFixed(0) : "—";
+  return `10d rate: ${pct}% (${rollup.flagged10d}/${t})`;
+}
+
+function escalationLabel(s: IsaSuspiciousRollup["escalationStatus"]): string {
+  if (s === "high_risk_manipulation") return "High risk manipulation";
+  if (s === "under_review") return "Under review";
+  return "None";
+}
+
 const DIM_META: ReadonlyArray<{
   key: keyof Pick<
     IsaCoachingRow,
@@ -74,13 +103,17 @@ export interface CallAuditSummaryHeaderProps {
   openAudit: CallAuditApiResponse | null;
   /** ISA user id for the open drawer row (when any). */
   openIsaUserId: number | null;
-  /** Per-ISA coaching aggregates from completed audits in the filtered list. */
-  coachingByIsa: IsaCoachingRow[];
+  /** Per-ISA roster slots merged with coaching aggregates (placeholders when there are no completed audits yet). */
+  coachingCards: IsaCoachingCard[];
+  /** Count of filtered feed rows per ISA (`isa_user_id`) for at-a-glance load in the current list. */
+  leadCountsByIsa: ReadonlyMap<number, number>;
   filters: AuditListFilter;
   onFiltersChange: (f: AuditListFilter) => void;
   auditorOptions: string[];
   isaOptions: Array<{ id: number; label: string }>;
   dayOptions: string[];
+  /** Server rollups for ISAs present in the loaded audit batch (rates + 7d penalty tier). */
+  isaSuspiciousRollups?: Record<string, IsaSuspiciousRollup>;
 }
 
 function Chip({
@@ -111,13 +144,16 @@ export function CallAuditSummaryHeader({
   metrics,
   openAudit,
   openIsaUserId,
-  coachingByIsa,
+  coachingCards,
+  leadCountsByIsa,
   filters,
   onFiltersChange,
   auditorOptions,
   isaOptions,
   dayOptions,
+  isaSuspiciousRollups = {},
 }: CallAuditSummaryHeaderProps) {
+  const [rateWindow, setRateWindow] = useState<5 | 7 | 10>(7);
   const openComplete = openAudit != null && openAudit.auditStatus === "complete";
   const openDraft = openAudit != null && openAudit.auditStatus === "draft";
   const openBreakdown =
@@ -138,26 +174,70 @@ export function CallAuditSummaryHeader({
     <section className="rounded-lg border border-slate-800/90 bg-gradient-to-br from-slate-950/95 to-slate-900/70 p-3 ring-1 ring-slate-800/60">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Coaching by ISA</p>
-        <p className="text-[10px] text-slate-600">
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="text-[9px] text-slate-600">Rate window</span>
+          {([5, 7, 10] as const).map((d) => (
+            <button
+              key={d}
+              type="button"
+              className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${
+                rateWindow === d
+                  ? "bg-sky-900/50 text-sky-200 ring-1 ring-sky-600/40"
+                  : "text-slate-500 hover:bg-slate-800/80 hover:text-slate-300"
+              }`}
+              onClick={() => setRateWindow(d)}
+            >
+              {d}d
+            </button>
+          ))}
+        </div>
+        <p className="w-full text-[10px] text-slate-600 sm:w-auto sm:text-right">
           {n} completed audit{n === 1 ? "" : "s"}
           {metrics.teamAvgScore != null ? ` · team avg ${metrics.teamAvgScore.toFixed(1)}` : ""}
         </p>
       </div>
 
-      {coachingByIsa.length === 0 ? (
+      {coachingCards.length === 0 ? (
         <p className="mb-3 text-[11px] text-slate-600">
-          No completed audits in this filtered view. Complete a six-metric audit on a call to see per-ISA coaching
-          summaries.
+          No ISAs in the roster and no audited calls in this filtered view. Add active ISAs under Manage ISAs, or
+          complete a six-metric audit on a call to see per-ISA coaching summaries.
         </p>
       ) : (
-        <div className="mb-3 flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {coachingByIsa.map((isa) => {
+        <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-3">
+          {coachingCards.map((isa) => {
             const highlighted = openIsaUserId != null && openIsaUserId === isa.isaUserId;
+            const leads = leadCountsByIsa.get(isa.isaUserId) ?? 0;
+            if (!isa.hasCoachingData) {
+              return (
+                <div
+                  key={isa.isaUserId}
+                  className={`min-w-0 rounded-lg border p-2 ${
+                    highlighted
+                      ? "border-sky-500/60 bg-slate-900/90 ring-1 ring-sky-500/35"
+                      : "border-slate-800/90 bg-slate-950/50"
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <IsaMiniGauge score={0} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-semibold text-slate-200" title={isa.isaLabel}>
+                        {isa.isaLabel}
+                      </p>
+                      <p className="text-[10px] text-slate-500">No audits yet</p>
+                      <p className="text-[9px] text-slate-600 tabular-nums">
+                        {leads} lead{leads === 1 ? "" : "s"} in current list
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
             const band = ratingFromFinalScore(Math.round(isa.avgFinalScore));
+            const rollup = isaSuspiciousRollups[String(isa.isaUserId)];
             return (
               <div
                 key={isa.isaUserId}
-                className={`min-w-[11rem] max-w-[13rem] shrink-0 rounded-lg border p-2 ${
+                className={`min-w-0 rounded-lg border p-2 ${
                   highlighted
                     ? "border-sky-500/60 bg-slate-900/90 ring-1 ring-sky-500/35"
                     : "border-slate-800/90 bg-slate-950/50"
@@ -166,11 +246,32 @@ export function CallAuditSummaryHeader({
                 <div className="flex items-start gap-2">
                   <IsaMiniGauge score={Math.round(isa.avgFinalScore)} />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-[11px] font-semibold text-slate-200">{isa.isaLabel}</p>
+                    <p className="truncate text-[11px] font-semibold text-slate-200" title={isa.isaLabel}>
+                      {isa.isaLabel}
+                    </p>
                     <p className="text-[10px] text-slate-500">
                       {isa.avgFinalScore.toFixed(1)} · {RATING_LABEL[band]}
                     </p>
-                    <p className="text-[9px] text-slate-600">{isa.completedAuditCount} audit(s)</p>
+                    <p className="text-[9px] text-slate-600">
+                      {isa.completedAuditCount} audit{isa.completedAuditCount === 1 ? "" : "s"} ·{" "}
+                      <span className="tabular-nums">
+                        {leads} lead{leads === 1 ? "" : "s"} in current list
+                      </span>
+                    </p>
+                    {isa.suspiciousFlaggedInView > 0 ? (
+                      <p className="text-[9px] text-amber-200/90">
+                        Flagged in view: {isa.suspiciousFlaggedInView}
+                      </p>
+                    ) : null}
+                    {rollup != null ? (
+                      <div className="mt-1 space-y-0.5 border-t border-slate-800/60 pt-1 text-[8px] leading-snug text-slate-500">
+                        <p title="Display-only window; rolling penalty tier stays 7d server-side.">
+                          {formatSuspiciousRateLine(rollup, rateWindow)}
+                        </p>
+                        <p>7d rolling penalty (if flagged): {rollup.rollingPenaltyPoints7d} pts</p>
+                        <p>Escalation: {escalationLabel(rollup.escalationStatus)}</p>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
                 <div className="mt-2 space-y-1">
@@ -297,8 +398,9 @@ export function CallAuditSummaryHeader({
           </div>
         ) : null}
         <p className="mt-2 text-[10px] text-slate-600">
-          Bars use averages of normalized 0–100 scores from completed audits in the filtered list. Weak / normal /
-          strong bands: under 50, 50–79, 80+.
+          Dimension bars use averages of normalized 0–100 scores from completed audits in the filtered list (hidden
+          when an ISA has no audits yet). Weak / normal / strong bands: under 50, 50–79, 80+. Lead counts reflect rows
+          in the loaded feed after audit filters.
         </p>
       </div>
     </section>

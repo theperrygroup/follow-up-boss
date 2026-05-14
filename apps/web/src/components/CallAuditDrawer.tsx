@@ -1,6 +1,7 @@
 import {
   CALL_AUDIT_RATING_HELPER,
   computeCallAuditBreakdown,
+  SUSPICIOUS_REASONS,
 } from "@fub-isa/shared/call-audit-score";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type CallAuditApiResponse, type CallAuditPutPatch, type RecentEventsRow } from "../lib/api.js";
@@ -8,6 +9,7 @@ import { getErrorMessage } from "../lib/errors.js";
 import { fubLeadUrl } from "../lib/fub.js";
 import { AuditCategoryInfoTooltip } from "./AuditCategoryInfoTooltip.js";
 import { FubLeadLink } from "./FubLeadLink.js";
+import { PlainInfoTooltip } from "./PlainInfoTooltip.js";
 
 const DEBOUNCE_MS = 650;
 
@@ -112,7 +114,8 @@ export interface CallAuditDrawerProps {
   /** Latest audit from parent map (null = none loaded yet). */
   serverAudit: CallAuditApiResponse | null | undefined;
   onClose: () => void;
-  onSaved: (a: CallAuditApiResponse) => void;
+  /** Persisted audit updates, or `null` when the audit row was deleted. */
+  onSaved: (a: CallAuditApiResponse | null) => void;
 }
 
 function draftFromRow(
@@ -142,6 +145,16 @@ function draftFromRow(
     computedFinalScore: 0,
     computedFinalRating: "high_risk",
     auditStatus: "draft",
+    auditSubjectIsaUserId: row.isa_user_id ?? null,
+    suspiciousActivity: false,
+    suspiciousReason: null,
+    suspiciousComment: null,
+    suspiciousFlaggedAt: null,
+    suspiciousFlaggedBy: null,
+    suspiciousPenaltyApplied: 0,
+    rollingSuspiciousRate7d: null,
+    rollingSuspiciousPenaltyApplied: 0,
+    suspiciousEscalationStatus: null,
     createdAt: "",
     updatedAt: "",
   };
@@ -176,6 +189,8 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
   const [cspText, setCspText] = useState(serverAudit?.commentSpeakingSpeed ?? "");
   const [csnText, setCsnText] = useState(serverAudit?.commentSentiment ?? "");
   const [ovText, setOvText] = useState(serverAudit?.overallComment ?? "");
+  const [susCommentOn, setSusCommentOn] = useState(() => (serverAudit?.suspiciousComment?.length ?? 0) > 0);
+  const [susCommentText, setSusCommentText] = useState(serverAudit?.suspiciousComment ?? "");
 
   const saveSeq = useRef(0);
   const [saveUi, setSaveUi] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -191,6 +206,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
           feedContext: feedTab,
           openedFromTagEventId: row.id,
           callCalledAt: row.last_outbound_called_at,
+          ...(row.isa_user_id != null ? { auditSubjectIsaUserId: row.isa_user_id } : {}),
           ...patch,
         });
         if (n !== saveSeq.current) return;
@@ -206,7 +222,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
         setSaveError(getErrorMessage(e));
       }
     },
-    [fubCallId, feedTab, row.id, row.last_outbound_called_at, onSaved],
+    [fubCallId, feedTab, row.id, row.last_outbound_called_at, row.isa_user_id, onSaved],
   );
 
   useEffect(() => {
@@ -265,6 +281,14 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
     return () => window.clearTimeout(t);
   }, [ovText, ovOn, persist]);
 
+  useEffect(() => {
+    if (!susCommentOn) return;
+    const t = window.setTimeout(() => {
+      void persist({ suspiciousComment: susCommentText.trim() || null });
+    }, DEBOUNCE_MS);
+    return () => window.clearTimeout(t);
+  }, [susCommentText, susCommentOn, persist]);
+
   const flushTextThenClose = useCallback(async () => {
     const patch: CallAuditPutPatch = {};
     if (cqOn) patch.commentQualification = cqText.trim() || null;
@@ -274,12 +298,14 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
     if (cspOn) patch.commentSpeakingSpeed = cspText.trim() || null;
     if (csnOn) patch.commentSentiment = csnText.trim() || null;
     if (ovOn) patch.overallComment = ovText.trim() || null;
+    if (susCommentOn) patch.suspiciousComment = susCommentText.trim() || null;
     if (Object.keys(patch).length > 0) {
       try {
         const out = await api.putCallAudit(fubCallId, {
           feedContext: feedTab,
           openedFromTagEventId: row.id,
           callCalledAt: row.last_outbound_called_at,
+          ...(row.isa_user_id != null ? { auditSubjectIsaUserId: row.isa_user_id } : {}),
           ...patch,
         });
         onSaved(out);
@@ -303,10 +329,13 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
     cspText,
     csnText,
     ovText,
+    susCommentOn,
+    susCommentText,
     fubCallId,
     feedTab,
     row.id,
     row.last_outbound_called_at,
+    row.isa_user_id,
     onSaved,
     onClose,
   ]);
@@ -320,6 +349,23 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
   }, [flushTextThenClose]);
 
   const handleCloseRequest = () => void flushTextThenClose();
+
+  const handleClearAudit = useCallback(async () => {
+    if (
+      !window.confirm(
+        "Remove this call audit from the server? All scores and notes for this call will be deleted.",
+      )
+    ) {
+      return;
+    }
+    try {
+      await api.deleteCallAudit(fubCallId);
+      onSaved(null);
+      onClose();
+    } catch (e) {
+      setSaveError(getErrorMessage(e));
+    }
+  }, [fubCallId, onClose, onSaved]);
 
   const bdInput = {
     scoreQualification: draft.scoreQualification,
@@ -373,21 +419,50 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
               <span>
                 Score <span className={ratingMeterClass(draft.computedFinalScore)}>{draft.computedFinalScore}</span>{" "}
                 · {RATING_LABEL[draft.computedFinalRating]}
+                {draft.suspiciousActivity ? (
+                  <span
+                    role="img"
+                    aria-label="Suspicious activity flagged"
+                    className="ms-1"
+                    title="Suspicious activity flagged"
+                  >
+                    💩
+                  </span>
+                ) : null}
               </span>
             </div>
           </div>
-          <button
-            type="button"
-            className="shrink-0 rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 hover:bg-slate-800"
-            onClick={() => void handleCloseRequest()}
-          >
-            Close
-          </button>
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <button
+              type="button"
+              className="rounded-lg border border-rose-900/60 bg-rose-950/40 px-2 py-1 text-xs text-rose-100 hover:bg-rose-900/50"
+              onClick={() => void handleClearAudit()}
+            >
+              Clear audit
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-slate-200 hover:bg-slate-800"
+              onClick={() => void handleCloseRequest()}
+            >
+              Close
+            </button>
+          </div>
         </header>
 
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/80 px-4 py-2">
           <div className="flex items-center gap-2">
             <SemicircleGauge score={draft.computedFinalScore} />
+            {draft.suspiciousActivity ? (
+              <span
+                role="img"
+                aria-label="Suspicious activity flagged"
+                className="text-xl leading-none"
+                title="Suspicious activity flagged"
+              >
+                💩
+              </span>
+            ) : null}
             <div>
               <p className={`text-2xl font-bold tabular-nums ${ratingMeterClass(draft.computedFinalScore)}`}>
                 {draft.computedFinalScore}
@@ -550,6 +625,84 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             commentText={csnText}
             setCommentText={setCsnText}
           />
+
+          {draft.auditStatus === "complete" ? (
+            <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1">
+                  <h3 className="text-xs font-semibold text-amber-100/95">Suspicious Activity</h3>
+                  <PlainInfoTooltip
+                    label="Suspicious activity help"
+                    body="Use when scores may not reflect genuine performance (metric gaming, non-substantive calls, or other manipulation). Flagging applies server-side penalties and leadership visibility."
+                  />
+                </div>
+              </div>
+              <p className="mt-2 text-[10px] leading-snug text-amber-200/75">
+                Reviewer note: evaluate evidence before flagging; this affects the ISA&apos;s QA record and escalation
+                tracking.
+              </p>
+              <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs text-amber-100/90">
+                <input
+                  type="checkbox"
+                  className="rounded border-amber-700 bg-slate-900 text-amber-500"
+                  checked={draft.suspiciousActivity}
+                  onChange={(e) => {
+                    const on = e.target.checked;
+                    if (on) {
+                      void persist({
+                        suspiciousActivity: true,
+                        suspiciousReason: draft.suspiciousReason ?? SUSPICIOUS_REASONS[0],
+                      });
+                    } else {
+                      void persist({ suspiciousActivity: false });
+                    }
+                  }}
+                />
+                Flag Suspicious Activity
+              </label>
+              {draft.suspiciousActivity ? (
+                <div className="mt-2 space-y-2">
+                  <label className="block text-[10px] font-medium text-amber-100/85">
+                    Reason (required)
+                    <select
+                      className="mt-1 w-full rounded-md border border-amber-800/60 bg-slate-950 px-2 py-1.5 text-xs text-slate-100"
+                      value={draft.suspiciousReason ?? SUSPICIOUS_REASONS[0]}
+                      onChange={(e) => {
+                        void persist({ suspiciousActivity: true, suspiciousReason: e.target.value });
+                      }}
+                    >
+                      {SUSPICIOUS_REASONS.map((r) => (
+                        <option key={r} value={r}>
+                          {r}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="flex cursor-pointer items-center gap-2 text-[11px] text-amber-100/80">
+                    <input
+                      type="checkbox"
+                      className="rounded border-amber-700 bg-slate-900 text-amber-500"
+                      checked={susCommentOn}
+                      onChange={(e) => {
+                        const on = e.target.checked;
+                        setSusCommentOn(on);
+                        if (!on) void persist({ suspiciousComment: null });
+                      }}
+                    />
+                    Add suspicious-activity comment
+                  </label>
+                  {susCommentOn ? (
+                    <textarea
+                      className="min-h-[4rem] w-full rounded-md border border-amber-800/60 bg-slate-950 px-2 py-1.5 text-xs text-slate-100 placeholder:text-slate-600 focus:border-amber-500/50 focus:outline-none focus:ring-1 focus:ring-amber-500/30"
+                      placeholder="Optional detail for leadership (specific behavior, timing, or evidence)"
+                      value={susCommentText}
+                      onChange={(e) => setSusCommentText(e.target.value)}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">

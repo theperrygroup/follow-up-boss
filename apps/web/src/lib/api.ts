@@ -27,6 +27,28 @@ import type { IsaTag } from "@fub-isa/shared/tags";
 import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
 
+export type IsaSuspiciousRollup = {
+  auditSubjectIsaUserId: number;
+  totalAudited5d: number;
+  flagged5d: number;
+  rate5d: number | null;
+  totalAudited7d: number;
+  flagged7d: number;
+  rate7d: number | null;
+  totalAudited10d: number;
+  flagged10d: number;
+  rate10d: number | null;
+  rollingPenaltyPoints7d: number;
+  escalationStatus: "under_review" | "high_risk_manipulation" | null;
+};
+
+export type SuspiciousActivitySummary = {
+  window: { from: string; to: string };
+  totalFlaggedCalls7d: number;
+  isasUnderReview: number;
+  isasHighRiskManipulation: number;
+};
+
 export type RecentEventsCallFilter = "conversation" | "all";
 
 export type RecentEventsParams = {
@@ -84,6 +106,16 @@ export type CallAuditApiResponse = {
   computedFinalScore: number;
   computedFinalRating: CallAuditRating;
   auditStatus: "draft" | "complete";
+  auditSubjectIsaUserId: number | null;
+  suspiciousActivity: boolean;
+  suspiciousReason: string | null;
+  suspiciousComment: string | null;
+  suspiciousFlaggedAt: string | null;
+  suspiciousFlaggedBy: string | null;
+  suspiciousPenaltyApplied: number;
+  rollingSuspiciousRate7d: number | null;
+  rollingSuspiciousPenaltyApplied: number;
+  suspiciousEscalationStatus: "under_review" | "high_risk_manipulation" | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -92,6 +124,7 @@ export type CallAuditPutPatch = Partial<{
   feedContext: "live" | "historical";
   openedFromTagEventId: number | null;
   callCalledAt: string | null;
+  auditSubjectIsaUserId: number | null;
   scoreQualification: number | null;
   commentQualification: string | null;
   scoreHandoff: number | null;
@@ -105,10 +138,14 @@ export type CallAuditPutPatch = Partial<{
   scoreSentiment: number | null;
   commentSentiment: string | null;
   overallComment: string | null;
+  suspiciousActivity: boolean;
+  suspiciousReason: string | null;
+  suspiciousComment: string | null;
 }>;
 
 export type CallAuditsBatchResponse = {
   audits: Record<string, CallAuditApiResponse | null>;
+  isaSuspiciousRollups: Record<string, IsaSuspiciousRollup>;
 };
 
 function buildRecentEventsQuery(params: RecentEventsParams): string {
@@ -187,6 +224,14 @@ async function get<T>(path: string): Promise<T> {
     throw new Error(await httpErrorMessage(res));
   }
   return (await res.json()) as T;
+}
+
+async function requestVoid(path: string, method: string): Promise<void> {
+  const res = await fetch(`${API_BASE}${path}`, { ...FETCH_OPTS, method });
+  if (!res.ok) {
+    await maybeRedirectUnauthorized(path, res);
+    throw new Error(await httpErrorMessage(res));
+  }
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -364,10 +409,19 @@ export const api = {
     return get(`/api/events/recent?${buildRecentEventsQuery(p)}`);
   },
   callAuditsBatch(callIds: number[]): Promise<CallAuditsBatchResponse> {
-    return request("POST", "/api/call-audits/batch", { callIds });
+    return request<CallAuditsBatchResponse>("POST", "/api/call-audits/batch", { callIds }).then((r) => ({
+      audits: r.audits,
+      isaSuspiciousRollups: r.isaSuspiciousRollups ?? {},
+    }));
   },
   putCallAudit(fubCallId: number, patch: CallAuditPutPatch): Promise<CallAuditApiResponse> {
     return request("PUT", `/api/call-audits/${fubCallId}`, patch);
+  },
+  deleteCallAudit(fubCallId: number): Promise<void> {
+    return requestVoid(`/api/call-audits/${fubCallId}`, "DELETE");
+  },
+  suspiciousActivitySummary(): Promise<SuspiciousActivitySummary> {
+    return get("/api/stats/suspicious-activity-summary");
   },
   reconcileTags(): Promise<{ ok: boolean; result: ReconcileResult }> {
     return request("POST", "/api/admin/reconcile-tags");

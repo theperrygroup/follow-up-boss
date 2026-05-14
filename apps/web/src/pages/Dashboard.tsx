@@ -6,15 +6,12 @@ import type {
   KpiSummary,
   PaceChartMetric,
   PaceResponse,
-  QaSummaryResponse,
   ReceivingAgentLeaderboardDiagnostics,
-  TransferEventDetail,
-  TransferQaStatus,
   TransferReconciliation,
 } from "@fub-isa/shared/types";
 import { AgentReceiveLeaderboard } from "../components/AgentReceiveLeaderboard.js";
 import { useAuth } from "../components/AuthGate.js";
-import { api } from "../lib/api.js";
+import { api, type SuspiciousActivitySummary } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { KpiPatternAlerts } from "../components/KpiPatternAlerts.js";
 import { KpiStrip } from "../components/KpiStrip.js";
@@ -22,17 +19,14 @@ import { IsaCommunicationVolume } from "../components/IsaCommunicationVolume.js"
 import { IsaPipelineSnapshot } from "../components/IsaPipelineSnapshot.js";
 import { Leaderboard } from "../components/Leaderboard.js";
 import { ManageIsasModal } from "../components/ManageIsasModal.js";
-import { BackfillTransferEventsButton } from "../components/BackfillTransferEventsButton.js";
 import { ReconcileButton } from "../components/ReconcileButton.js";
-import { TransferTable } from "../components/TransferTable.js";
 import { RangeControls, defaultRange, type RangeState } from "../components/RangeControls.js";
 import { HourlyHeatmap } from "../components/HourlyHeatmap.js";
 import { TransferHandoffFunnel } from "../components/TransferHandoffFunnel.js";
 import { SettingsModal } from "../components/SettingsModal.js";
-import { QaSummaryPanel } from "../components/QaSummaryPanel.js";
+import { SuspiciousActivitySummaryCard } from "../components/SuspiciousActivitySummaryCard.js";
 import { ValidationPanel } from "../components/ValidationPanel.js";
 import { downloadKpiDefinitionsFile } from "../lib/kpiDefinitionsExport.js";
-import { inputValueToIso, localToInputValue } from "../lib/dates.js";
 import {
   initialPaceViewPresetFromStorage,
   initialPaceWindowFromStorage,
@@ -91,8 +85,6 @@ export function Dashboard() {
   const [agentLeaderboard, setAgentLeaderboard] = useState<AgentReceiveLeaderboardRow[]>([]);
   const [agentLeaderboardDiag, setAgentLeaderboardDiag] =
     useState<ReceivingAgentLeaderboardDiagnostics | null>(null);
-  const [details, setDetails] = useState<TransferEventDetail[]>([]);
-  const [qaSummary, setQaSummary] = useState<QaSummaryResponse | null>(null);
   const [reconciliation, setReconciliation] = useState<TransferReconciliation | null>(
     null,
   );
@@ -101,10 +93,8 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const [manageOpen, setManageOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
-  const [exportOpen, setExportOpen] = useState<boolean>(false);
-  const [exportingCsv, setExportingCsv] = useState<boolean>(false);
-  const [exportFromIso, setExportFromIso] = useState<string>(range.fromIso);
-  const [exportToIso, setExportToIso] = useState<string>(range.toIso);
+  const [suspiciousSummary, setSuspiciousSummary] = useState<SuspiciousActivitySummary | null>(null);
+  const [suspiciousSummaryLoading, setSuspiciousSummaryLoading] = useState<boolean>(true);
   const auth = useAuth();
 
   const loadActiveIsas = useCallback(() => {
@@ -124,6 +114,28 @@ export function Dashboard() {
     return loadActiveIsas();
   }, [loadActiveIsas]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setSuspiciousSummaryLoading(true);
+    void api
+      .suspiciousActivitySummary()
+      .then((d) => {
+        if (!cancelled) {
+          setSuspiciousSummary(d);
+          setSuspiciousSummaryLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSuspiciousSummary(null);
+          setSuspiciousSummaryLoading(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const isaIdsKey = range.isaIds.join(",");
 
   useEffect(() => {
@@ -132,13 +144,7 @@ export function Dashboard() {
     setError(null);
     setReconciliation(null);
 
-    const endpointKeys = [
-      "summary",
-      "leaderboard",
-      "transferEvents",
-      "qaSummary",
-      "reconciliation",
-    ] as const;
+    const endpointKeys = ["summary", "leaderboard", "reconciliation"] as const;
 
     const promises = [
       api.summary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
@@ -146,12 +152,6 @@ export function Dashboard() {
         isaIds: range.isaIds,
         granularity: range.granularity,
       }),
-      api.transferEvents({
-        from: range.fromIso,
-        to: range.toIso,
-        isaIds: range.isaIds,
-      }),
-      api.qaSummary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
       api.reconciliation(range.fromIso, range.toIso, { isaIds: range.isaIds }),
     ];
 
@@ -172,13 +172,11 @@ export function Dashboard() {
         return;
       }
 
-      const [s, lb, det, qa, recon] = settled.map(
+      const [s, lb, recon] = settled.map(
         (r) => (r as PromiseFulfilledResult<unknown>).value,
       ) as [
         KpiSummary,
         Awaited<ReturnType<typeof api.leaderboard>>,
-        Awaited<ReturnType<typeof api.transferEvents>>,
-        QaSummaryResponse,
         TransferReconciliation,
       ];
 
@@ -186,8 +184,6 @@ export function Dashboard() {
       setLeaderboard(lb.rows);
       setAgentLeaderboard(lb.agent_rows);
       setAgentLeaderboardDiag(lb.agent_leaderboard_diagnostics ?? null);
-      setDetails(det.rows);
-      setQaSummary(qa);
       setReconciliation(recon);
       setLoading(false);
     });
@@ -263,68 +259,6 @@ export function Dashboard() {
   const paceChartTitle =
     paceMetric === "handoff" ? "ISA Live Handoff Volume Pace" : "ISA Live Transfer Volume Pace";
 
-  const refreshTransferQaSlice = useCallback(async () => {
-    try {
-      const [det, qa, recon] = await Promise.all([
-        api.transferEvents({
-          from: range.fromIso,
-          to: range.toIso,
-          isaIds: range.isaIds,
-        }),
-        api.qaSummary(range.fromIso, range.toIso, { isaIds: range.isaIds }),
-        api.reconciliation(range.fromIso, range.toIso, { isaIds: range.isaIds }),
-      ]);
-      setDetails(det.rows);
-      setQaSummary(qa);
-      setReconciliation(recon);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    }
-  }, [range.fromIso, range.toIso, range.isaIds]);
-
-  const handleQaStatusChange = useCallback(
-    async (transferId: number, qaStatus: TransferQaStatus) => {
-      const previous = details;
-      setDetails((rows) =>
-        rows.map((row) =>
-          row.id === transferId
-            ? {
-                ...row,
-                qa_status: qaStatus,
-                qa_status_at: new Date().toISOString(),
-              }
-            : row,
-        ),
-      );
-      try {
-        const updated = await api.updateTransferQaStatus(transferId, qaStatus);
-        setDetails((rows) =>
-          rows.map((row) =>
-            row.id === transferId
-              ? {
-                  ...row,
-                  qa_status: updated.qa_status,
-                  qa_status_at: updated.qa_status_at,
-                }
-              : row,
-          ),
-        );
-        try {
-          const qa = await api.qaSummary(range.fromIso, range.toIso, {
-            isaIds: range.isaIds,
-          });
-          setQaSummary(qa);
-        } catch {
-          // non-fatal; table row already updated
-        }
-      } catch (err) {
-        setDetails(previous);
-        setError(getErrorMessage(err));
-      }
-    },
-    [details, range.fromIso, range.toIso, range.isaIds],
-  );
-
   const rangeLabel = useMemo(() => {
     return `${new Date(range.fromIso).toLocaleString()} → ${new Date(range.toIso).toLocaleString()}`;
   }, [range.fromIso, range.toIso]);
@@ -337,38 +271,6 @@ export function Dashboard() {
   const handleExportKpiDefinitions = useCallback(() => {
     downloadKpiDefinitionsFile(rangeLabel);
   }, [rangeLabel]);
-  const exportFromInput = useMemo(
-    () => localToInputValue(new Date(exportFromIso)),
-    [exportFromIso],
-  );
-  const exportToInput = useMemo(() => localToInputValue(new Date(exportToIso)), [exportToIso]);
-
-  const openExportModal = useCallback(() => {
-    setExportFromIso(range.fromIso);
-    setExportToIso(range.toIso);
-    setExportOpen(true);
-  }, [range.fromIso, range.toIso]);
-
-  const handleExportCsv = useCallback(async () => {
-    setError(null);
-    if (new Date(exportFromIso) > new Date(exportToIso)) {
-      setError("Export `from` must be earlier than `to`.");
-      return;
-    }
-    setExportingCsv(true);
-    try {
-      await api.downloadTransferEventsCsv({
-        from: exportFromIso,
-        to: exportToIso,
-        isaIds: range.isaIds,
-      });
-      setExportOpen(false);
-    } catch (err) {
-      setError(getErrorMessage(err));
-    } finally {
-      setExportingCsv(false);
-    }
-  }, [exportFromIso, exportToIso, range.isaIds]);
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 lg:px-8">
@@ -562,35 +464,10 @@ export function Dashboard() {
       </section>
 
       <section className="space-y-3">
-        <SectionTitle subtitle="Roll-up of QA labels on transfer_events in range (ISA roster join; respects ISA chips). Not the same cohort as the KPI successful tile — that tile uses tag_event_log first-occurrence.">
-          QA summary
+        <SectionTitle subtitle="Rolling 7d/10d windows from call audit rows (independent of the KPI date range above).">
+          Suspicious call audits
         </SectionTitle>
-        <QaSummaryPanel data={qaSummary} loading={loading} />
-      </section>
-
-      <section className="space-y-3">
-        <SectionTitle
-          subtitle="Rows from transfer_events in range (mostly opened when FUB reported ISA_TRANSFER_SUCCESSFUL as a newly added tag). Fewer rows than the KPI when historical log rows never opened TE — reconciliation taggedWithoutTransferEvent counts the gap."
-          action={
-            <div className="flex flex-wrap items-center gap-2">
-              <BackfillTransferEventsButton
-                fromIso={range.fromIso}
-                toIso={range.toIso}
-                isaIds={range.isaIds}
-                onAfterApply={() => void refreshTransferQaSlice()}
-              />
-              <button
-                onClick={openExportModal}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-              >
-                Export CSV
-              </button>
-            </div>
-          }
-        >
-          Transfer detail
-        </SectionTitle>
-        <TransferTable rows={details} onQaStatusChange={handleQaStatusChange} />
+        <SuspiciousActivitySummaryCard data={suspiciousSummary} loading={suspiciousSummaryLoading} />
       </section>
 
       <ValidationPanel fromIso={range.fromIso} toIso={range.toIso} isaIds={range.isaIds} />
@@ -609,68 +486,6 @@ export function Dashboard() {
         }}
       />
       <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
-
-      {exportOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !exportingCsv) {
-              setExportOpen(false);
-            }
-          }}
-        >
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl">
-            <header className="border-b border-slate-800 p-4">
-              <h2 className="text-lg font-semibold text-slate-100">Export transfer detail</h2>
-              <p className="mt-1 text-xs text-slate-400">
-                Choose the export date range. ISA filters follow the current selection (
-                {range.isaIds.length === 0
-                  ? "all ISAs"
-                  : `${range.isaIds.length} selected ISA${range.isaIds.length === 1 ? "" : "s"}`}
-                ).
-              </p>
-            </header>
-            <section className="space-y-3 p-4">
-              <label className="flex flex-col gap-1 text-xs uppercase tracking-wider text-slate-400">
-                <span>From</span>
-                <input
-                  type="datetime-local"
-                  value={exportFromInput}
-                  onChange={(event) => setExportFromIso(inputValueToIso(event.target.value))}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs uppercase tracking-wider text-slate-400">
-                <span>To</span>
-                <input
-                  type="datetime-local"
-                  value={exportToInput}
-                  onChange={(event) => setExportToIso(inputValueToIso(event.target.value))}
-                  className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-sm text-slate-100"
-                />
-              </label>
-            </section>
-            <footer className="flex items-center justify-end gap-2 border-t border-slate-800 p-4">
-              <button
-                onClick={() => setExportOpen(false)}
-                disabled={exportingCsv}
-                className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-sm text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => void handleExportCsv()}
-                disabled={exportingCsv}
-                className="rounded-lg border border-emerald-700 bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {exportingCsv ? "Exporting..." : "Download CSV"}
-              </button>
-            </footer>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

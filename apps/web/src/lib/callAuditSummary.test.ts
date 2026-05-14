@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { IsaRow } from "@fub-isa/shared/types";
 import type { CallAuditApiResponse, RecentEventsRow } from "./api.js";
 import {
+  buildIsaCoachingCardsForRoster,
   computeAuditHeaderMetrics,
+  countRowsByIsaUserId,
   DEFAULT_AUDIT_LIST_FILTER,
   filterRowsByAuditChips,
+  type IsaCoachingRow,
 } from "./callAuditSummary.js";
 
 function row(partial: Partial<RecentEventsRow> & Pick<RecentEventsRow, "id" | "fub_person_id" | "occurred_at">): RecentEventsRow {
@@ -23,6 +27,30 @@ function row(partial: Partial<RecentEventsRow> & Pick<RecentEventsRow, "id" | "f
     ...partial,
   };
 }
+
+function isaRow(partial: Partial<IsaRow> & Pick<IsaRow, "fub_user_id">): IsaRow {
+  return {
+    name: null,
+    email: null,
+    active: 1,
+    created_at: "2026-01-01T00:00:00.000Z",
+    ...partial,
+  };
+}
+
+const sampleCoaching = (isaUserId: number, isaLabel: string, score = 80): IsaCoachingRow => ({
+  isaUserId,
+  isaLabel,
+  completedAuditCount: 2,
+  suspiciousFlaggedInView: 0,
+  avgFinalScore: score,
+  avgNormQualification: 70,
+  avgNormHandoff: 70,
+  avgNormTransfer: 70,
+  avgNormAccentIntelligibility: 70,
+  avgNormSpeakingSpeed: 70,
+  avgNormSentiment: 70,
+});
 
 const completeAudit = (cid: number, rating: CallAuditApiResponse["computedFinalRating"]): CallAuditApiResponse => ({
   fubCallId: cid,
@@ -46,6 +74,16 @@ const completeAudit = (cid: number, rating: CallAuditApiResponse["computedFinalR
   computedFinalScore: rating === "excellent" ? 100 : rating === "strong" ? 85 : 70,
   computedFinalRating: rating,
   auditStatus: "complete",
+  auditSubjectIsaUserId: null,
+  suspiciousActivity: false,
+  suspiciousReason: null,
+  suspiciousComment: null,
+  suspiciousFlaggedAt: null,
+  suspiciousFlaggedBy: null,
+  suspiciousPenaltyApplied: 0,
+  rollingSuspiciousRate7d: null,
+  rollingSuspiciousPenaltyApplied: 0,
+  suspiciousEscalationStatus: null,
   createdAt: "2026-05-01T12:00:00.000Z",
   updatedAt: "2026-05-01T12:00:00.000Z",
 });
@@ -79,5 +117,57 @@ describe("callAuditSummary", () => {
     const f = { ...DEFAULT_AUDIT_LIST_FILTER, rating: "excellent" as const };
     const out = filterRowsByAuditChips(rows, audits, f);
     expect(out.map((r) => r.id)).toEqual([1]);
+  });
+
+  describe("buildIsaCoachingCardsForRoster", () => {
+    it("returns coaching-only sorted cards when roster is null", () => {
+      const coaching = [sampleCoaching(2, "Zed", 90), sampleCoaching(1, "Amy", 70)];
+      const cards = buildIsaCoachingCardsForRoster(null, coaching);
+      expect(cards.map((c) => c.isaUserId)).toEqual([1, 2]);
+      expect(cards.every((c) => c.hasCoachingData)).toBe(true);
+    });
+
+    it("emits placeholders for roster ISAs without coaching and appends coaching-only extras", () => {
+      const roster = [
+        isaRow({ fub_user_id: 10, name: "Beta" }),
+        isaRow({ fub_user_id: 20, name: "Alpha" }),
+      ];
+      const coaching = [sampleCoaching(20, "Alpha", 88), sampleCoaching(99, "Ghost", 50)];
+      const cards = buildIsaCoachingCardsForRoster(roster, coaching);
+      expect(cards.map((c) => c.isaLabel)).toEqual(["Alpha", "Beta", "Ghost"]);
+      const alpha = cards[0];
+      expect(alpha?.hasCoachingData).toBe(true);
+      if (alpha?.hasCoachingData) expect(alpha.avgFinalScore).toBe(88);
+      expect(cards[1]).toMatchObject({
+        hasCoachingData: false,
+        isaUserId: 10,
+        completedAuditCount: 0,
+      });
+      const ghost = cards[2];
+      expect(ghost?.hasCoachingData).toBe(true);
+      if (ghost?.hasCoachingData) expect(ghost.isaUserId).toBe(99);
+    });
+
+    it("uses empty roster with coaching extras only", () => {
+      const coaching = [sampleCoaching(5, "Solo", 77)];
+      const cards = buildIsaCoachingCardsForRoster([], coaching);
+      expect(cards).toHaveLength(1);
+      expect(cards[0]?.hasCoachingData).toBe(true);
+    });
+  });
+
+  describe("countRowsByIsaUserId", () => {
+    it("counts rows per isa_user_id", () => {
+      const rows = [
+        row({ id: 1, fub_person_id: 1, occurred_at: "2026-05-10T12:00:00.000Z", isa_user_id: 3 }),
+        row({ id: 2, fub_person_id: 2, occurred_at: "2026-05-10T12:00:00.000Z", isa_user_id: 3 }),
+        row({ id: 3, fub_person_id: 3, occurred_at: "2026-05-10T12:00:00.000Z", isa_user_id: 7 }),
+        row({ id: 4, fub_person_id: 4, occurred_at: "2026-05-10T12:00:00.000Z", isa_user_id: null }),
+      ];
+      const m = countRowsByIsaUserId(rows);
+      expect(m.get(3)).toBe(2);
+      expect(m.get(7)).toBe(1);
+      expect(m.has(0)).toBe(false);
+    });
   });
 });

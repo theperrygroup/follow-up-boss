@@ -193,7 +193,26 @@ export function computeCallAuditBreakdown(input: CallAuditScoresInput): CallAudi
   return applyGuardrails(w, input).breakdown;
 }
 
-export function computeCallAuditResult(input: CallAuditScoresInput): {
+/** Exact labels for suspicious reason dropdown + DB (enforce in Worker). */
+export const SUSPICIOUS_REASONS = [
+  "Fake or non-substantive call",
+  "Repeated metric inflation pattern",
+  "Suspected scripted or coached responses",
+  "Call length or timing anomaly",
+  "Mismatch between transcript and scores",
+  "Other suspicious pattern",
+] as const;
+
+export type SuspiciousReason = (typeof SUSPICIOUS_REASONS)[number];
+
+export const FAKE_OR_NON_SUBSTANTIVE_REASON: SuspiciousReason = "Fake or non-substantive call";
+
+export function isSuspiciousReason(s: string | null | undefined): s is SuspiciousReason {
+  return s != null && (SUSPICIOUS_REASONS as readonly string[]).includes(s);
+}
+
+/** Base score/rating after six metrics, weights, guardrails, sentiment penalty, core bonus (no suspicious logic). */
+export function computeBaseCallAuditResult(input: CallAuditScoresInput): {
   auditStatus: "draft" | "complete";
   computedFinalScore: number;
   computedFinalRating: CallAuditRating;
@@ -215,6 +234,94 @@ export function computeCallAuditResult(input: CallAuditScoresInput): {
     computedFinalRating: ratingFromFinalScore(score),
     breakdown,
   };
+}
+
+const RATING_RANK: Record<CallAuditRating, number> = {
+  excellent: 4,
+  strong: 3,
+  acceptable: 2,
+  needs_coaching: 1,
+  high_risk: 0,
+};
+
+function capRatingAtNeedsCoaching(r: CallAuditRating): CallAuditRating {
+  if (RATING_RANK[r] > RATING_RANK.needs_coaching) return "needs_coaching";
+  return r;
+}
+
+export type ApplySuspiciousPenaltiesInput = {
+  baseScore: number;
+  baseRating: CallAuditRating;
+  suspiciousActivityFlag: boolean;
+  suspiciousReason: string | null;
+  rollingPenaltyPoints: number;
+};
+
+export type ApplySuspiciousPenaltiesOutput = {
+  finalScore: number;
+  finalRating: CallAuditRating;
+  suspiciousPenaltyApplied: number;
+  rollingSuspiciousPenaltyApplied: number;
+};
+
+/**
+ * Order per spec: base → −15 if flagged → fake caps score at 49 (before rolling) → subtract rolling → clamp 0–100 → derive rating from score → fake forces high_risk; else if flagged cap rating upward at needs_coaching only.
+ */
+export function applySuspiciousAndRollingPenalties(
+  input: ApplySuspiciousPenaltiesInput,
+): ApplySuspiciousPenaltiesOutput {
+  const fake =
+    input.suspiciousActivityFlag &&
+    input.suspiciousReason === FAKE_OR_NON_SUBSTANTIVE_REASON;
+
+  let score = input.baseScore;
+  let suspiciousPenaltyApplied = 0;
+  if (input.suspiciousActivityFlag) {
+    score -= 15;
+    suspiciousPenaltyApplied = 15;
+  }
+
+  if (fake) {
+    score = Math.min(score, 49);
+  }
+
+  score -= Math.max(0, input.rollingPenaltyPoints);
+  score = Math.max(0, Math.min(100, Math.round(score)));
+
+  let finalRating = ratingFromFinalScore(score);
+  if (fake) {
+    finalRating = "high_risk";
+  } else if (input.suspiciousActivityFlag) {
+    finalRating = capRatingAtNeedsCoaching(finalRating);
+  }
+
+  return {
+    finalScore: score,
+    finalRating,
+    suspiciousPenaltyApplied,
+    rollingSuspiciousPenaltyApplied: Math.max(0, input.rollingPenaltyPoints),
+  };
+}
+
+/** Rolling 7d tier penalty from flagged rate; returns 0 if totalAudited7d < 8. */
+export function rollingPenaltyFromRate7d(rate7d: number, totalAudited7d: number): number {
+  if (totalAudited7d < 8) return 0;
+  const r = Math.max(0, Math.min(1, rate7d));
+  if (r < 0.1) return 0;
+  if (r < 0.15) return 3;
+  if (r < 0.2) return 7;
+  if (r < 0.25) return 12;
+  return 20;
+}
+
+/** Same as computeBaseCallAuditResult — use computeBase + applySuspiciousAndRollingPenalties when persisting flagged audits. */
+export function computeCallAuditResult(input: CallAuditScoresInput): {
+  auditStatus: "draft" | "complete";
+  computedFinalScore: number;
+  computedFinalRating: CallAuditRating;
+  breakdown: CallAuditBreakdown | null;
+} {
+  return computeBaseCallAuditResult(input);
 }
 
 /** @deprecated Use weightedSixMetricAverage — kept name for gradual migration. */

@@ -1,5 +1,6 @@
 import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
 import { computeCallAuditBreakdown } from "@fub-isa/shared/call-audit-score";
+import type { IsaRow } from "@fub-isa/shared/types";
 import type { CallAuditApiResponse, RecentEventsRow } from "./api.js";
 
 export type AuditListFilter = {
@@ -102,6 +103,8 @@ export type IsaCoachingRow = {
   isaUserId: number;
   isaLabel: string;
   completedAuditCount: number;
+  /** Completed audits in this filtered view flagged as suspicious. */
+  suspiciousFlaggedInView: number;
   avgFinalScore: number;
   avgNormQualification: number;
   avgNormHandoff: number;
@@ -111,6 +114,75 @@ export type IsaCoachingRow = {
   avgNormSentiment: number;
 };
 
+/** Roster slot with QA aggregates, or placeholder when there are no completed audits yet. */
+export type IsaCoachingCard =
+  | ({ hasCoachingData: true } & IsaCoachingRow)
+  | {
+      hasCoachingData: false;
+      isaUserId: number;
+      isaLabel: string;
+      completedAuditCount: 0;
+    };
+
+export function isaRowDisplayLabel(r: IsaRow): string {
+  const n = r.name?.trim();
+  if (n) return n;
+  const e = r.email?.trim();
+  if (e) return e;
+  return `User #${r.fub_user_id}`;
+}
+
+/**
+ * When `roster` is `null` (unavailable / not loaded), returns coaching-only cards (degraded mode).
+ * Otherwise one card per roster ISA (sorted by label), plus any coaching-only ISAs not on the roster.
+ */
+export function buildIsaCoachingCardsForRoster(
+  roster: IsaRow[] | null,
+  coaching: IsaCoachingRow[],
+): IsaCoachingCard[] {
+  if (roster == null) {
+    return [...coaching]
+      .map((c) => ({ hasCoachingData: true as const, ...c }))
+      .sort((a, b) => a.isaLabel.localeCompare(b.isaLabel));
+  }
+
+  const coachingById = new Map(coaching.map((c) => [c.isaUserId, c]));
+  const rosterIds = new Set(roster.map((r) => r.fub_user_id));
+
+  const fromRoster: IsaCoachingCard[] = [...roster]
+    .sort((a, b) => isaRowDisplayLabel(a).localeCompare(isaRowDisplayLabel(b)))
+    .map((r) => {
+      const c = coachingById.get(r.fub_user_id);
+      if (c) {
+        return { hasCoachingData: true as const, ...c };
+      }
+      return {
+        hasCoachingData: false as const,
+        isaUserId: r.fub_user_id,
+        isaLabel: isaRowDisplayLabel(r),
+        completedAuditCount: 0 as const,
+      };
+    });
+
+  const extras: IsaCoachingCard[] = coaching
+    .filter((c) => !rosterIds.has(c.isaUserId))
+    .map((c) => ({ hasCoachingData: true as const, ...c }))
+    .sort((a, b) => a.isaLabel.localeCompare(b.isaLabel));
+
+  return [...fromRoster, ...extras];
+}
+
+/** Count of feed rows per ISA (e.g. filtered live activity list). Ignores null `isa_user_id`. */
+export function countRowsByIsaUserId(rows: RecentEventsRow[]): Map<number, number> {
+  const m = new Map<number, number>();
+  for (const r of rows) {
+    if (r.isa_user_id == null) continue;
+    const id = r.isa_user_id;
+    m.set(id, (m.get(id) ?? 0) + 1);
+  }
+  return m;
+}
+
 export function computeCoachingByIsa(
   rows: RecentEventsRow[],
   audits: ReadonlyMap<number, CallAuditApiResponse | null | undefined>,
@@ -118,6 +190,7 @@ export function computeCoachingByIsa(
   type Agg = {
     label: string;
     n: number;
+    suspiciousN: number;
     sumFinal: number;
     sq: number;
     sh: number;
@@ -148,6 +221,7 @@ export function computeCoachingByIsa(
       {
         label,
         n: 0,
+        suspiciousN: 0,
         sumFinal: 0,
         sq: 0,
         sh: 0,
@@ -158,6 +232,7 @@ export function computeCoachingByIsa(
       };
     cur.label = label;
     cur.n += 1;
+    if (a.suspiciousActivity) cur.suspiciousN += 1;
     cur.sumFinal += a.computedFinalScore;
     cur.sq += bd.normQualification;
     cur.sh += bd.normHandoff;
@@ -176,6 +251,7 @@ export function computeCoachingByIsa(
         isaUserId,
         isaLabel: v.label,
         completedAuditCount: n,
+        suspiciousFlaggedInView: v.suspiciousN,
         avgFinalScore: Math.round((v.sumFinal / n) * 10) / 10,
         avgNormQualification: div(v.sq),
         avgNormHandoff: div(v.sh),

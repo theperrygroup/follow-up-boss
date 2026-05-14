@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  applySuspiciousAndRollingPenalties,
   categoryWeightedBreakdown,
   computeCallAuditBreakdown,
   computeCallAuditResult,
   computeFinalScore,
+  FAKE_OR_NON_SUBSTANTIVE_REASON,
   isCallAuditComplete,
   normalizeSoftSkillLikert1to5,
   normalizeStandardLikert1to5,
   ratingFromFinalScore,
+  rollingPenaltyFromRate7d,
   weightedSixMetricAverage,
 } from "@fub-isa/shared/call-audit-score";
 
@@ -107,5 +110,47 @@ describe("call-audit-score v2", () => {
     expect(ratingFromFinalScore(65)).toBe("acceptable");
     expect(ratingFromFinalScore(50)).toBe("needs_coaching");
     expect(ratingFromFinalScore(49)).toBe("high_risk");
+  });
+
+  it("applySuspicious: −15 then rating cap at needs_coaching when flagged (non-fake)", () => {
+    const out = applySuspiciousAndRollingPenalties({
+      baseScore: 90,
+      baseRating: "excellent",
+      suspiciousActivityFlag: true,
+      suspiciousReason: "Other suspicious pattern",
+      rollingPenaltyPoints: 0,
+    });
+    expect(out.suspiciousPenaltyApplied).toBe(15);
+    expect(out.finalScore).toBe(75);
+    expect(out.finalRating).toBe("needs_coaching");
+  });
+
+  it("applySuspicious: fake reason caps score and forces high_risk", () => {
+    const out = applySuspiciousAndRollingPenalties({
+      baseScore: 90,
+      baseRating: "excellent",
+      suspiciousActivityFlag: true,
+      suspiciousReason: FAKE_OR_NON_SUBSTANTIVE_REASON,
+      rollingPenaltyPoints: 0,
+    });
+    expect(out.finalScore).toBeLessThanOrEqual(49);
+    expect(out.finalRating).toBe("high_risk");
+  });
+
+  it("applySuspicious: order is −15, fake cap, then rolling subtract", () => {
+    const out = applySuspiciousAndRollingPenalties({
+      baseScore: 100,
+      baseRating: "excellent",
+      suspiciousActivityFlag: true,
+      suspiciousReason: FAKE_OR_NON_SUBSTANTIVE_REASON,
+      rollingPenaltyPoints: 7,
+    });
+    expect(out.finalScore).toBe(42);
+    expect(out.finalRating).toBe("high_risk");
+  });
+
+  it("rollingPenaltyFromRate7d returns 0 when total < 8", () => {
+    expect(rollingPenaltyFromRate7d(0.5, 7)).toBe(0);
+    expect(rollingPenaltyFromRate7d(0.11, 8)).toBe(3);
   });
 });
