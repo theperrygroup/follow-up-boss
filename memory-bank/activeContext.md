@@ -2,6 +2,16 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-14 — Cloudflare deploy: suspicious call audits production)
+
+- **Git at deploy time:** **`285bed0`**.
+- **D1 remote:** **`npm run migrate:remote`** applied **`0017_call_audits_suspicious.sql`**. Verified **`d1_migrations`** and **`pragma_table_info('call_audits')`** for **`audit_subject_isa_user_id`**, suspicious columns, **`rolling_suspicious_rate_7d`**, **`rolling_suspicious_penalty_applied`**.
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`1bc43bc6-88cb-4414-81ec-9ece9f3fab72`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://41d15337.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; custom domain **`https://isa-web.theperry.group`**).
+- **Preflight:** **`npm run typecheck`**; API Vitest **411**; web **34** via **`cd apps/web && npx vitest run --maxWorkers=2`**.
+- **Smoke (curl):** **`GET …/healthz`** **200** `{"ok":true}`; **`GET isa-web.theperry.group/api/auth/me`** **401**; **`GET isa-web.theperry.group/`** **200**; **`POST …/api/call-audits/batch`** without cookie **401**; **`GET …/api/stats/suspicious-activity-summary`** without cookie **401**.
+- **Manual follow-up:** Browser login on **`https://isa-web.theperry.group`** — Suspicious activity summary card, Live activity audit (flag + reason + save, rollups, clear audit), optional authenticated **`GET /api/stats/call-audits/export.csv`**.
+
 ## Note (2026-05-14 — ISA Dashboard: QA summary + transfer detail removed)
 
 - **Change:** [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) — dropped **QA summary**, **Transfer detail** (per-row table, in-page TE backfill, transfer-events **Export CSV** modal). Initial range fetch now calls **`summary`**, **`leaderboard`**, and **`reconciliation`** only. Deleted unused SPA files **`QaSummaryPanel.tsx`**, **`TransferTable.tsx`**, **`BackfillTransferEventsButton.tsx`**. [`api.ts`](apps/web/src/lib/api.ts) client methods unchanged.
