@@ -25,6 +25,7 @@ import type {
 } from "@fub-isa/shared/types";
 import type { IsaTag } from "@fub-isa/shared/tags";
 import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
+import type { SuspiciousPressureTier } from "@fub-isa/shared/call-audit-recency";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
 
 export type IsaSuspiciousRollup = {
@@ -40,6 +41,8 @@ export type IsaSuspiciousRollup = {
   rate10d: number | null;
   rollingPenaltyPoints7d: number;
   escalationStatus: "under_review" | "high_risk_manipulation" | null;
+  suspiciousPressure30d?: number | null;
+  suspiciousPressureTier30d?: SuspiciousPressureTier | null;
 };
 
 export type SuspiciousActivitySummary = {
@@ -47,6 +50,8 @@ export type SuspiciousActivitySummary = {
   totalFlaggedCalls7d: number;
   isasUnderReview: number;
   isasHighRiskManipulation: number;
+  recencyWeightedSuspiciousPressure30d?: number | null;
+  recencyWeightedSuspiciousPressureTier30d?: SuspiciousPressureTier | null;
 };
 
 export type RecentEventsCallFilter = "conversation" | "all";
@@ -92,6 +97,9 @@ export type CallAuditApiResponse = {
   callCalledAt: string | null;
   scoreQualification: number | null;
   commentQualification: string | null;
+  scoreTransitionQuality: number | null;
+  commentTransitionQuality: string | null;
+  /** Legacy; may be null when using Transition Quality only. */
   scoreHandoff: number | null;
   commentHandoff: string | null;
   scoreTransfer: number | null;
@@ -127,6 +135,8 @@ export type CallAuditPutPatch = Partial<{
   auditSubjectIsaUserId: number | null;
   scoreQualification: number | null;
   commentQualification: string | null;
+  scoreTransitionQuality: number | null;
+  commentTransitionQuality: string | null;
   scoreHandoff: number | null;
   commentHandoff: string | null;
   scoreTransfer: number | null;

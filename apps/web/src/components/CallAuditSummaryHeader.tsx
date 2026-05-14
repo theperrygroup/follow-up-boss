@@ -3,7 +3,7 @@ import { CALL_AUDIT_RATING_ORDER, computeCallAuditBreakdown, ratingFromFinalScor
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { CallAuditApiResponse, IsaSuspiciousRollup } from "../lib/api.js";
-import type { AuditHeaderMetrics, AuditListFilter, IsaCoachingCard, IsaCoachingRow } from "../lib/callAuditSummary.js";
+import type { AuditHeaderMetrics, AuditListFilter, AuditLookbackDays, IsaCoachingCard, IsaCoachingRow } from "../lib/callAuditSummary.js";
 import { coachingBandForNorm } from "../lib/callAuditSummary.js";
 
 function barClassForBand(band: ReturnType<typeof coachingBandForNorm>): string {
@@ -76,12 +76,18 @@ function escalationLabel(s: IsaSuspiciousRollup["escalationStatus"]): string {
   return "None";
 }
 
+function formatPressure30d(rollup: IsaSuspiciousRollup): string {
+  const p = rollup.suspiciousPressure30d;
+  if (p == null) return "30d recency pressure: —";
+  const tier = rollup.suspiciousPressureTier30d ?? "—";
+  return `30d recency pressure: ${(p * 100).toFixed(1)}% (${tier})`;
+}
+
 const DIM_META: ReadonlyArray<{
   key: keyof Pick<
     IsaCoachingRow,
     | "avgNormQualification"
-    | "avgNormHandoff"
-    | "avgNormTransfer"
+    | "avgNormTransitionQuality"
     | "avgNormAccentIntelligibility"
     | "avgNormSpeakingSpeed"
     | "avgNormSentiment"
@@ -90,9 +96,8 @@ const DIM_META: ReadonlyArray<{
   label: string;
 }> = [
   { key: "avgNormQualification", short: "Qual", label: "Qualification Accuracy" },
-  { key: "avgNormHandoff", short: "Hand", label: "Handoff Quality" },
-  { key: "avgNormTransfer", short: "Xfer", label: "Transfer Execution" },
-  { key: "avgNormAccentIntelligibility", short: "Acc", label: "Accent Clarity" },
+  { key: "avgNormTransitionQuality", short: "Trn", label: "Transition Quality" },
+  { key: "avgNormAccentIntelligibility", short: "Acc", label: "Accent Intelligibility" },
   { key: "avgNormSpeakingSpeed", short: "Pace", label: "Speaking Speed" },
   { key: "avgNormSentiment", short: "Sent", label: "Sentiment" },
 ];
@@ -114,6 +119,10 @@ export interface CallAuditSummaryHeaderProps {
   dayOptions: string[];
   /** Server rollups for ISAs present in the loaded audit batch (rates + 7d penalty tier). */
   isaSuspiciousRollups?: Record<string, IsaSuspiciousRollup>;
+  auditLookbackDays: AuditLookbackDays;
+  onAuditLookbackDaysChange: (d: AuditLookbackDays) => void;
+  /** Recent calendar days with raw avg final score (visible completed audits). */
+  auditDailyTrend: readonly { day: string; avg: number; n: number }[];
 }
 
 function Chip({
@@ -152,6 +161,9 @@ export function CallAuditSummaryHeader({
   isaOptions,
   dayOptions,
   isaSuspiciousRollups = {},
+  auditLookbackDays,
+  onAuditLookbackDaysChange,
+  auditDailyTrend,
 }: CallAuditSummaryHeaderProps) {
   const [rateWindow, setRateWindow] = useState<5 | 7 | 10>(7);
   const openComplete = openAudit != null && openAudit.auditStatus === "complete";
@@ -160,8 +172,7 @@ export function CallAuditSummaryHeader({
     openComplete && openAudit != null
       ? computeCallAuditBreakdown({
           scoreQualification: openAudit.scoreQualification,
-          scoreHandoff: openAudit.scoreHandoff,
-          scoreTransfer: openAudit.scoreTransfer,
+          scoreTransitionQuality: openAudit.scoreTransitionQuality,
           scoreAccentIntelligibility: openAudit.scoreAccentIntelligibility,
           scoreSpeakingSpeed: openAudit.scoreSpeakingSpeed,
           scoreSentiment: openAudit.scoreSentiment,
@@ -174,33 +185,76 @@ export function CallAuditSummaryHeader({
     <section className="rounded-lg border border-slate-800/90 bg-gradient-to-br from-slate-950/95 to-slate-900/70 p-3 ring-1 ring-slate-800/60">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Coaching by ISA</p>
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="text-[9px] text-slate-600">Rate window</span>
-          {([5, 7, 10] as const).map((d) => (
-            <button
-              key={d}
-              type="button"
-              className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${
-                rateWindow === d
-                  ? "bg-sky-900/50 text-sky-200 ring-1 ring-sky-600/40"
-                  : "text-slate-500 hover:bg-slate-800/80 hover:text-slate-300"
-              }`}
-              onClick={() => setRateWindow(d)}
-            >
-              {d}d
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[9px] text-slate-600">QA lookback</span>
+            {([7, 14, 30] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${
+                  auditLookbackDays === d
+                    ? "bg-violet-900/50 text-violet-100 ring-1 ring-violet-600/40"
+                    : "text-slate-500 hover:bg-slate-800/80 hover:text-slate-300"
+                }`}
+                onClick={() => onAuditLookbackDaysChange(d)}
+              >
+                {d}d
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-[9px] text-slate-600">Susp. rate</span>
+            {([5, 7, 10] as const).map((d) => (
+              <button
+                key={d}
+                type="button"
+                className={`rounded px-1.5 py-0.5 text-[9px] font-medium ${
+                  rateWindow === d
+                    ? "bg-sky-900/50 text-sky-200 ring-1 ring-sky-600/40"
+                    : "text-slate-500 hover:bg-slate-800/80 hover:text-slate-300"
+                }`}
+                onClick={() => setRateWindow(d)}
+              >
+                {d}d
+              </button>
+            ))}
+          </div>
         </div>
         <p className="w-full text-[10px] text-slate-600 sm:w-auto sm:text-right">
-          {n} completed audit{n === 1 ? "" : "s"}
-          {metrics.teamAvgScore != null ? ` · team avg ${metrics.teamAvgScore.toFixed(1)}` : ""}
+          {n} completed audit{n === 1 ? "" : "s"} in {auditLookbackDays}d window
+          {metrics.teamAvgScore != null ? (
+            <>
+              {" "}
+              · Current QA (recency): <span className="tabular-nums text-slate-300">{metrics.teamAvgScore.toFixed(1)}</span>
+              {metrics.teamRawAvgScore != null ? (
+                <span title="Arithmetic mean of final scores in the same window">
+                  {" "}
+                  · Raw avg: <span className="tabular-nums">{metrics.teamRawAvgScore.toFixed(1)}</span>
+                </span>
+              ) : null}
+              {metrics.lowSampleSize ? (
+                <span className="text-amber-300/90"> · Low sample size</span>
+              ) : null}
+            </>
+          ) : null}
         </p>
+        <p className="w-full text-[9px] text-slate-600">Weighted toward recent calls (7-day half-life on call date).</p>
+        {auditDailyTrend.length > 0 ? (
+          <p className="w-full text-[9px] text-slate-500">
+            Daily raw avg (recent):{" "}
+            {auditDailyTrend
+              .slice(0, 5)
+              .map((x) => `${x.day} ${x.avg}`)
+              .join(" · ")}
+          </p>
+        ) : null}
       </div>
 
       {coachingCards.length === 0 ? (
         <p className="mb-3 text-[11px] text-slate-600">
           No ISAs in the roster and no audited calls in this filtered view. Add active ISAs under Manage ISAs, or
-          complete a six-metric audit on a call to see per-ISA coaching summaries.
+          complete all five scored dimensions on a call to see per-ISA coaching summaries.
         </p>
       ) : (
         <div className="mb-3 grid grid-cols-[repeat(auto-fit,minmax(10.5rem,1fr))] gap-3">
@@ -232,7 +286,7 @@ export function CallAuditSummaryHeader({
                 </div>
               );
             }
-            const band = ratingFromFinalScore(Math.round(isa.avgFinalScore));
+            const band = ratingFromFinalScore(Math.round(isa.currentQaScore));
             const rollup = isaSuspiciousRollups[String(isa.isaUserId)];
             return (
               <div
@@ -244,13 +298,17 @@ export function CallAuditSummaryHeader({
                 }`}
               >
                 <div className="flex items-start gap-2">
-                  <IsaMiniGauge score={Math.round(isa.avgFinalScore)} />
+                  <IsaMiniGauge score={Math.round(isa.currentQaScore)} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[11px] font-semibold text-slate-200" title={isa.isaLabel}>
                       {isa.isaLabel}
                     </p>
-                    <p className="text-[10px] text-slate-500">
-                      {isa.avgFinalScore.toFixed(1)} · {RATING_LABEL[band]}
+                    <p className="text-[10px] text-slate-500" title="Recency-weighted aggregate (primary)">
+                      Current QA: {isa.currentQaScore.toFixed(1)} · {RATING_LABEL[band]}
+                    </p>
+                    <p className="text-[9px] text-slate-600" title="Arithmetic mean in lookback window">
+                      {auditLookbackDays}d raw avg: {isa.rawAvgFinalScore.toFixed(1)}
+                      {isa.lowSampleSize ? <span className="text-amber-300/90"> · Low sample</span> : null}
                     </p>
                     <p className="text-[9px] text-slate-600">
                       {isa.completedAuditCount} audit{isa.completedAuditCount === 1 ? "" : "s"} ·{" "}
@@ -270,6 +328,7 @@ export function CallAuditSummaryHeader({
                         </p>
                         <p>7d rolling penalty (if flagged): {rollup.rollingPenaltyPoints7d} pts</p>
                         <p>Escalation: {escalationLabel(rollup.escalationStatus)}</p>
+                        <p>{formatPressure30d(rollup)}</p>
                       </div>
                     ) : null}
                   </div>
@@ -310,8 +369,7 @@ export function CallAuditSummaryHeader({
                       </p>
                       <ul className="mt-1 space-y-0.5">
                         <li>Qual {openBreakdown.normQualification}</li>
-                        <li>Hand {openBreakdown.normHandoff}</li>
-                        <li>Xfer {openBreakdown.normTransfer}</li>
+                        <li>Transition {openBreakdown.normTransitionQuality}</li>
                         <li>Accent {openBreakdown.normAccentIntelligibility}</li>
                         <li>Pace {openBreakdown.normSpeakingSpeed}</li>
                         <li>Sent {openBreakdown.normSentiment}</li>
@@ -320,7 +378,7 @@ export function CallAuditSummaryHeader({
                   ) : null}
                   {highlighted && openDraft ? (
                     <p className="mt-2 text-[9px] text-amber-300/90">
-                      Finish all six metric scores on this call to lock its QA score.
+                      Finish all five scored dimensions on this call to lock its QA score.
                     </p>
                   ) : null}
                 </details>
@@ -398,9 +456,9 @@ export function CallAuditSummaryHeader({
           </div>
         ) : null}
         <p className="mt-2 text-[10px] text-slate-600">
-          Dimension bars use averages of normalized 0–100 scores from completed audits in the filtered list (hidden
-          when an ISA has no audits yet). Weak / normal / strong bands: under 50, 50–79, 80+. Lead counts reflect rows
-          in the loaded feed after audit filters.
+          Dimension bars use averages of normalized 0–100 scores from completed audits in the filtered list within the
+          selected QA lookback (hidden when an ISA has no audits yet). Weak / normal / strong bands: under 50, 50–79,
+          80+. Lead counts reflect rows in the loaded feed after audit filters.
         </p>
       </div>
     </section>

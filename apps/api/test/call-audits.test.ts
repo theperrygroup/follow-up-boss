@@ -16,6 +16,8 @@ type CallAuditRow = {
   call_called_at: string | null;
   score_qualification: number | null;
   comment_qualification: string | null;
+  score_transition_quality: number | null;
+  comment_transition_quality: string | null;
   score_handoff: number | null;
   comment_handoff: string | null;
   score_transfer: number | null;
@@ -44,6 +46,7 @@ type CallAuditRow = {
   updated_at: string;
 };
 
+/** Matches INSERT bind order in `call-audits.ts` (35 columns). */
 function rowFromInsertParams(p: unknown[]): CallAuditRow {
   return {
     fub_call_id: p[0] as number,
@@ -53,32 +56,34 @@ function rowFromInsertParams(p: unknown[]): CallAuditRow {
     call_called_at: p[4] as string | null,
     score_qualification: p[5] as number | null,
     comment_qualification: p[6] as string | null,
-    score_handoff: p[7] as number | null,
-    comment_handoff: p[8] as string | null,
-    score_transfer: p[9] as number | null,
-    comment_transfer: p[10] as string | null,
-    score_accent_intelligibility: p[11] as number | null,
-    comment_accent_intelligibility: p[12] as string | null,
-    score_speaking_speed: p[13] as number | null,
-    comment_speaking_speed: p[14] as string | null,
-    score_sentiment: p[15] as number | null,
-    comment_sentiment: p[16] as string | null,
-    overall_comment: p[17] as string | null,
-    computed_final_score: p[18] as number,
-    computed_final_rating: p[19] as string,
-    audit_status: p[20] as string,
-    audit_subject_isa_user_id: p[21] as number | null,
-    suspicious_activity: p[22] as number,
-    suspicious_reason: p[23] as string | null,
-    suspicious_comment: p[24] as string | null,
-    suspicious_flagged_at: p[25] as string | null,
-    suspicious_flagged_by: p[26] as string | null,
-    suspicious_penalty_applied: p[27] as number,
-    rolling_suspicious_rate_7d: p[28] as number | null,
-    rolling_suspicious_penalty_applied: p[29] as number,
-    suspicious_escalation_status: p[30] as string | null,
-    created_at: p[31] as string,
-    updated_at: p[32] as string,
+    score_transition_quality: p[7] as number | null,
+    comment_transition_quality: p[8] as string | null,
+    score_handoff: p[9] as number | null,
+    comment_handoff: p[10] as string | null,
+    score_transfer: p[11] as number | null,
+    comment_transfer: p[12] as string | null,
+    score_accent_intelligibility: p[13] as number | null,
+    comment_accent_intelligibility: p[14] as string | null,
+    score_speaking_speed: p[15] as number | null,
+    comment_speaking_speed: p[16] as string | null,
+    score_sentiment: p[17] as number | null,
+    comment_sentiment: p[18] as string | null,
+    overall_comment: p[19] as string | null,
+    computed_final_score: p[20] as number,
+    computed_final_rating: p[21] as string,
+    audit_status: p[22] as string,
+    audit_subject_isa_user_id: p[23] as number | null,
+    suspicious_activity: p[24] as number,
+    suspicious_reason: p[25] as string | null,
+    suspicious_comment: p[26] as string | null,
+    suspicious_flagged_at: p[27] as string | null,
+    suspicious_flagged_by: p[28] as string | null,
+    suspicious_penalty_applied: p[29] as number,
+    rolling_suspicious_rate_7d: p[30] as number | null,
+    rolling_suspicious_penalty_applied: p[31] as number,
+    suspicious_escalation_status: p[32] as string | null,
+    created_at: p[33] as string,
+    updated_at: p[34] as string,
   };
 }
 
@@ -117,6 +122,16 @@ function makeMockEnv(calls: Set<number>, audits: Map<number, CallAuditRow>) {
             return Promise.resolve({ results });
           }
           if (/GROUP BY audit_subject_isa_user_id/i.test(sql)) {
+            return Promise.resolve({ results: [] as T[] });
+          }
+          if (
+            /WHERE audit_subject_isa_user_id IN \(/i.test(sql) &&
+            /AS ref_ts/i.test(sql) &&
+            !/GROUP BY/i.test(sql)
+          ) {
+            return Promise.resolve({ results: [] as T[] });
+          }
+          if (/AS ref_ts/i.test(sql) && /suspicious_activity AS sa/i.test(sql)) {
             return Promise.resolve({ results: [] as T[] });
           }
           throw new Error(`Unhandled all(): ${sql}`);
@@ -178,9 +193,11 @@ describe("call-audits API", () => {
           call_called_at: null,
           score_qualification: 4,
           comment_qualification: null,
-          score_handoff: 4,
+          score_transition_quality: 4,
+          comment_transition_quality: null,
+          score_handoff: null,
           comment_handoff: null,
-          score_transfer: 4,
+          score_transfer: null,
           comment_transfer: null,
           score_accent_intelligibility: 4,
           comment_accent_intelligibility: null,
@@ -189,7 +206,7 @@ describe("call-audits API", () => {
           score_sentiment: 4,
           comment_sentiment: null,
           overall_comment: null,
-          computed_final_score: 85,
+          computed_final_score: 83,
           computed_final_rating: "strong",
           audit_status: "complete",
           audit_subject_isa_user_id: null,
@@ -221,7 +238,7 @@ describe("call-audits API", () => {
     expect(audits.has(42)).toBe(false);
   });
 
-  it("PUT inserts draft then completes when all six scores set", async () => {
+  it("PUT inserts draft then completes when all five scores set", async () => {
     const audits = new Map<number, CallAuditRow>();
     const { env } = makeMockEnv(new Set([42]), audits);
 
@@ -252,8 +269,7 @@ describe("call-audits API", () => {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          scoreHandoff: 4,
-          scoreTransfer: 4,
+          scoreTransitionQuality: 4,
           scoreAccentIntelligibility: 4,
           scoreSpeakingSpeed: 4,
           scoreSentiment: 4,
@@ -264,12 +280,12 @@ describe("call-audits API", () => {
     expect(res2.status).toBe(200);
     const b2 = (await res2.json()) as CallAuditResponse;
     expect(b2.auditStatus).toBe("complete");
-    expect(b2.computedFinalScore).toBe(85);
+    expect(b2.computedFinalScore).toBe(83);
     expect(b2.computedFinalRating).toBe("strong");
     expect(b2.auditorEmail).toBe("auditor@test");
   });
 
-  it("rejects suspicious flag when audit incomplete", async () => {
+  it("allows suspicious flag when audit is still draft (incomplete scores)", async () => {
     const audits = new Map<number, CallAuditRow>();
     const { env } = makeMockEnv(new Set([42]), audits);
 
@@ -293,9 +309,11 @@ describe("call-audits API", () => {
       },
       env,
     );
-    expect(res.status).toBe(400);
-    const j = (await res.json()) as { error?: string };
-    expect(j.error).toBe("audit_incomplete_for_suspicious");
+    expect(res.status).toBe(200);
+    const j = (await res.json()) as CallAuditResponse;
+    expect(j.auditStatus).toBe("draft");
+    expect(j.suspiciousActivity).toBe(true);
+    expect(j.suspiciousReason).toBe("Other suspicious pattern");
   });
 
   it("POST batch returns audits and isaSuspiciousRollups", async () => {
@@ -310,9 +328,11 @@ describe("call-audits API", () => {
           call_called_at: null,
           score_qualification: 3,
           comment_qualification: null,
-          score_handoff: 3,
+          score_transition_quality: 3,
+          comment_transition_quality: null,
+          score_handoff: null,
           comment_handoff: null,
-          score_transfer: 3,
+          score_transfer: null,
           comment_transfer: null,
           score_accent_intelligibility: 3,
           comment_accent_intelligibility: null,
@@ -321,7 +341,7 @@ describe("call-audits API", () => {
           score_sentiment: 3,
           comment_sentiment: null,
           overall_comment: null,
-          computed_final_score: 65,
+          computed_final_score: 73,
           computed_final_rating: "acceptable",
           audit_status: "complete",
           audit_subject_isa_user_id: 100,

@@ -12,7 +12,8 @@
     "./dashboard-config": "./src/dashboard-config.ts",
     "./normalization": "./src/normalization.ts",
     "./recording-url": "./src/recording-url.ts",
-    "./call-audit-score": "./src/call-audit-score.ts"
+    "./call-audit-score": "./src/call-audit-score.ts",
+    "./call-audit-recency": "./src/call-audit-recency.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

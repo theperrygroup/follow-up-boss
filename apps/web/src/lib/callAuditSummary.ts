@@ -1,5 +1,11 @@
 import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
 import { computeCallAuditBreakdown } from "@fub-isa/shared/call-audit-score";
+import {
+  callAgeDaysUtc,
+  isLowSampleSize,
+  recencyWeight,
+  recencyWeightedAverage,
+} from "@fub-isa/shared/call-audit-recency";
 import type { IsaRow } from "@fub-isa/shared/types";
 import type { CallAuditApiResponse, RecentEventsRow } from "./api.js";
 
@@ -17,12 +23,25 @@ export const DEFAULT_AUDIT_LIST_FILTER: AuditListFilter = {
   day: "all",
 };
 
+/** Default lookback for recency-weighted aggregates (days). */
+export type AuditLookbackDays = 7 | 14 | 30;
+
 export function occurredAtLocalDayKey(iso: string): string {
   const d = new Date(iso);
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
+}
+
+function callTimestampIso(row: RecentEventsRow, audit: CallAuditApiResponse): string {
+  return audit.callCalledAt ?? row.last_outbound_called_at ?? row.occurred_at;
+}
+
+function inLookback(iso: string, lookbackDays: AuditLookbackDays, nowMs: number): boolean {
+  const t = Date.parse(iso);
+  if (!Number.isFinite(t)) return false;
+  return t >= nowMs - lookbackDays * 86400000;
 }
 
 export function filterRowsByAuditChips(
@@ -51,9 +70,13 @@ export function filterRowsByAuditChips(
 }
 
 export type AuditHeaderMetrics = {
-  /** Completed audits among rows that have an outbound call id in the filtered set. */
+  /** Completed audits among rows that have an outbound call id in the filtered set (within lookback). */
   completedAuditedCalls: number;
+  /** Recency-weighted mean final score (primary). */
   teamAvgScore: number | null;
+  /** Arithmetic mean final score over the same calls (secondary). */
+  teamRawAvgScore: number | null;
+  lowSampleSize: boolean;
   byRating: Record<CallAuditRating, number>;
 };
 
@@ -68,24 +91,42 @@ const EMPTY_BY_RATING: Record<CallAuditRating, number> = {
 export function computeAuditHeaderMetrics(
   rows: RecentEventsRow[],
   audits: ReadonlyMap<number, CallAuditApiResponse | null | undefined>,
+  lookbackDays: AuditLookbackDays = 30,
+  nowMs: number = Date.now(),
 ): AuditHeaderMetrics {
   const byRating: Record<CallAuditRating, number> = { ...EMPTY_BY_RATING };
-  let sum = 0;
-  let n = 0;
+  const recencyPairs: { value: number; weight: number }[] = [];
+  const timestamps: string[] = [];
+  let sumRaw = 0;
+  let nRaw = 0;
 
   for (const r of rows) {
     const cid = r.last_outbound_fub_call_id;
     if (cid == null) continue;
     const a = audits.get(cid);
     if (!a || a.auditStatus !== "complete") continue;
-    n += 1;
-    sum += a.computedFinalScore;
+    const ts = callTimestampIso(r, a);
+    if (!inLookback(ts, lookbackDays, nowMs)) continue;
+    nRaw += 1;
+    sumRaw += a.computedFinalScore;
     byRating[a.computedFinalRating] += 1;
+    recencyPairs.push({
+      value: a.computedFinalScore,
+      weight: recencyWeight(callAgeDaysUtc(ts, nowMs)),
+    });
+    timestamps.push(ts);
   }
 
+  const teamRecency = recencyWeightedAverage(recencyPairs);
+  const teamRaw = nRaw > 0 ? Math.round((sumRaw / nRaw) * 10) / 10 : null;
+  const lowSample = isLowSampleSize({ completedCallTimestamps: timestamps, nowMs });
+
   return {
-    completedAuditedCalls: n,
-    teamAvgScore: n > 0 ? Math.round((sum / n) * 10) / 10 : null,
+    completedAuditedCalls: nRaw,
+    teamAvgScore:
+      teamRecency != null ? Math.round(teamRecency * 10) / 10 : nRaw > 0 ? teamRaw : null,
+    teamRawAvgScore: teamRaw,
+    lowSampleSize: lowSample && nRaw > 0,
     byRating,
   };
 }
@@ -105,10 +146,13 @@ export type IsaCoachingRow = {
   completedAuditCount: number;
   /** Completed audits in this filtered view flagged as suspicious. */
   suspiciousFlaggedInView: number;
-  avgFinalScore: number;
+  /** Recency-weighted mean final score (primary coaching number). */
+  currentQaScore: number;
+  /** Arithmetic mean final score in lookback window. */
+  rawAvgFinalScore: number;
+  lowSampleSize: boolean;
   avgNormQualification: number;
-  avgNormHandoff: number;
-  avgNormTransfer: number;
+  avgNormTransitionQuality: number;
   avgNormAccentIntelligibility: number;
   avgNormSpeakingSpeed: number;
   avgNormSentiment: number;
@@ -186,18 +230,19 @@ export function countRowsByIsaUserId(rows: RecentEventsRow[]): Map<number, numbe
 export function computeCoachingByIsa(
   rows: RecentEventsRow[],
   audits: ReadonlyMap<number, CallAuditApiResponse | null | undefined>,
+  lookbackDays: AuditLookbackDays = 30,
+  nowMs: number = Date.now(),
 ): IsaCoachingRow[] {
   type Agg = {
     label: string;
-    n: number;
     suspiciousN: number;
-    sumFinal: number;
-    sq: number;
-    sh: number;
-    st: number;
-    sa: number;
-    ssp: number;
-    snt: number;
+    finals: number[];
+    ts: string[];
+    normsQ: number[];
+    normsTr: number[];
+    normsA: number[];
+    normsSp: number[];
+    normsSent: number[];
   };
   const map = new Map<number, Agg>();
 
@@ -206,10 +251,11 @@ export function computeCoachingByIsa(
     if (cid == null || r.isa_user_id == null) continue;
     const a = audits.get(cid);
     if (!a || a.auditStatus !== "complete") continue;
+    const ts = callTimestampIso(r, a);
+    if (!inLookback(ts, lookbackDays, nowMs)) continue;
     const bd = computeCallAuditBreakdown({
       scoreQualification: a.scoreQualification,
-      scoreHandoff: a.scoreHandoff,
-      scoreTransfer: a.scoreTransfer,
+      scoreTransitionQuality: a.scoreTransitionQuality,
       scoreAccentIntelligibility: a.scoreAccentIntelligibility,
       scoreSpeakingSpeed: a.scoreSpeakingSpeed,
       scoreSentiment: a.scoreSentiment,
@@ -220,48 +266,82 @@ export function computeCoachingByIsa(
       map.get(r.isa_user_id) ??
       {
         label,
-        n: 0,
         suspiciousN: 0,
-        sumFinal: 0,
-        sq: 0,
-        sh: 0,
-        st: 0,
-        sa: 0,
-        ssp: 0,
-        snt: 0,
+        finals: [],
+        ts: [],
+        normsQ: [],
+        normsTr: [],
+        normsA: [],
+        normsSp: [],
+        normsSent: [],
       };
     cur.label = label;
-    cur.n += 1;
     if (a.suspiciousActivity) cur.suspiciousN += 1;
-    cur.sumFinal += a.computedFinalScore;
-    cur.sq += bd.normQualification;
-    cur.sh += bd.normHandoff;
-    cur.st += bd.normTransfer;
-    cur.sa += bd.normAccentIntelligibility;
-    cur.ssp += bd.normSpeakingSpeed;
-    cur.snt += bd.normSentiment;
+    cur.finals.push(a.computedFinalScore);
+    cur.ts.push(ts);
+    cur.normsQ.push(bd.normQualification);
+    cur.normsTr.push(bd.normTransitionQuality);
+    cur.normsA.push(bd.normAccentIntelligibility);
+    cur.normsSp.push(bd.normSpeakingSpeed);
+    cur.normsSent.push(bd.normSentiment);
     map.set(r.isa_user_id, cur);
   }
 
   return [...map.entries()]
     .map(([isaUserId, v]) => {
-      const n = v.n;
-      const div = (x: number) => Math.round((x / n) * 10) / 10;
+      const n = v.finals.length;
+      const recencyPairs = v.finals.map((score, i) => ({
+        value: score,
+        weight: recencyWeight(callAgeDaysUtc(v.ts[i]!, nowMs)),
+      }));
+      const rw = recencyWeightedAverage(recencyPairs);
+      const sumRaw = v.finals.reduce((s, x) => s + x, 0);
+      const rawAvg = Math.round((sumRaw / n) * 10) / 10;
+      const currentQa = rw != null ? Math.round(rw * 10) / 10 : rawAvg;
+      const div = (arr: number[]) => Math.round((arr.reduce((s, x) => s + x, 0) / n) * 10) / 10;
+      const lowSample = isLowSampleSize({ completedCallTimestamps: v.ts, nowMs });
       return {
         isaUserId,
         isaLabel: v.label,
         completedAuditCount: n,
         suspiciousFlaggedInView: v.suspiciousN,
-        avgFinalScore: Math.round((v.sumFinal / n) * 10) / 10,
-        avgNormQualification: div(v.sq),
-        avgNormHandoff: div(v.sh),
-        avgNormTransfer: div(v.st),
-        avgNormAccentIntelligibility: div(v.sa),
-        avgNormSpeakingSpeed: div(v.ssp),
-        avgNormSentiment: div(v.snt),
+        currentQaScore: currentQa,
+        rawAvgFinalScore: rawAvg,
+        lowSampleSize: lowSample && n > 0,
+        avgNormQualification: div(v.normsQ),
+        avgNormTransitionQuality: div(v.normsTr),
+        avgNormAccentIntelligibility: div(v.normsA),
+        avgNormSpeakingSpeed: div(v.normsSp),
+        avgNormSentiment: div(v.normsSent),
       };
     })
     .sort((a, b) => a.isaLabel.localeCompare(b.isaLabel));
+}
+
+/** Per-local-day raw average final score from visible completed audits (MVP trend hint). */
+export function computeDailyRawAvgByDay(
+  rows: RecentEventsRow[],
+  audits: ReadonlyMap<number, CallAuditApiResponse | null | undefined>,
+  lookbackDays: AuditLookbackDays = 14,
+  nowMs: number = Date.now(),
+): { day: string; avg: number; n: number }[] {
+  const byDay = new Map<string, { sum: number; n: number }>();
+  for (const r of rows) {
+    const cid = r.last_outbound_fub_call_id;
+    if (cid == null) continue;
+    const a = audits.get(cid);
+    if (!a || a.auditStatus !== "complete") continue;
+    const ts = callTimestampIso(r, a);
+    if (!inLookback(ts, lookbackDays, nowMs)) continue;
+    const day = occurredAtLocalDayKey(ts);
+    const cur = byDay.get(day) ?? { sum: 0, n: 0 };
+    cur.sum += a.computedFinalScore;
+    cur.n += 1;
+    byDay.set(day, cur);
+  }
+  return [...byDay.entries()]
+    .map(([day, { sum, n }]) => ({ day, avg: Math.round((sum / n) * 10) / 10, n }))
+    .sort((a, b) => b.day.localeCompare(a.day));
 }
 
 export function collectDistinctAuditors(

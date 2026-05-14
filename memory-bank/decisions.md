@@ -85,7 +85,33 @@
 
 ---
 
+### 2026-05-13: Call QA — Transition Quality, draft suspicious UX, recency aggregates
+
+**Decided:** Merge Handoff + Transfer into **Transition Quality** (`score_transition_quality` / `comment_transition_quality`, migration **`0018_call_audits_transition_quality.sql`** with SQL backfill from legacy scores). Shared five-metric model in [`packages/shared/src/call-audit-score.ts`](packages/shared/src/call-audit-score.ts) (weights **28% / 30% / 14% / 10% / 14%**, `normalizeTransitionQualityLikert1to5`, updated guardrails and **+3** bonus when Qualification and Transition are both 4–5; `legacyTransitionScoreFromHandoffTransfer` for reads). **Draft suspicious:** SPA shows suspicious controls without waiting for all scores; Worker persists flag + reason on **draft** and does **not** return **`audit_incomplete_for_suspicious`**; rolling penalties and escalation snapshots still apply only when the audit is **complete** with a subject ISA (unchanged engine). **Recency:** [`packages/shared/src/call-audit-recency.ts`](packages/shared/src/call-audit-recency.ts) powers coaching aggregates (lookback **7 / 14 / 30**), optional client-side daily raw snippet, **`GET /api/stats/suspicious-activity-summary`** team **30d** recency-weighted suspicious pressure + tier, and per-ISA pressure on **`POST /api/call-audits/batch`** rollups. CSV export adds transition columns and keeps legacy handoff/transfer for audit trail.
+
+**Reason:** Product spec; unblock reviewers; avoid half-scored audits distorting rolling tiers while still capturing early flags.
+
+**Rejected alternatives:** Dropping legacy handoff/transfer columns in the same release as the merge; applying rolling subtraction before **complete**.
+
+**Do not suggest:** Re-gating suspicious UI behind **complete** or removing **`0018`** backfill for production rows.
+
+---
+
+### 2026-05-13: npm workspaces — `install-strategy=nested` for dashboard `tsc`
+
+**Decided:** Root [`.npmrc`](.npmrc) sets **`install-strategy=nested`** so **`apps/web`** (and other workspaces) install transitive dependencies under their own **`node_modules`**, allowing **`tsc -b`** to resolve **`react-router-dom`**, **Recharts**, etc., under the same layout Vite already used.
+
+**Reason:** Default hoisted-only installs left **`apps/web/node_modules`** nearly empty; **`npm run typecheck`** failed with missing modules despite a valid root **`node_modules`**.
+
+**Rejected alternatives:** Long **`paths`** aliases in **`apps/web/tsconfig.json`** for every hoisted package (fragile).
+
+**Do not suggest:** Removing **`.npmrc`** without verifying **`npm run typecheck`** from a clean **`npm ci`**.
+
+---
+
 ### 2026-05-14: ISA Call QA scorecard v2 (six Likert metrics, per-ISA coaching header)
+
+**Superseded for metric count and weights (2026-05-13):** Handoff + Transfer merged into **Transition Quality** (five scored dimensions); see **Call QA — Transition Quality, draft suspicious UX, recency aggregates** above. **`0016`** schema columns may still exist for legacy reads until fully retired.
 
 **Decided:** Replace the v1 three-score + accent-enum model with **six** manual **1–5** metrics (Qualification, Handoff, Transfer, Accent Intelligibility stored as **`score_accent_intelligibility`**, Speaking Speed, Sentiment), shared math in [`packages/shared/src/call-audit-score.ts`](packages/shared/src/call-audit-score.ts) (weights 24/20/18/14/10/14, guardrails, **acceptable** band 65–79). D1 [`0016_call_audits_six_metrics.sql`](apps/api/migrations/0016_call_audits_six_metrics.sql) rebuilds **`call_audits`** and drops **`accent_*`** columns; existing rows are copied with new scores **NULL** and **draft** status. Main [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx) pace section is **full-width** only (no embedded **`LiveFeed`**). [`CallAuditSummaryHeader.tsx`](apps/web/src/components/CallAuditSummaryHeader.tsx) shows **per-ISA** dimension coaching cards; audit drawer surfaces **API error text** on save failure.
 

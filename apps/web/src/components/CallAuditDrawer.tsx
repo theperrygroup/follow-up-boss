@@ -21,23 +21,15 @@ const LIKERT_ANCHORS_QUALIFICATION: Record<number, string> = {
   5: "Excellent: ISA fully qualified the lead with clear motivation, timing, and next-step readiness.",
 };
 
-const LIKERT_ANCHORS_HANDOFF: Record<number, string> = {
-  1: "Poor: No usable handoff; context missing or confusing.",
-  2: "Weak: Partial handoff; agent would still need to rebuild the situation.",
-  3: "Acceptable: Usable handoff with some missing details.",
-  4: "Strong: Clear, organized, agent-ready handoff.",
-  5: "Excellent: Complete, concise, and actionable handoff that enables immediate continuation.",
+const LIKERT_ANCHORS_TRANSITION_QUALITY: Record<number, string> = {
+  1: "Poor transition; unclear, incomplete, or likely to waste the agent's time",
+  2: "Weak transition; some next-step movement, but missing context or poor execution",
+  3: "Acceptable transition; usable but not smooth or fully agent-ready",
+  4: "Strong transition; clear, organized, and supports immediate next action",
+  5: "Excellent transition; seamless, agent-ready, and preserves lead momentum exceptionally well",
 };
 
-const LIKERT_ANCHORS_TRANSFER: Record<number, string> = {
-  1: "Poor: No clear transition or next step; opportunity likely lost.",
-  2: "Weak: Transition attempted, but unclear, incomplete, or poorly timed.",
-  3: "Acceptable: Basic transfer or next-step setup completed.",
-  4: "Strong: Well-executed transition with clear expectation set.",
-  5: "Excellent: Seamless live transfer or highly effective non-live handoff with clear commitment.",
-};
-
-const LIKERT_ANCHORS_ACCENT_CLARITY: Record<number, string> = {
+const LIKERT_ANCHORS_ACCENT_INTELLIGIBILITY: Record<number, string> = {
   1: "Frequently hard to understand; strong accent interference, repeated confusion likely",
   2: "Understandable only with effort; caller would likely need repeats or extra concentration",
   3: "Generally understandable; accent noticeable, but message usually gets through",
@@ -131,6 +123,8 @@ function draftFromRow(
     callCalledAt: row.last_outbound_called_at,
     scoreQualification: null,
     commentQualification: null,
+    scoreTransitionQuality: null,
+    commentTransitionQuality: null,
     scoreHandoff: null,
     commentHandoff: null,
     scoreTransfer: null,
@@ -175,16 +169,14 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
   }, [serverAudit]);
 
   const [cqOn, setCqOn] = useState(() => (serverAudit?.commentQualification?.length ?? 0) > 0);
-  const [chOn, setChOn] = useState(() => (serverAudit?.commentHandoff?.length ?? 0) > 0);
-  const [ctOn, setCtOn] = useState(() => (serverAudit?.commentTransfer?.length ?? 0) > 0);
+  const [ctrOn, setCtrOn] = useState(() => (serverAudit?.commentTransitionQuality?.length ?? 0) > 0);
   const [caOn, setCaOn] = useState(() => (serverAudit?.commentAccentIntelligibility?.length ?? 0) > 0);
   const [cspOn, setCspOn] = useState(() => (serverAudit?.commentSpeakingSpeed?.length ?? 0) > 0);
   const [csnOn, setCsnOn] = useState(() => (serverAudit?.commentSentiment?.length ?? 0) > 0);
   const [ovOn, setOvOn] = useState(() => (serverAudit?.overallComment?.length ?? 0) > 0);
 
   const [cqText, setCqText] = useState(serverAudit?.commentQualification ?? "");
-  const [chText, setChText] = useState(serverAudit?.commentHandoff ?? "");
-  const [ctText, setCtText] = useState(serverAudit?.commentTransfer ?? "");
+  const [ctrText, setCtrText] = useState(serverAudit?.commentTransitionQuality ?? "");
   const [caText, setCaText] = useState(serverAudit?.commentAccentIntelligibility ?? "");
   const [cspText, setCspText] = useState(serverAudit?.commentSpeakingSpeed ?? "");
   const [csnText, setCsnText] = useState(serverAudit?.commentSentiment ?? "");
@@ -234,20 +226,12 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
   }, [cqText, cqOn, persist]);
 
   useEffect(() => {
-    if (!chOn) return;
+    if (!ctrOn) return;
     const t = window.setTimeout(() => {
-      void persist({ commentHandoff: chText.trim() || null });
+      void persist({ commentTransitionQuality: ctrText.trim() || null });
     }, DEBOUNCE_MS);
     return () => window.clearTimeout(t);
-  }, [chText, chOn, persist]);
-
-  useEffect(() => {
-    if (!ctOn) return;
-    const t = window.setTimeout(() => {
-      void persist({ commentTransfer: ctText.trim() || null });
-    }, DEBOUNCE_MS);
-    return () => window.clearTimeout(t);
-  }, [ctText, ctOn, persist]);
+  }, [ctrText, ctrOn, persist]);
 
   useEffect(() => {
     if (!caOn) return;
@@ -292,8 +276,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
   const flushTextThenClose = useCallback(async () => {
     const patch: CallAuditPutPatch = {};
     if (cqOn) patch.commentQualification = cqText.trim() || null;
-    if (chOn) patch.commentHandoff = chText.trim() || null;
-    if (ctOn) patch.commentTransfer = ctText.trim() || null;
+    if (ctrOn) patch.commentTransitionQuality = ctrText.trim() || null;
     if (caOn) patch.commentAccentIntelligibility = caText.trim() || null;
     if (cspOn) patch.commentSpeakingSpeed = cspText.trim() || null;
     if (csnOn) patch.commentSentiment = csnText.trim() || null;
@@ -316,15 +299,13 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
     onClose();
   }, [
     cqOn,
-    chOn,
-    ctOn,
+    ctrOn,
     caOn,
     cspOn,
     csnOn,
     ovOn,
     cqText,
-    chText,
-    ctText,
+    ctrText,
     caText,
     cspText,
     csnText,
@@ -369,8 +350,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
 
   const bdInput = {
     scoreQualification: draft.scoreQualification,
-    scoreHandoff: draft.scoreHandoff,
-    scoreTransfer: draft.scoreTransfer,
+    scoreTransitionQuality: draft.scoreTransitionQuality,
     scoreAccentIntelligibility: draft.scoreAccentIntelligibility,
     scoreSpeakingSpeed: draft.scoreSpeakingSpeed,
     scoreSentiment: draft.scoreSentiment,
@@ -477,8 +457,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
                 {(
                   [
                     ["Qual.", normBreakdown.normQualification, "bg-sky-500/80"],
-                    ["Handoff", normBreakdown.normHandoff, "bg-violet-500/80"],
-                    ["Transfer", normBreakdown.normTransfer, "bg-teal-500/80"],
+                    ["Trans.", normBreakdown.normTransitionQuality, "bg-violet-500/80"],
                     ["Accent", normBreakdown.normAccentIntelligibility, "bg-amber-500/80"],
                     ["Pace", normBreakdown.normSpeakingSpeed, "bg-cyan-500/80"],
                     ["Sent.", normBreakdown.normSentiment, "bg-rose-500/80"],
@@ -492,9 +471,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
                   </div>
                 ))}
               </div>
-            ) : (
-              <p className="text-[11px] text-slate-500">Select all six scores to see normalized breakdown.</p>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -530,7 +507,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 pb-8">
           <ScoreOnlyBlock
             title="Qualification Accuracy"
-            weight="24%"
+            weight="28%"
             tooltipTitle="What this measures"
             tooltipBody="Did the ISA identify whether this was a legitimate opportunity worth agent time? Listen for motivation, timing, property or scenario details, buying or selling intent, budget or financing readiness when relevant, and whether the ISA asked enough questions to determine next-step value."
             anchors={LIKERT_ANCHORS_QUALIFICATION}
@@ -545,43 +522,28 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             setCommentText={setCqText}
           />
           <ScoreOnlyBlock
-            title="Handoff Quality"
-            weight="20%"
+            title="Transition Quality"
+            weight="30%"
             tooltipTitle="What this measures"
-            tooltipBody="Did the ISA leave the agent ready to act immediately? Listen for a clear summary, key prospect facts, timeline, objections, preferences, and whether the next person could continue smoothly without repeating the same questions."
-            anchors={LIKERT_ANCHORS_HANDOFF}
-            score={draft.scoreHandoff}
-            onScore={(n) => void persist({ scoreHandoff: n })}
-            commentOn={chOn}
+            tooltipBody="Score the overall quality of the transition from ISA to agent next step. This includes both handoff quality and transfer execution. Listen for whether the ISA moved the lead forward smoothly, gave enough context for the agent to act, and created a clear next step without friction or restart."
+            anchors={LIKERT_ANCHORS_TRANSITION_QUALITY}
+            score={draft.scoreTransitionQuality}
+            onScore={(n) => void persist({ scoreTransitionQuality: n })}
+            commentOn={ctrOn}
             setCommentOn={(on) => {
-              setChOn(on);
-              if (!on) void persist({ commentHandoff: null });
+              setCtrOn(on);
+              if (!on) void persist({ commentTransitionQuality: null });
             }}
-            commentText={chText}
-            setCommentText={setChText}
+            commentText={ctrText}
+            setCommentText={setCtrText}
+            reviewerNote="Score the whole move to agent action as one transition event: was it clear, useful, and likely to help conversion without forcing a restart?"
           />
           <ScoreOnlyBlock
-            title="Transfer Execution"
-            weight="18%"
-            tooltipTitle="What this measures"
-            tooltipBody="Did the ISA maximize the outcome of the call? For live transfers, listen for whether the ISA secured willingness, connected cleanly, and introduced the agent well. For non-live outcomes, listen for whether the ISA set a specific next step and routed the lead appropriately instead of ending vaguely."
-            anchors={LIKERT_ANCHORS_TRANSFER}
-            score={draft.scoreTransfer}
-            onScore={(n) => void persist({ scoreTransfer: n })}
-            commentOn={ctOn}
-            setCommentOn={(on) => {
-              setCtOn(on);
-              if (!on) void persist({ commentTransfer: null });
-            }}
-            commentText={ctText}
-            setCommentText={setCtText}
-          />
-          <ScoreOnlyBlock
-            title="Accent Clarity"
+            title="Accent Intelligibility"
             weight="14%"
             tooltipTitle="What this measures"
             tooltipBody="Score how easy this ISA is for a typical U.S. caller to understand over the phone. Do not score based on whether the ISA sounds American. Score only whether the accent creates comprehension friction, repetition, or lost trust because the caller struggles to follow clearly."
-            anchors={LIKERT_ANCHORS_ACCENT_CLARITY}
+            anchors={LIKERT_ANCHORS_ACCENT_INTELLIGIBILITY}
             score={draft.scoreAccentIntelligibility}
             onScore={(n) => void persist({ scoreAccentIntelligibility: n })}
             commentOn={caOn}
@@ -626,8 +588,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             setCommentText={setCsnText}
           />
 
-          {draft.auditStatus === "complete" ? (
-            <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 p-3">
+          <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-1">
                   <h3 className="text-xs font-semibold text-amber-100/95">Suspicious Activity</h3>
@@ -702,7 +663,6 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
                 </div>
               ) : null}
             </div>
-          ) : null}
 
           <div className="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
             <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">

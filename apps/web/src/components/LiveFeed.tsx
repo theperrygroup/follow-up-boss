@@ -20,10 +20,12 @@ import {
   collectDistinctIsaKeys,
   computeAuditHeaderMetrics,
   computeCoachingByIsa,
+  computeDailyRawAvgByDay,
   countRowsByIsaUserId,
   DEFAULT_AUDIT_LIST_FILTER,
   filterRowsByAuditChips,
   type AuditListFilter,
+  type AuditLookbackDays,
 } from "../lib/callAuditSummary.js";
 import {
   endOfTodayLocal,
@@ -372,6 +374,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
 
   const [auditsByCallId, setAuditsByCallId] = useState(() => new Map<number, CallAuditApiResponse | null>());
   const [auditFilter, setAuditFilter] = useState<AuditListFilter>(DEFAULT_AUDIT_LIST_FILTER);
+  const [auditLookbackDays, setAuditLookbackDays] = useState<AuditLookbackDays>(30);
   const [auditDrawerRow, setAuditDrawerRow] = useState<RecentEventsRow | null>(null);
   const [isaSuspiciousRollups, setIsaSuspiciousRollups] = useState<Record<string, IsaSuspiciousRollup>>({});
   const auditDrawerCallIdRef = useRef<number | null>(null);
@@ -409,12 +412,17 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   );
 
   const headerMetrics = useMemo(
-    () => computeAuditHeaderMetrics(filteredDisplayRows, auditsByCallId),
-    [filteredDisplayRows, auditsByCallId],
+    () => computeAuditHeaderMetrics(filteredDisplayRows, auditsByCallId, auditLookbackDays),
+    [filteredDisplayRows, auditsByCallId, auditLookbackDays],
   );
 
   const coachingByIsa = useMemo(
-    () => computeCoachingByIsa(filteredDisplayRows, auditsByCallId),
+    () => computeCoachingByIsa(filteredDisplayRows, auditsByCallId, auditLookbackDays),
+    [filteredDisplayRows, auditsByCallId, auditLookbackDays],
+  );
+
+  const auditDailyTrend = useMemo(
+    () => computeDailyRawAvgByDay(filteredDisplayRows, auditsByCallId, 14),
     [filteredDisplayRows, auditsByCallId],
   );
 
@@ -720,6 +728,9 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
             isaOptions={isaFilterOptions}
             dayOptions={dayFilterOptions}
             isaSuspiciousRollups={isaSuspiciousRollups}
+            auditLookbackDays={auditLookbackDays}
+            onAuditLookbackDaysChange={setAuditLookbackDays}
+            auditDailyTrend={auditDailyTrend}
           />
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex flex-wrap items-center gap-2">

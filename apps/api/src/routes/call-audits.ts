@@ -6,9 +6,17 @@ import {
   computeBaseCallAuditResult,
   isCallAuditComplete,
   isSuspiciousReason,
+  legacyTransitionScoreFromHandoffTransfer,
   type CallAuditRating,
   type CallAuditScoresInput,
 } from "@fub-isa/shared/call-audit-score";
+import {
+  callAgeDaysUtc,
+  recencyWeight,
+  recencyWeightedSuspiciousPressure,
+  suspiciousPressureTier,
+  type SuspiciousPressureTier,
+} from "@fub-isa/shared/call-audit-recency";
 import {
   computeSuspiciousEscalationStatus,
   rollingRateAndPenalty,
@@ -22,6 +30,7 @@ const MAX_COMMENT_CHARS = 8000;
 
 const SELECT_AUDIT_FIELDS = `fub_call_id, auditor_email, feed_context, opened_from_tag_event_id, call_called_at,
        score_qualification, comment_qualification,
+       score_transition_quality, comment_transition_quality,
        score_handoff, comment_handoff,
        score_transfer, comment_transfer,
        score_accent_intelligibility, comment_accent_intelligibility,
@@ -45,6 +54,8 @@ type CallAuditRow = {
   call_called_at: string | null;
   score_qualification: number | null;
   comment_qualification: string | null;
+  score_transition_quality: number | null;
+  comment_transition_quality: string | null;
   score_handoff: number | null;
   comment_handoff: string | null;
   score_transfer: number | null;
@@ -86,6 +97,9 @@ export type IsaSuspiciousRollup = {
   rate10d: number | null;
   rollingPenaltyPoints7d: number;
   escalationStatus: SuspiciousEscalationStatus;
+  /** Recency-weighted suspicious rate over ~30d (0–1). */
+  suspiciousPressure30d: number | null;
+  suspiciousPressureTier30d: SuspiciousPressureTier | null;
 };
 
 export type CallAuditResponse = {
@@ -96,6 +110,8 @@ export type CallAuditResponse = {
   callCalledAt: string | null;
   scoreQualification: number | null;
   commentQualification: string | null;
+  scoreTransitionQuality: number | null;
+  commentTransitionQuality: string | null;
   scoreHandoff: number | null;
   commentHandoff: string | null;
   scoreTransfer: number | null;
@@ -153,6 +169,10 @@ function rowToResponse(r: CallAuditRow): CallAuditResponse {
     callCalledAt: r.call_called_at,
     scoreQualification: r.score_qualification,
     commentQualification: r.comment_qualification,
+    scoreTransitionQuality:
+      r.score_transition_quality ??
+      legacyTransitionScoreFromHandoffTransfer(r.score_handoff, r.score_transfer),
+    commentTransitionQuality: r.comment_transition_quality,
     scoreHandoff: r.score_handoff,
     commentHandoff: r.comment_handoff,
     scoreTransfer: r.score_transfer,
@@ -217,10 +237,12 @@ function parseSuspiciousActivity(v: unknown): boolean | undefined {
 }
 
 function scoresInputFromRow(r: CallAuditRow): CallAuditScoresInput {
+  const tq =
+    r.score_transition_quality ??
+    legacyTransitionScoreFromHandoffTransfer(r.score_handoff, r.score_transfer);
   return {
     scoreQualification: r.score_qualification,
-    scoreHandoff: r.score_handoff,
-    scoreTransfer: r.score_transfer,
+    scoreTransitionQuality: tq,
     scoreAccentIntelligibility: r.score_accent_intelligibility,
     scoreSpeakingSpeed: r.score_speaking_speed,
     scoreSentiment: r.score_sentiment,
@@ -289,6 +311,45 @@ async function fetchRollingCountsExcluding(
   };
 }
 
+/** Recency-weighted suspicious pressure per ISA over the last 30 days (complete audits only). */
+async function loadIsaSuspiciousPressure30d(
+  db: D1Database,
+  isaIds: number[],
+): Promise<Map<number, { pressure: number; tier: SuspiciousPressureTier }>> {
+  const out = new Map<number, { pressure: number; tier: SuspiciousPressureTier }>();
+  if (isaIds.length === 0) return out;
+  const cut30 = isoDaysAgo(30);
+  const nowMs = Date.now();
+  const ph = isaIds.map(() => "?").join(", ");
+  const sql = `SELECT audit_subject_isa_user_id AS isa_id,
+      suspicious_activity,
+      COALESCE(call_called_at, updated_at) AS ref_ts
+    FROM call_audits
+    WHERE audit_subject_isa_user_id IN (${ph})
+      AND audit_status = 'complete'
+      AND updated_at >= ?`;
+  const raw = await db
+    .prepare(sql)
+    .bind(...isaIds, cut30)
+    .all<{ isa_id: number; suspicious_activity: number; ref_ts: string }>();
+  const byIsa = new Map<number, { flags: boolean[]; weights: number[] }>();
+  for (const row of raw.results ?? []) {
+    const id = row.isa_id;
+    const age = callAgeDaysUtc(row.ref_ts, nowMs);
+    const w = recencyWeight(age);
+    const cur = byIsa.get(id) ?? { flags: [], weights: [] };
+    cur.flags.push(row.suspicious_activity === 1);
+    cur.weights.push(w);
+    byIsa.set(id, cur);
+  }
+  for (const [id, { flags, weights }] of byIsa) {
+    const p = recencyWeightedSuspiciousPressure(flags, weights);
+    if (p == null) continue;
+    out.set(id, { pressure: p, tier: suspiciousPressureTier(p) });
+  }
+  return out;
+}
+
 async function loadIsaSuspiciousRollups(
   db: D1Database,
   isaIds: number[],
@@ -346,6 +407,18 @@ async function loadIsaSuspiciousRollups(
       rate10d,
       rollingPenaltyPoints7d: rollingPenaltyPoints,
       escalationStatus: computeSuspiciousEscalationStatus(f7, t7, f10, t10),
+      suspiciousPressure30d: null,
+      suspiciousPressureTier30d: null,
+    };
+  }
+  const pressureByIsa = await loadIsaSuspiciousPressure30d(db, isaIds);
+  for (const k of Object.keys(out)) {
+    const id = Number(k);
+    const p = pressureByIsa.get(id);
+    out[k] = {
+      ...out[k]!,
+      suspiciousPressure30d: p?.pressure ?? null,
+      suspiciousPressureTier30d: p?.tier ?? null,
     };
   }
   return out;
@@ -469,6 +542,8 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
       call_called_at: null,
       score_qualification: null,
       comment_qualification: null,
+      score_transition_quality: null,
+      comment_transition_quality: null,
       score_handoff: null,
       comment_handoff: null,
       score_transfer: null,
@@ -506,11 +581,17 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   const sq = parseScore(b.scoreQualification);
   if (sq !== undefined) merged.score_qualification = sq;
 
-  const sh = parseScore(b.scoreHandoff);
-  if (sh !== undefined) merged.score_handoff = sh;
-
-  const st = parseScore(b.scoreTransfer);
-  if (st !== undefined) merged.score_transfer = st;
+  const stq = parseScore(b.scoreTransitionQuality);
+  if (stq !== undefined) {
+    merged.score_transition_quality = stq;
+    merged.score_handoff = null;
+    merged.score_transfer = null;
+  } else {
+    const sh = parseScore(b.scoreHandoff);
+    if (sh !== undefined) merged.score_handoff = sh;
+    const str = parseScore(b.scoreTransfer);
+    if (str !== undefined) merged.score_transfer = str;
+  }
 
   const sa = parseScore(b.scoreAccentIntelligibility);
   if (sa !== undefined) merged.score_accent_intelligibility = sa;
@@ -524,6 +605,10 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   if ("commentQualification" in b) {
     const t = parseOptionalString(b.commentQualification);
     if (t !== undefined) merged.comment_qualification = trimComment(t);
+  }
+  if ("commentTransitionQuality" in b) {
+    const t = parseOptionalString(b.commentTransitionQuality);
+    if (t !== undefined) merged.comment_transition_quality = trimComment(t);
   }
   if ("commentHandoff" in b) {
     const t = parseOptionalString(b.commentHandoff);
@@ -584,9 +669,6 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   const complete = isCallAuditComplete(scoresIn);
 
   if (merged.suspicious_activity === 1) {
-    if (!complete) {
-      return c.json({ error: "audit_incomplete_for_suspicious" }, 400);
-    }
     const reason = merged.suspicious_reason;
     if (reason == null || !isSuspiciousReason(reason)) {
       return c.json({ error: "suspicious_reason_required" }, 400);
@@ -656,6 +738,7 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
     `INSERT INTO call_audits (
        fub_call_id, auditor_email, feed_context, opened_from_tag_event_id, call_called_at,
        score_qualification, comment_qualification,
+       score_transition_quality, comment_transition_quality,
        score_handoff, comment_handoff,
        score_transfer, comment_transfer,
        score_accent_intelligibility, comment_accent_intelligibility,
@@ -668,7 +751,7 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
        suspicious_penalty_applied, rolling_suspicious_rate_7d, rolling_suspicious_penalty_applied,
        suspicious_escalation_status,
        created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(fub_call_id) DO UPDATE SET
        auditor_email = excluded.auditor_email,
        feed_context = excluded.feed_context,
@@ -676,6 +759,8 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
        call_called_at = excluded.call_called_at,
        score_qualification = excluded.score_qualification,
        comment_qualification = excluded.comment_qualification,
+       score_transition_quality = excluded.score_transition_quality,
+       comment_transition_quality = excluded.comment_transition_quality,
        score_handoff = excluded.score_handoff,
        comment_handoff = excluded.comment_handoff,
        score_transfer = excluded.score_transfer,
@@ -711,6 +796,8 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
       merged.call_called_at,
       merged.score_qualification,
       merged.comment_qualification,
+      merged.score_transition_quality ?? null,
+      merged.comment_transition_quality ?? null,
       merged.score_handoff,
       merged.comment_handoff,
       merged.score_transfer,

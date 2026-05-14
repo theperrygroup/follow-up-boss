@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-13 — Hephaestus: Transition Quality + draft suspicious + recency)
+
+- **Shipped in repo:** Five-metric call QA (Transition Quality replaces Handoff/Transfer), [`0018_call_audits_transition_quality.sql`](apps/api/migrations/0018_call_audits_transition_quality.sql), shared [`call-audit-recency.ts`](packages/shared/src/call-audit-recency.ts), coaching lookback **7/14/30** with recency-weighted vs raw averages, suspicious visible on draft, **`GET /api/stats/suspicious-activity-summary`** **30d** weighted pressure + tier, batch rollup pressure fields, CSV + summary card updates. Root [`.npmrc`](.npmrc) **`install-strategy=nested`** fixes hoisted-only **`tsc`** in **`apps/web`**.
+- **Checks:** **`npm run typecheck`**; API Vitest **411**; web **34**.
+- **Deploy:** Run **`npm run migrate:remote`** for **`0018`** before deploying the Worker that reads **`score_transition_quality`**.
+
 ## Note (2026-05-14 — Cloudflare deploy: suspicious call audits production)
 
 - **Git at deploy time:** **`285bed0`**.
@@ -21,7 +27,7 @@
 
 - **D1:** new migration [`0017_call_audits_suspicious.sql`](apps/api/migrations/0017_call_audits_suspicious.sql) — `audit_subject_isa_user_id`, suspicious flag/reason/comment/timestamps, penalty snapshots, escalation snapshot; index on `(audit_subject_isa_user_id, updated_at)`. **Deploy:** `npm run migrate:remote` before Worker.
 - **Shared:** [`call-audit-score.ts`](packages/shared/src/call-audit-score.ts) — `SUSPICIOUS_REASONS`, `computeBaseCallAuditResult`, `applySuspiciousAndRollingPenalties` (order: −15, fake cap at 49 before rolling, rolling subtract, clamp, rating; fake → `high_risk`; else flagged → rating capped at `needs_coaching`), `rollingPenaltyFromRate7d`. Tests in [`call-audit-score.test.ts`](apps/api/test/call-audit-score.test.ts).
-- **API:** [`call-audits.ts`](apps/api/src/routes/call-audits.ts) — `DELETE /api/call-audits/:fubCallId`; PUT merges suspicious fields (400 `audit_incomplete_for_suspicious` / `suspicious_reason_required`); rolling 7d penalty excludes current call; escalation snapshot on each complete save with ISA; batch returns `isaSuspiciousRollups`. [`suspicious-escalation.ts`](apps/api/src/lib/suspicious-escalation.ts). [`stats.ts`](apps/api/src/routes/stats.ts) — `GET /api/stats/suspicious-activity-summary`, `GET /api/stats/call-audits/export.csv`.
+- **API:** [`call-audits.ts`](apps/api/src/routes/call-audits.ts) — `DELETE /api/call-audits/:fubCallId`; PUT merges suspicious fields (**`suspicious_reason_required`** when flagged; draft audits may save suspicious metadata without full scores); rolling 7d penalty excludes current call; escalation snapshot on each complete save with ISA; batch returns `isaSuspiciousRollups`. [`suspicious-escalation.ts`](apps/api/src/lib/suspicious-escalation.ts). [`stats.ts`](apps/api/src/routes/stats.ts) — `GET /api/stats/suspicious-activity-summary`, `GET /api/stats/call-audits/export.csv`.
 - **Web:** drawer clear + suspicious UI + 💩 badge + `auditSubjectIsaUserId` on save; [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) row badge + rollups; [`CallAuditSummaryHeader.tsx`](apps/web/src/components/CallAuditSummaryHeader.tsx) flagged-in-view + rollup lines + 5/7/10d display toggle; [`SuspiciousActivitySummaryCard.tsx`](apps/web/src/components/SuspiciousActivitySummaryCard.tsx) on [`Dashboard.tsx`](apps/web/src/pages/Dashboard.tsx); [`api.ts`](apps/web/src/lib/api.ts) types + `deleteCallAudit` / `suspiciousActivitySummary`.
 - **Checks:** `npm run typecheck`; `npm --workspace apps/api run test` (**411**); `npm --workspace apps/web run test` (**34**). **`LiveFeed.test.tsx`** first case uses a **15s** per-test timeout so cold Vitest runs do not hit the default **5s** limit before **`recentEvents`** fires.
 

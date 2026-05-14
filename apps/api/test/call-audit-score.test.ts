@@ -9,29 +9,32 @@ import {
   isCallAuditComplete,
   normalizeSoftSkillLikert1to5,
   normalizeStandardLikert1to5,
+  normalizeTransitionQualityLikert1to5,
   ratingFromFinalScore,
   rollingPenaltyFromRate7d,
+  weightedFiveMetricAverage,
   weightedSixMetricAverage,
 } from "@fub-isa/shared/call-audit-score";
 
 const all3: import("@fub-isa/shared/call-audit-score").CallAuditScoresInput = {
   scoreQualification: 3,
-  scoreHandoff: 3,
-  scoreTransfer: 3,
+  scoreTransitionQuality: 3,
   scoreAccentIntelligibility: 3,
   scoreSpeakingSpeed: 3,
   scoreSentiment: 3,
 };
 
 describe("call-audit-score v2", () => {
-  it("normalizes standard vs soft skills", () => {
+  it("normalizes standard vs soft skills vs transition", () => {
     expect(normalizeStandardLikert1to5(3)).toBe(60);
     expect(normalizeSoftSkillLikert1to5(3)).toBe(70);
+    expect(normalizeTransitionQualityLikert1to5(3)).toBe(70);
     expect(normalizeSoftSkillLikert1to5(5)).toBe(100);
   });
 
-  it("all 3s weighted average rounds to 64 (needs coaching band)", () => {
-    expect(weightedSixMetricAverage(all3)).toBeCloseTo(63.8, 5);
+  it("all 3s weighted average and final score in needs coaching band", () => {
+    expect(weightedFiveMetricAverage(all3)).toBeCloseTo(64.4, 5);
+    expect(weightedSixMetricAverage(all3)).toBeCloseTo(64.4, 5);
     expect(computeFinalScore(all3)).toBe(64);
     expect(ratingFromFinalScore(64)).toBe("needs_coaching");
     const r = computeCallAuditResult(all3);
@@ -40,24 +43,22 @@ describe("call-audit-score v2", () => {
     expect(r.computedFinalRating).toBe("needs_coaching");
   });
 
-  it("all 4s gets +3 core bonus on Q/H/T", () => {
+  it("all 4s gets +3 core bonus on Qual + Transition", () => {
     const all4 = {
       scoreQualification: 4,
-      scoreHandoff: 4,
-      scoreTransfer: 4,
+      scoreTransitionQuality: 4,
       scoreAccentIntelligibility: 4,
       scoreSpeakingSpeed: 4,
       scoreSentiment: 4,
     };
-    expect(computeFinalScore(all4)).toBe(85);
+    expect(computeFinalScore(all4)).toBe(83);
     expect(computeCallAuditResult(all4).computedFinalRating).toBe("strong");
   });
 
   it("qualification 1 caps at 64 when weighted would exceed 64", () => {
     const x = {
       scoreQualification: 1,
-      scoreHandoff: 5,
-      scoreTransfer: 5,
+      scoreTransitionQuality: 5,
       scoreAccentIntelligibility: 5,
       scoreSpeakingSpeed: 5,
       scoreSentiment: 5,
@@ -65,11 +66,10 @@ describe("call-audit-score v2", () => {
     expect(computeFinalScore(x)).toBe(64);
   });
 
-  it("transfer 1 caps at 59 when weighted would exceed 59", () => {
+  it("transition quality 1 caps at 59 when weighted would exceed 59", () => {
     const x = {
       scoreQualification: 5,
-      scoreHandoff: 5,
-      scoreTransfer: 1,
+      scoreTransitionQuality: 1,
       scoreAccentIntelligibility: 5,
       scoreSpeakingSpeed: 5,
       scoreSentiment: 5,
@@ -77,16 +77,16 @@ describe("call-audit-score v2", () => {
     expect(computeFinalScore(x)).toBe(59);
   });
 
-  it("sentiment 1 subtracts 5 after weighting", () => {
+  it("sentiment 1 lowers weighted norm and subtracts 5 after weighting", () => {
     const x = { ...all3, scoreSentiment: 1 };
+    // Norm 1 → 20 (vs 70 @3) in the 14% sentiment slot, then −5 penalty.
     expect(computeFinalScore(x)).toBe(52);
   });
 
   it("incomplete yields draft", () => {
     const partial = {
       scoreQualification: 5,
-      scoreHandoff: null,
-      scoreTransfer: null,
+      scoreTransitionQuality: null,
       scoreAccentIntelligibility: null,
       scoreSpeakingSpeed: null,
       scoreSentiment: null,
@@ -100,8 +100,12 @@ describe("call-audit-score v2", () => {
     const b = categoryWeightedBreakdown(all3);
     expect(b).not.toBeNull();
     const sum =
-      b!.qualification + b!.handoff + b!.transfer + b!.accentIntelligibility + b!.speakingSpeed + b!.sentiment;
-    expect(sum).toBeCloseTo(weightedSixMetricAverage(all3)!, 5);
+      b!.qualification +
+      b!.transitionQuality +
+      b!.accentIntelligibility +
+      b!.speakingSpeed +
+      b!.sentiment;
+    expect(sum).toBeCloseTo(weightedFiveMetricAverage(all3)!, 5);
   });
 
   it("rating bands include acceptable", () => {

@@ -41,6 +41,12 @@ import { computeQaSummary } from "../services/qa-summary.js";
 import { computeCommunicationVolume } from "../services/communication-volume.js";
 import { computeIsaPipelineSnapshot } from "../services/isa-pipeline-snapshot.js";
 import { computeSuspiciousEscalationStatus } from "../lib/suspicious-escalation.js";
+import {
+  callAgeDaysUtc,
+  recencyWeight,
+  recencyWeightedSuspiciousPressure,
+  suspiciousPressureTier,
+} from "@fub-isa/shared/call-audit-recency";
 
 export const statsRoute = new Hono<AppContext>();
 const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
@@ -698,11 +704,36 @@ statsRoute.get("/suspicious-activity-summary", async (c) => {
     else if (st === "under_review") isasUnderReview += 1;
   }
 
+  const cut30 = isoDaysAgoStats(30);
+  const pressureRows = await c.env.DB.prepare(
+    `SELECT suspicious_activity AS sa,
+            COALESCE(call_called_at, updated_at) AS ref_ts
+     FROM call_audits
+     WHERE audit_status = 'complete'
+       AND audit_subject_isa_user_id IS NOT NULL
+       AND updated_at >= ?`,
+  )
+    .bind(cut30)
+    .all<{ sa: number; ref_ts: string }>();
+
+  const nowMs = Date.now();
+  const flags = (pressureRows.results ?? []).map((r) => r.sa === 1);
+  const weights = (pressureRows.results ?? []).map((r) =>
+    recencyWeight(callAgeDaysUtc(r.ref_ts, nowMs)),
+  );
+  const recencyWeightedSuspiciousPressure30d = recencyWeightedSuspiciousPressure(flags, weights);
+  const recencyWeightedSuspiciousPressureTier30d =
+    recencyWeightedSuspiciousPressure30d != null
+      ? suspiciousPressureTier(recencyWeightedSuspiciousPressure30d)
+      : null;
+
   return c.json({
     window: { from: cut7, to: new Date().toISOString() },
     totalFlaggedCalls7d: Number(flaggedCalls?.n ?? 0) || 0,
     isasUnderReview,
     isasHighRiskManipulation,
+    recencyWeightedSuspiciousPressure30d,
+    recencyWeightedSuspiciousPressureTier30d,
   });
 });
 
@@ -725,6 +756,8 @@ statsRoute.get("/call-audits/export.csv", async (c) => {
   }
 
   let sql = `SELECT ca.fub_call_id, ca.auditor_email, ca.audit_status, ca.computed_final_score, ca.computed_final_rating,
+      ca.score_qualification, ca.score_transition_quality, ca.score_handoff, ca.score_transfer,
+      ca.score_accent_intelligibility, ca.score_speaking_speed, ca.score_sentiment,
       ca.updated_at, ca.suspicious_activity, ca.suspicious_reason, ca.suspicious_comment,
       ca.suspicious_flagged_at, ca.suspicious_flagged_by, ca.suspicious_penalty_applied,
       ca.rolling_suspicious_rate_7d, ca.rolling_suspicious_penalty_applied, ca.suspicious_escalation_status,
@@ -748,6 +781,13 @@ statsRoute.get("/call-audits/export.csv", async (c) => {
     "audit_status",
     "computed_final_score",
     "computed_final_rating",
+    "score_qualification",
+    "score_transition_quality",
+    "score_handoff",
+    "score_transfer",
+    "score_accent_intelligibility",
+    "score_speaking_speed",
+    "score_sentiment",
     "updated_at",
     "suspicious_activity",
     "suspicious_reason",

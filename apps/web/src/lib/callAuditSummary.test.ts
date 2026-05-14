@@ -43,10 +43,11 @@ const sampleCoaching = (isaUserId: number, isaLabel: string, score = 80): IsaCoa
   isaLabel,
   completedAuditCount: 2,
   suspiciousFlaggedInView: 0,
-  avgFinalScore: score,
+  currentQaScore: score,
+  rawAvgFinalScore: score,
+  lowSampleSize: false,
   avgNormQualification: 70,
-  avgNormHandoff: 70,
-  avgNormTransfer: 70,
+  avgNormTransitionQuality: 70,
   avgNormAccentIntelligibility: 70,
   avgNormSpeakingSpeed: 70,
   avgNormSentiment: 70,
@@ -60,9 +61,11 @@ const completeAudit = (cid: number, rating: CallAuditApiResponse["computedFinalR
   callCalledAt: "2026-05-01T12:00:00.000Z",
   scoreQualification: 5,
   commentQualification: null,
-  scoreHandoff: 5,
+  scoreTransitionQuality: 5,
+  commentTransitionQuality: null,
+  scoreHandoff: null,
   commentHandoff: null,
-  scoreTransfer: 5,
+  scoreTransfer: null,
   commentTransfer: null,
   scoreAccentIntelligibility: 5,
   commentAccentIntelligibility: null,
@@ -101,6 +104,8 @@ describe("callAuditSummary", () => {
     const m = computeAuditHeaderMetrics(rows, audits);
     expect(m.completedAuditedCalls).toBe(2);
     expect(m.teamAvgScore).toBe(92.5);
+    expect(m.teamRawAvgScore).toBe(92.5);
+    expect(m.lowSampleSize).toBe(true);
     expect(m.byRating.excellent).toBe(1);
     expect(m.byRating.strong).toBe(1);
   });
@@ -137,7 +142,7 @@ describe("callAuditSummary", () => {
       expect(cards.map((c) => c.isaLabel)).toEqual(["Alpha", "Beta", "Ghost"]);
       const alpha = cards[0];
       expect(alpha?.hasCoachingData).toBe(true);
-      if (alpha?.hasCoachingData) expect(alpha.avgFinalScore).toBe(88);
+      if (alpha?.hasCoachingData) expect(alpha.currentQaScore).toBe(88);
       expect(cards[1]).toMatchObject({
         hasCoachingData: false,
         isaUserId: 10,
