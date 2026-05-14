@@ -7,6 +7,7 @@ import {
   computeFinalScore,
   FAKE_OR_NON_SUBSTANTIVE_REASON,
   isCallAuditComplete,
+  isCallAuditPersistComplete,
   normalizeSoftSkillLikert1to5,
   normalizeStandardLikert1to5,
   normalizeTransitionQualityLikert1to5,
@@ -94,6 +95,20 @@ describe("call-audit-score v2", () => {
     expect(isCallAuditComplete(partial)).toBe(false);
     expect(computeCallAuditResult(partial).auditStatus).toBe("draft");
     expect(computeCallAuditBreakdown(partial)).toBeNull();
+  });
+
+  it("isCallAuditPersistComplete: full scores or suspicious with valid reason", () => {
+    expect(isCallAuditPersistComplete(all3, false, null)).toBe(true);
+    const partial = {
+      scoreQualification: 5,
+      scoreTransitionQuality: null,
+      scoreAccentIntelligibility: null,
+      scoreSpeakingSpeed: null,
+      scoreSentiment: null,
+    };
+    expect(isCallAuditPersistComplete(partial, false, null)).toBe(false);
+    expect(isCallAuditPersistComplete(partial, true, "Other suspicious pattern")).toBe(true);
+    expect(isCallAuditPersistComplete(partial, true, null)).toBe(false);
   });
 
   it("categoryWeightedBreakdown sums to weighted average when complete", () => {

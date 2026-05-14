@@ -234,6 +234,18 @@ export function isSuspiciousReason(s: string | null | undefined): s is Suspiciou
   return s != null && (SUSPICIOUS_REASONS as readonly string[]).includes(s);
 }
 
+/**
+ * True when the Worker should persist `audit_status: complete`:
+ * all five Likerts set, OR suspicious activity is on with a valid reason (suspicious-only completion).
+ */
+export function isCallAuditPersistComplete(
+  scores: CallAuditScoresInput,
+  suspiciousActivity: boolean,
+  suspiciousReason: string | null,
+): boolean {
+  return isCallAuditComplete(scores) || (suspiciousActivity && isSuspiciousReason(suspiciousReason));
+}
+
 /** Base score/rating after five metrics, weights, guardrails, sentiment penalty, core bonus (no suspicious logic). */
 export function computeBaseCallAuditResult(input: CallAuditScoresInput): {
   auditStatus: "draft" | "complete";

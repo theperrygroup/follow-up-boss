@@ -5,8 +5,10 @@ import {
   applySuspiciousAndRollingPenalties,
   computeBaseCallAuditResult,
   isCallAuditComplete,
+  isCallAuditPersistComplete,
   isSuspiciousReason,
   legacyTransitionScoreFromHandoffTransfer,
+  ratingFromFinalScore,
   type CallAuditRating,
   type CallAuditScoresInput,
 } from "@fub-isa/shared/call-audit-score";
@@ -666,7 +668,7 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   merged.auditor_email = auditorEmail(c);
 
   const scoresIn = scoresInputFromRow(merged);
-  const complete = isCallAuditComplete(scoresIn);
+  const scoresComplete = isCallAuditComplete(scoresIn);
 
   if (merged.suspicious_activity === 1) {
     const reason = merged.suspicious_reason;
@@ -675,6 +677,12 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
     }
   }
 
+  const persistComplete = isCallAuditPersistComplete(
+    scoresIn,
+    merged.suspicious_activity === 1,
+    merged.suspicious_reason,
+  );
+
   if (merged.suspicious_activity === 1 && !prevSuspicious) {
     const now = new Date().toISOString();
     merged.suspicious_flagged_at = now;
@@ -682,14 +690,21 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
   }
 
   const baseResult = computeBaseCallAuditResult(scoresIn);
-  merged.audit_status = baseResult.auditStatus;
+  merged.audit_status = persistComplete ? "complete" : "draft";
+
+  const baseForPenalties =
+    scoresComplete
+      ? { score: baseResult.computedFinalScore, rating: baseResult.computedFinalRating }
+      : persistComplete
+        ? { score: 0, rating: ratingFromFinalScore(0) }
+        : { score: baseResult.computedFinalScore, rating: baseResult.computedFinalRating };
 
   let rollingRate7d: number | null = null;
   let rollingPenalty = 0;
   let escalation: SuspiciousEscalationStatus = null;
 
   const isaId = merged.audit_subject_isa_user_id;
-  if (complete && isaId != null && Number.isInteger(isaId)) {
+  if (persistComplete && isaId != null && Number.isInteger(isaId)) {
     const cut7 = isoDaysAgo(7);
     const cut10 = isoDaysAgo(10);
     const ex = await fetchRollingCountsExcluding(c.env.DB, isaId, fubCallId, cut7, cut10);
@@ -707,10 +722,10 @@ callAuditsRoute.put("/:fubCallId", async (c) => {
     }
   }
 
-  if (complete) {
+  if (persistComplete) {
     const pen = applySuspiciousAndRollingPenalties({
-      baseScore: baseResult.computedFinalScore,
-      baseRating: baseResult.computedFinalRating,
+      baseScore: baseForPenalties.score,
+      baseRating: baseForPenalties.rating,
       suspiciousActivityFlag: merged.suspicious_activity === 1,
       suspiciousReason: merged.suspicious_reason,
       rollingPenaltyPoints: rollingPenalty,

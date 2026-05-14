@@ -452,7 +452,6 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             </div>
           </div>
           <div className="min-w-0 flex-1 space-y-1">
-            <p className="text-[10px] font-medium uppercase tracking-wide text-slate-500">Score breakdown (0–100)</p>
             {normBreakdown ? (
               <div className="space-y-1">
                 {(
@@ -508,9 +507,9 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 pb-8">
           {scoringOptional ? (
             <div className="rounded-lg border border-amber-900/35 bg-amber-950/15 p-2.5 text-[10px] leading-snug text-amber-100/85">
-              With suspicious activity flagged, all five scored dimensions below are optional. Set a required reason in
-              the Suspicious Activity section below. You can add scores later to lock a numeric QA result for coaching,
-              or leave them unset.
+              With suspicious activity flagged and a required reason saved, this audit is stored as complete even if
+              Likerts are empty. All five scored dimensions below stay optional; add all five anytime to populate
+              numeric QA for coaching.
             </div>
           ) : null}
           <ScoreOnlyBlock

@@ -285,7 +285,7 @@ describe("call-audits API", () => {
     expect(b2.auditorEmail).toBe("auditor@test");
   });
 
-  it("allows suspicious flag when audit is still draft (incomplete scores)", async () => {
+  it("persists complete with suspicious + reason when Likerts incomplete", async () => {
     const audits = new Map<number, CallAuditRow>();
     const { env } = makeMockEnv(new Set([42]), audits);
 
@@ -311,9 +311,12 @@ describe("call-audits API", () => {
     );
     expect(res.status).toBe(200);
     const j = (await res.json()) as CallAuditResponse;
-    expect(j.auditStatus).toBe("draft");
+    expect(j.auditStatus).toBe("complete");
     expect(j.suspiciousActivity).toBe(true);
     expect(j.suspiciousReason).toBe("Other suspicious pattern");
+    expect(j.computedFinalScore).toBe(0);
+    expect(j.computedFinalRating).toBe("high_risk");
+    expect(j.suspiciousPenaltyApplied).toBe(15);
   });
 
   it("POST batch returns audits and isaSuspiciousRollups", async () => {

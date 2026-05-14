@@ -1,5 +1,10 @@
 import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
-import { CALL_AUDIT_RATING_ORDER, computeCallAuditBreakdown, ratingFromFinalScore } from "@fub-isa/shared/call-audit-score";
+import {
+  CALL_AUDIT_RATING_ORDER,
+  computeCallAuditBreakdown,
+  isCallAuditComplete,
+  ratingFromFinalScore,
+} from "@fub-isa/shared/call-audit-score";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { CallAuditApiResponse, IsaSuspiciousRollup } from "../lib/api.js";
@@ -167,7 +172,18 @@ export function CallAuditSummaryHeader({
 }: CallAuditSummaryHeaderProps) {
   const [rateWindow, setRateWindow] = useState<5 | 7 | 10>(7);
   const openComplete = openAudit != null && openAudit.auditStatus === "complete";
-  const openDraft = openAudit != null && openAudit.auditStatus === "draft";
+  const openScoresForComplete =
+    openAudit == null
+      ? null
+      : {
+          scoreQualification: openAudit.scoreQualification,
+          scoreTransitionQuality: openAudit.scoreTransitionQuality,
+          scoreAccentIntelligibility: openAudit.scoreAccentIntelligibility,
+          scoreSpeakingSpeed: openAudit.scoreSpeakingSpeed,
+          scoreSentiment: openAudit.scoreSentiment,
+        };
+  const openAuditScoresIncomplete =
+    openScoresForComplete != null && !isCallAuditComplete(openScoresForComplete);
   const openBreakdown =
     openComplete && openAudit != null
       ? computeCallAuditBreakdown({
@@ -376,12 +392,12 @@ export function CallAuditSummaryHeader({
                       </ul>
                     </div>
                   ) : null}
-                  {highlighted && openDraft ? (
+                  {highlighted && openAudit != null && openAuditScoresIncomplete ? (
                     <p className="mt-2 text-[9px] text-amber-300/90">
-                      {openAudit != null && openAudit.suspiciousActivity ? (
+                      {openAudit.suspiciousActivity ? (
                         <>
                           Suspicious activity is flagged — the five scored dimensions are optional. Add scores anytime
-                          to lock a numeric QA result for coaching, or leave them unset until you clear the flag.
+                          to populate numeric QA for coaching, or leave them unset until you clear the flag.
                         </>
                       ) : (
                         <>Finish all five scored dimensions on this call to lock its QA score.</>
