@@ -356,6 +356,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
     scoreSentiment: draft.scoreSentiment,
   };
   const normBreakdown = computeCallAuditBreakdown(bdInput);
+  const scoringOptional = draft.suspiciousActivity;
 
   const rec = row.last_outbound_recording_url?.trim();
 
@@ -505,6 +506,13 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4 pb-8">
+          {scoringOptional ? (
+            <div className="rounded-lg border border-amber-900/35 bg-amber-950/15 p-2.5 text-[10px] leading-snug text-amber-100/85">
+              With suspicious activity flagged, all five scored dimensions below are optional. Set a required reason in
+              the Suspicious Activity section below. You can add scores later to lock a numeric QA result for coaching,
+              or leave them unset.
+            </div>
+          ) : null}
           <ScoreOnlyBlock
             title="Qualification Accuracy"
             weight="28%"
@@ -520,6 +528,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             }}
             commentText={cqText}
             setCommentText={setCqText}
+            dimensionsOptional={scoringOptional}
           />
           <ScoreOnlyBlock
             title="Transition Quality"
@@ -537,6 +546,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             commentText={ctrText}
             setCommentText={setCtrText}
             reviewerNote="Score the whole move to agent action as one transition event: was it clear, useful, and likely to help conversion without forcing a restart?"
+            dimensionsOptional={scoringOptional}
           />
           <ScoreOnlyBlock
             title="Accent Intelligibility"
@@ -554,6 +564,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             commentText={caText}
             setCommentText={setCaText}
             reviewerNote="Evaluate clarity, not identity. Score only whether a typical U.S. prospect can understand the ISA easily on the phone."
+            dimensionsOptional={scoringOptional}
           />
           <ScoreOnlyBlock
             title="Speaking Speed"
@@ -570,6 +581,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             }}
             commentText={cspText}
             setCommentText={setCspText}
+            dimensionsOptional={scoringOptional}
           />
           <ScoreOnlyBlock
             title="Sentiment"
@@ -586,6 +598,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
             }}
             commentText={csnText}
             setCommentText={setCsnText}
+            dimensionsOptional={scoringOptional}
           />
 
           <div className="rounded-lg border border-amber-800/40 bg-amber-950/20 p-3">
@@ -696,6 +709,7 @@ export function CallAuditDrawer({ row, feedTab, serverAudit, onClose, onSaved }:
 function ScoreOnlyBlock({
   title,
   weight,
+  dimensionsOptional = false,
   tooltipTitle,
   tooltipBody,
   anchors,
@@ -709,6 +723,7 @@ function ScoreOnlyBlock({
 }: {
   title: string;
   weight: string;
+  dimensionsOptional?: boolean;
   tooltipTitle: string;
   tooltipBody: string;
   anchors: Record<number, string>;
@@ -720,6 +735,10 @@ function ScoreOnlyBlock({
   setCommentText: (s: string) => void;
   reviewerNote?: string;
 }) {
+  const emptyAnchorHint = dimensionsOptional
+    ? "Optional — pick a score to see the anchor, or leave unset."
+    : "Pick a score to see the anchor.";
+
   return (
     <div className="rounded-lg border border-slate-800 bg-slate-900/30 p-3 shadow-inner shadow-black/20">
       <div className="flex items-start justify-between gap-2">
@@ -727,6 +746,9 @@ function ScoreOnlyBlock({
           <h3 className="text-xs font-semibold text-slate-200">
             {title}{" "}
             <span className="font-normal text-slate-500">({weight})</span>
+            {dimensionsOptional ? (
+              <span className="font-normal text-slate-500"> (optional)</span>
+            ) : null}
           </h3>
           <AuditCategoryInfoTooltip label={`${title} scoring help`} title={tooltipTitle} body={tooltipBody} />
         </div>
@@ -751,7 +773,7 @@ function ScoreOnlyBlock({
         ))}
       </div>
       <p className="mt-1.5 min-h-[2.5rem] text-[11px] leading-snug text-slate-500">
-        {score != null ? anchors[score] ?? "" : "Pick a score to see the anchor."}
+        {score != null ? anchors[score] ?? "" : emptyAnchorHint}
       </p>
       <label className="mt-3 flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
         <input

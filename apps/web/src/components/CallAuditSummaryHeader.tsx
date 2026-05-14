@@ -378,7 +378,14 @@ export function CallAuditSummaryHeader({
                   ) : null}
                   {highlighted && openDraft ? (
                     <p className="mt-2 text-[9px] text-amber-300/90">
-                      Finish all five scored dimensions on this call to lock its QA score.
+                      {openAudit != null && openAudit.suspiciousActivity ? (
+                        <>
+                          Suspicious activity is flagged — the five scored dimensions are optional. Add scores anytime
+                          to lock a numeric QA result for coaching, or leave them unset until you clear the flag.
+                        </>
+                      ) : (
+                        <>Finish all five scored dimensions on this call to lock its QA score.</>
+                      )}
                     </p>
                   ) : null}
                 </details>
