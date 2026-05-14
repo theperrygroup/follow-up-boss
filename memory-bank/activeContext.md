@@ -2,6 +2,16 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-14 — Cloudflare deploy: Call QA v2 production)
+
+- **Git at deploy time:** **`e683228`** (`feat(Hephaestus): enhance call audit scoring and response structure`).
+- **D1 remote:** **`npm run migrate:remote`** applied **`0015_call_audits.sql`** and **`0016_call_audits_six_metrics.sql`** (remote had not yet run **`0015`**). Verified **`d1_migrations`** includes **`0016_call_audits_six_metrics`** and **`PRAGMA table_info(call_audits)`** lists **`score_accent_intelligibility`**, **`score_speaking_speed`**, **`score_sentiment`** (no **`accent_*`** columns).
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`9e2fbc0e-a593-47a8-9219-77bc415d00d8`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://7cc47699.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; custom domain **`https://isa-web.theperry.group`**).
+- **Preflight:** **`npm run typecheck`**; API Vitest **`call-audits.test.ts`** + **`call-audit-score.test.ts`** **12** passed; full web **30** via **`cd apps/web && npx vitest run --maxWorkers=2`** (default **`vitest run`** parallelism hit **5s** timeouts on unrelated component tests locally).
+- **Smoke (curl):** **`GET …/healthz`** **200** `{"ok":true}`; **`GET isa-web.theperry.group/api/auth/me`** **401**; **`GET isa-web.theperry.group/`** **200**; **`POST …/api/call-audits/batch`** without cookie **401**.
+- **Manual follow-up:** Log in on **`https://isa-web.theperry.group`**, Live activity → **Audit**, confirm six Likert scores + save (migrated prior audits are **`draft`** until re-scored per **`0016`**).
+
 ## Note (2026-05-14 — Call QA v2, live layout, coaching header)
 
 - **Scoring:** [`packages/shared/src/call-audit-score.ts`](packages/shared/src/call-audit-score.ts) — six Likert metrics, new weights/guardrails/bands (**acceptable** 65–79). **D1:** [`0016_call_audits_six_metrics.sql`](apps/api/migrations/0016_call_audits_six_metrics.sql) rebuilds **`call_audits`** (run **`npm run migrate:remote`** before prod deploy).
