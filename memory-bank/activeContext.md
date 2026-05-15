@@ -2,6 +2,13 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-15 — Coaching by ISA: D1 summaries decoupled from feed)
+
+- **API:** [`GET /api/stats/isa-coaching-summaries`](apps/api/src/routes/stats.ts) + [`isa-coaching-summaries.ts`](apps/api/src/services/isa-coaching-summaries.ts) — completed **`call_audits`** aggregated per ISA over QA lookback **7/14/30** (reference time **`COALESCE(call_called_at, updated_at)`**); Vitest [`isa-coaching-summaries.test.ts`](apps/api/test/isa-coaching-summaries.test.ts).
+- **Web:** [`api.ts`](apps/web/src/lib/api.ts) **`isaCoachingSummaries`** / **`IsaCoachingSummaryApiRow`**; [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) fetches coaching rows from the Worker ( **`auditLookbackDays`** + refresh after **`onAuditSaved`** ) and passes them to **`buildIsaCoachingCardsForRoster`** instead of **`computeCoachingByIsa`**; **`computeAuditHeaderMetrics`** remains feed-scoped. [`CallAuditSummaryHeader.tsx`](apps/web/src/components/CallAuditSummaryHeader.tsx) clarifies per-ISA bars vs Historical tag-event range; empty-state copy references QA lookback. [`TransferPaceChart.tsx`](apps/web/src/components/TransferPaceChart.tsx) — Tooltip **`content`** callback props explicitly typed for **`tsc -b`**. [`LiveFeed.test.tsx`](apps/web/src/components/LiveFeed.test.tsx) mocks **`isaCoachingSummaries`** (**5** tests).
+- **Checks:** **`npm run typecheck`**; **`npm --workspace apps/web run test -- src/components/LiveFeed.test.tsx`** (**5**); **`npm --workspace apps/api run test -- isa-coaching-summaries.test.ts`** (**4**).
+- **Deploy:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`0b40d90f-5fd3-4c44-a196-71a549cbfc47`**; local **`npm ci`** restored a complete **`recharts`** tree before **`npm run build:web`** + **`npm run deploy:web`** → **`https://95ae2025.fub-isa-web.pages.dev`** (custom domain **`https://isa-web.theperry.group`**). Git **`5cd1f01`** (local; commit if/when pushed).
+
 ## Note (2026-05-15 — Live activity: 30s–<90s outbound filter)
 
 - **`GET /api/events/recent`:** optional **`callFilter=outbound_30_90`** — joined outbound duration in **[30, 90)** seconds (`>=` min, `<` max), same **`COALESCE(c_isa.duration_sec, c_any.duration_sec)`** predicate shape as **`callFilter=conversation`**; constants **`RECENT_EVENTS_OUTBOUND_30_90_*`** in [`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts); branch in [`events.ts`](apps/api/src/routes/events.ts). Vitest [`events.test.ts`](apps/api/test/events.test.ts).

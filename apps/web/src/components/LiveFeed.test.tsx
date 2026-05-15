@@ -5,12 +5,14 @@ import userEvent from "@testing-library/user-event";
 const recentEvents = vi.fn();
 const callAuditsBatch = vi.fn();
 const isas = vi.fn();
+const isaCoachingSummaries = vi.fn();
 
 vi.mock("../lib/api.js", () => ({
   api: {
     recentEvents: (...args: unknown[]) => recentEvents(...args),
     callAuditsBatch: (...args: unknown[]) => callAuditsBatch(...args),
     isas: (...args: unknown[]) => isas(...args),
+    isaCoachingSummaries: (...args: unknown[]) => isaCoachingSummaries(...args),
     putCallAudit: vi.fn(),
   },
 }));
@@ -61,7 +63,20 @@ describe("LiveFeed", () => {
     callAuditsBatch.mockResolvedValue({ audits: {}, isaSuspiciousRollups: {} });
     isas.mockReset();
     isas.mockResolvedValue({ rows: [] });
+    isaCoachingSummaries.mockReset();
+    isaCoachingSummaries.mockResolvedValue({ rows: [] });
   });
+
+  it(
+    "fetches ISA coaching summaries for default QA lookback",
+    async () => {
+      render(<LiveFeed />);
+      await waitFor(() => expect(isaCoachingSummaries).toHaveBeenCalledWith({ lookbackDays: 30 }), {
+        timeout: 15_000,
+      });
+    },
+    15_000,
+  );
 
   it(
     "live tab: first fetch omits historical range params",

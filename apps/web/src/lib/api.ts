@@ -54,6 +54,22 @@ export type SuspiciousActivitySummary = {
   recencyWeightedSuspiciousPressureTier30d?: SuspiciousPressureTier | null;
 };
 
+/** Row from `GET /api/stats/isa-coaching-summaries` (matches `IsaCoachingRow` in the SPA). */
+export type IsaCoachingSummaryApiRow = {
+  isaUserId: number;
+  isaLabel: string;
+  completedAuditCount: number;
+  suspiciousFlaggedInView: number;
+  currentQaScore: number;
+  rawAvgFinalScore: number;
+  lowSampleSize: boolean;
+  avgNormQualification: number;
+  avgNormTransitionQuality: number;
+  avgNormAccentIntelligibility: number;
+  avgNormSpeakingSpeed: number;
+  avgNormSentiment: number;
+};
+
 export type RecentEventsCallFilter = "conversation" | "outbound_30_90" | "all";
 
 export type RecentEventsParams = {
@@ -434,6 +450,10 @@ export const api = {
   },
   suspiciousActivitySummary(): Promise<SuspiciousActivitySummary> {
     return get("/api/stats/suspicious-activity-summary");
+  },
+  isaCoachingSummaries(opts: { lookbackDays: number }): Promise<{ rows: IsaCoachingSummaryApiRow[] }> {
+    const sp = new URLSearchParams({ lookbackDays: String(opts.lookbackDays) });
+    return get(`/api/stats/isa-coaching-summaries?${sp.toString()}`);
   },
   reconcileTags(): Promise<{ ok: boolean; result: ReconcileResult }> {
     return request("POST", "/api/admin/reconcile-tags");

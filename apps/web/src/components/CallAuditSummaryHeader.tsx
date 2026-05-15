@@ -256,6 +256,10 @@ export function CallAuditSummaryHeader({
           ) : null}
         </p>
         <p className="w-full text-[9px] text-slate-600">Weighted toward recent calls (7-day half-life on call date).</p>
+        <p className="w-full text-[9px] leading-snug text-slate-600">
+          Per-ISA coaching bars use completed audits for each ISA across the selected QA lookback window above — not
+          the Historical tag-event date range.
+        </p>
         {auditDailyTrend.length > 0 ? (
           <p className="w-full text-[9px] text-slate-500">
             Daily raw avg (recent):{" "}
@@ -269,7 +273,7 @@ export function CallAuditSummaryHeader({
 
       {coachingCards.length === 0 ? (
         <p className="mb-3 text-[11px] text-slate-600">
-          No ISAs in the roster and no audited calls in this filtered view. Add active ISAs under Manage ISAs, or
+          No ISAs in the roster and no completed audits in this QA lookback. Add active ISAs under Manage ISAs, or
           complete all five scored dimensions on a call to see per-ISA coaching summaries.
         </p>
       ) : (

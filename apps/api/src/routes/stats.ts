@@ -47,6 +47,12 @@ import {
   recencyWeightedSuspiciousPressure,
   suspiciousPressureTier,
 } from "@fub-isa/shared/call-audit-recency";
+import {
+  aggregateIsaCoachingSummaries,
+  ISA_COACHING_SUMMARY_SELECT,
+  isoLookbackCutoff,
+  type IsaCoachingAuditDbRow,
+} from "../services/isa-coaching-summaries.js";
 
 export const statsRoute = new Hono<AppContext>();
 const TRANSFER_QA_STATUSES: TransferQaStatus[] = ["pending", "approved", "rejected"];
@@ -735,6 +741,20 @@ statsRoute.get("/suspicious-activity-summary", async (c) => {
     recencyWeightedSuspiciousPressure30d,
     recencyWeightedSuspiciousPressureTier30d,
   });
+});
+
+statsRoute.get("/isa-coaching-summaries", async (c) => {
+  const raw = c.req.query("lookbackDays") ?? "30";
+  const d = Number.parseInt(raw, 10);
+  if (d !== 7 && d !== 14 && d !== 30) {
+    return c.json({ error: "invalid_lookback_days" }, 400);
+  }
+  const lookbackDays = d as 7 | 14 | 30;
+  const nowMs = Date.now();
+  const cut = isoLookbackCutoff(lookbackDays, nowMs);
+  const res = await c.env.DB.prepare(ISA_COACHING_SUMMARY_SELECT).bind(cut).all<IsaCoachingAuditDbRow>();
+  const rows = aggregateIsaCoachingSummaries(res.results ?? [], nowMs);
+  return c.json({ rows });
 });
 
 statsRoute.get("/call-audits/export.csv", async (c) => {

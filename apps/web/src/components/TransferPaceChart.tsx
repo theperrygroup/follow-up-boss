@@ -408,8 +408,13 @@ export function TransferPaceChart({
 
           <Tooltip
             shared={sharedTooltip}
-            content={({ active, payload, label }) =>
-              sharedTooltip ? (
+            content={(props: {
+              active?: boolean;
+              payload?: unknown;
+              label?: string | number;
+            }) => {
+              const { active, payload, label } = props;
+              return sharedTooltip ? (
                 <PaceSharedTooltipContent
                   active={active}
                   label={label}
@@ -430,8 +435,8 @@ export function TransferPaceChart({
                   paceSeries={series}
                   thresholdBandsApplicable={thresholdBandsApplicable}
                 />
-              )
-            }
+              );
+            }}
           />
           {showLegend ? <Legend wrapperStyle={{ fontSize: 11 }} /> : null}
         </ComposedChart>

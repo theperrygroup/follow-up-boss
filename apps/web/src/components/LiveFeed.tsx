@@ -20,13 +20,13 @@ import {
   collectDistinctDays,
   collectDistinctIsaKeys,
   computeAuditHeaderMetrics,
-  computeCoachingByIsa,
   computeDailyRawAvgByDay,
   countRowsByIsaUserId,
   DEFAULT_AUDIT_LIST_FILTER,
   filterRowsByAuditChips,
   type AuditListFilter,
   type AuditLookbackDays,
+  type IsaCoachingRow,
 } from "../lib/callAuditSummary.js";
 import {
   endOfTodayLocal,
@@ -388,6 +388,8 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const [isaSuspiciousRollups, setIsaSuspiciousRollups] = useState<Record<string, IsaSuspiciousRollup>>({});
   const auditDrawerCallIdRef = useRef<number | null>(null);
   const [isaRosterState, setIsaRosterState] = useState<IsaRosterState>({ kind: "pending" });
+  const [isaCoachingRows, setIsaCoachingRows] = useState<IsaCoachingRow[]>([]);
+  const [coachingRefreshNonce, setCoachingRefreshNonce] = useState(0);
 
   useEffect(() => {
     auditDrawerCallIdRef.current = auditDrawerRow?.last_outbound_fub_call_id ?? null;
@@ -425,10 +427,20 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     [filteredDisplayRows, auditsByCallId, auditLookbackDays],
   );
 
-  const coachingByIsa = useMemo(
-    () => computeCoachingByIsa(filteredDisplayRows, auditsByCallId, auditLookbackDays),
-    [filteredDisplayRows, auditsByCallId, auditLookbackDays],
-  );
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .isaCoachingSummaries({ lookbackDays: auditLookbackDays })
+      .then((r) => {
+        if (!cancelled) setIsaCoachingRows(r.rows);
+      })
+      .catch(() => {
+        /* keep prior rows on failure */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [auditLookbackDays, coachingRefreshNonce]);
 
   const auditDailyTrend = useMemo(
     () => computeDailyRawAvgByDay(filteredDisplayRows, auditsByCallId, 14),
@@ -439,9 +451,9 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     () =>
       buildIsaCoachingCardsForRoster(
         isaRosterState.kind === "ready" ? isaRosterState.rows : null,
-        coachingByIsa,
+        isaCoachingRows,
       ),
-    [isaRosterState, coachingByIsa],
+    [isaRosterState, isaCoachingRows],
   );
 
   const leadCountsByIsa = useMemo(() => countRowsByIsaUserId(filteredDisplayRows), [filteredDisplayRows]);
@@ -464,6 +476,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       next.set(a.fubCallId, a);
       return next;
     });
+    setCoachingRefreshNonce((n) => n + 1);
   }, []);
 
   useEffect(() => {

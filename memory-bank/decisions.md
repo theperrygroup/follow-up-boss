@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-15: Coaching by ISA — Worker aggregate decoupled from Live feed rows
+
+**Decided:** Ship **`GET /api/stats/isa-coaching-summaries?lookbackDays=7|14|30`** (same auth as other **`/api/stats/*`**) that reads completed **`call_audits`** with non-null **`audit_subject_isa_user_id`**, filters by **`datetime(COALESCE(call_called_at, updated_at)) >= cutoff`**, and returns per-ISA rows (counts, recency-weighted final score, norm averages, suspicious count in window) from [`apps/api/src/services/isa-coaching-summaries.ts`](apps/api/src/services/isa-coaching-summaries.ts). The Live activity SPA loads coaching cards from **`api.isaCoachingSummaries`** in [`apps/web/src/components/LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) while **`computeAuditHeaderMetrics`** stays tied to **`filteredDisplayRows`** + in-memory audits.
+
+**Reason:** “Coaching by ISA” previously walked only tag-event rows in view, so Historical windows and unloaded tails hid QA that already exists in D1.
+
+**Rejected alternatives:** Client-only widening of **`callAuditsBatch`** (cannot fetch audits for calls absent from the feed cursor).
+
+**Do not suggest:** Re-binding per-ISA coaching bars to **`computeCoachingByIsa(filteredDisplayRows, …)`** without an explicit product decision to make coaching list-scoped again.
+
+---
+
 ### 2026-05-15: Live activity feed — refresh IntersectionObserver after append
 
 **Decided:** In [`apps/web/src/components/LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx), after each **`loadMore`** completes (**`finally`**), schedule **two** **`requestAnimationFrame`** ticks (post-commit), then if **`scrollStateRef.current.canLoadMore`** and the sentinel node exists, call **`unobserve`** then **`observe`** again on the same **`IntersectionObserver`** instance held in **`feedScrollObserverRef`**.
