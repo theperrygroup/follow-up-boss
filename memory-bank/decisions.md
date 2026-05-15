@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-15: Live activity feed — refresh IntersectionObserver after append
+
+**Decided:** In [`apps/web/src/components/LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx), after each **`loadMore`** completes (**`finally`**), schedule **two** **`requestAnimationFrame`** ticks (post-commit), then if **`scrollStateRef.current.canLoadMore`** and the sentinel node exists, call **`unobserve`** then **`observe`** again on the same **`IntersectionObserver`** instance held in **`feedScrollObserverRef`**.
+
+**Reason:** The observer only notifies when intersection **crosses** a threshold. New rows mount **above** the sentinel; if the sentinel **remains** inside the list’s scrollport, no second event fires and pagination stalls until the user jiggles scroll.
+
+**Rejected alternatives:** Replacing **`root`** with **`null`** (viewport) only — would still need the same “still visible” chaining for short lists; switching entirely to scroll listeners — heavier and duplicates geometry.
+
+**Do not suggest:** Removing the re-observe without another explicit “still intersecting” pass after **`tailRows`** updates.
+
+---
+
 ### 2026-05-13: Tailwind CSS v4 — global CSS uses `@import "tailwindcss"` + `@config`
 
 **Decided:** In [`apps/web/src/styles/index.css`](apps/web/src/styles/index.css), use **`@import "tailwindcss";`** (not v3 **`@tailwind base/components/utilities`**, which v4 removed). Load the existing JS theme file explicitly with **`@config "../../tailwind.config.js";`** relative to `src/styles/`. Set **`body { font-family: var(--font-sans); }`** instead of **`theme("fontFamily.sans")`** so the stack resolves against v4’s CSS theme variables.

@@ -496,6 +496,8 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const listRef = useRef<HTMLUListElement | null>(null);
   const sentinelRef = useRef<HTMLLIElement | null>(null);
   const loadingMoreRef = useRef(false);
+  /** Live/historical feed sentinel observer — refreshed after append so IO fires when sentinel stays visible. */
+  const feedScrollObserverRef = useRef<IntersectionObserver | null>(null);
 
   const scrollStateRef = useRef({
     feedTab,
@@ -556,6 +558,18 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     } finally {
       loadingMoreRef.current = false;
       setLoadingMore(false);
+      // IntersectionObserver does not fire again if the sentinel remains intersecting after
+      // new rows mount above it. Re-observe after commit so chained pages load.
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          const io = feedScrollObserverRef.current;
+          const el = sentinelRef.current;
+          if (!io || !el || loadingMoreRef.current) return;
+          if (!scrollStateRef.current.canLoadMore) return;
+          io.unobserve(el);
+          io.observe(el);
+        });
+      });
     }
   }, []);
 
@@ -653,8 +667,10 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       },
       { root, rootMargin: "120px", threshold: 0 },
     );
+    feedScrollObserverRef.current = io;
     io.observe(sentinel);
     return () => {
+      feedScrollObserverRef.current = null;
       io.disconnect();
     };
   }, [loadMore, conversationOnly, pageSize, loading, canLoadMore, feedTab, committedRange]);

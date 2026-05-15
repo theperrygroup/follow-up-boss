@@ -2,6 +2,13 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-15 — Live activity feed: infinite scroll IO refresh)
+
+- **Issue:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) used **`IntersectionObserver`** on the list sentinel; after **`loadMore`** appended rows, the sentinel could **stay** intersecting without a new IO event, so pagination often stalled after one page (Live + Historical).
+- **Fix:** Keep the observer in **`feedScrollObserverRef`**; in **`loadMore`** **`finally`**, after **`loadingMore`** clears, **double `requestAnimationFrame`** then **`unobserve` + `observe`** the sentinel when **`scrollStateRef.current.canLoadMore`** so the observer re-delivers while the sentinel remains visible.
+- **Tests:** [`LiveFeed.test.tsx`](apps/web/src/components/LiveFeed.test.tsx) — **`live tab: chains pagination when sentinel stays intersecting`** with a stub **`IntersectionObserver`** that fires on each **`observe`**. **`npm run typecheck`**; **`npm --workspace apps/web run test -- src/components/LiveFeed.test.tsx`** (**4** passed).
+- **Pages deploy (SPA only):** **`npm run build:web`** + **`npm run deploy:web`** → **`https://8baf1a91.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; custom domain **`https://isa-web.theperry.group`**). Git **`d2bdfdd`** (local; commit if/when pushed).
+
 ## Note (2026-05-13 — Cloudflare deploy: Worker + Pages refresh)
 
 - **Git at deploy time:** **`6ca2725`**.

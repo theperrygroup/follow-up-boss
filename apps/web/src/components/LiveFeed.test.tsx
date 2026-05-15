@@ -33,6 +33,26 @@ vi.mock("./CallAuditDrawer.js", () => ({
 
 import { LiveFeed } from "./LiveFeed.js";
 
+function mkRecentRow(id: number, occurredAt: string) {
+  return {
+    id,
+    tag: "ISA-VIEWED",
+    fub_person_id: 10_000 + id,
+    isa_user_id: 1,
+    occurred_at: occurredAt,
+    isa_name: "Alex",
+    lead_phone: "555",
+    lead_email: null,
+    lead_source: null,
+    lead_url: null,
+    last_outbound_fub_call_id: null,
+    last_outbound_called_at: null,
+    last_outbound_duration_seconds: null,
+    last_outbound_recording_url: null,
+    last_outbound_transcript: null,
+  };
+}
+
 describe("LiveFeed", () => {
   beforeEach(() => {
     recentEvents.mockReset();
@@ -121,6 +141,83 @@ describe("LiveFeed", () => {
       const auditBtn = await screen.findByRole("button", { name: "Audit" }, { timeout: 15_000 });
       await user.click(auditBtn);
       expect(screen.getByTestId("call-audit-drawer")).toBeInTheDocument();
+    },
+    20_000,
+  );
+
+  it(
+    "live tab: chains pagination when sentinel stays intersecting (IO re-observe)",
+    async () => {
+      const OriginalIO = globalThis.IntersectionObserver;
+      globalThis.IntersectionObserver = class MockIO {
+        constructor(private readonly cb: IntersectionObserverCallback) {}
+        readonly root = null;
+        readonly rootMargin = "";
+        readonly thresholds = [0];
+        readonly scrollMargin = "";
+        disconnect(): void {}
+        observe(target: Element): void {
+          queueMicrotask(() => {
+            this.cb(
+              [
+                {
+                  target,
+                  isIntersecting: true,
+                  intersectionRatio: 1,
+                  boundingClientRect: new DOMRect(),
+                  intersectionRect: new DOMRect(),
+                  rootBounds: null,
+                  time: performance.now(),
+                },
+              ],
+              this as unknown as IntersectionObserver,
+            );
+          });
+        }
+        unobserve(): void {}
+        takeRecords(): IntersectionObserverEntry[] {
+          return [];
+        }
+      } as unknown as typeof IntersectionObserver;
+
+      let n = 0;
+      recentEvents.mockImplementation(async () => {
+        n += 1;
+        if (n === 1) {
+          return {
+            rows: [
+              mkRecentRow(10, "2026-05-10T14:00:00.000Z"),
+              mkRecentRow(9, "2026-05-10T13:00:00.000Z"),
+            ],
+            hasMore: true,
+          };
+        }
+        if (n === 2) {
+          return {
+            rows: [mkRecentRow(8, "2026-05-10T12:00:00.000Z")],
+            hasMore: true,
+          };
+        }
+        if (n === 3) {
+          return {
+            rows: [mkRecentRow(7, "2026-05-10T11:00:00.000Z")],
+            hasMore: false,
+          };
+        }
+        return { rows: [], hasMore: false };
+      });
+
+      try {
+        render(<LiveFeed />);
+        await waitFor(() => expect(recentEvents).toHaveBeenCalledTimes(3), { timeout: 15_000 });
+
+        const second = recentEvents.mock.calls[1]?.[0] as Record<string, unknown>;
+        const third = recentEvents.mock.calls[2]?.[0] as Record<string, unknown>;
+        expect(second).toMatchObject({ beforeId: 9, beforeOccurredAt: "2026-05-10T13:00:00.000Z" });
+        expect(third).toMatchObject({ beforeId: 8, beforeOccurredAt: "2026-05-10T12:00:00.000Z" });
+      } finally {
+        globalThis.IntersectionObserver = OriginalIO;
+      }
     },
     20_000,
   );
