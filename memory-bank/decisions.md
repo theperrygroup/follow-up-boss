@@ -23,6 +23,18 @@
 
 ---
 
+### 2026-05-15: `GET /api/events/recent` — `callFilter=outbound_30_90` (30s to under 90s outbound)
+
+**Decided:** Add **`callFilter=outbound_30_90`** (case-insensitive match like **`conversation`**) applying **`COALESCE(c_isa.duration_sec, c_any.duration_sec) >= ? AND < ?`** with **[`RECENT_EVENTS_OUTBOUND_30_90_MIN_SEC`, `RECENT_EVENTS_OUTBOUND_30_90_MAX_SEC`)** = **[30, 90)** in [`apps/api/src/lib/recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts). **`conversation`** remains **[90, 300)**. At most one duration filter per request (**`else if`** in [`apps/api/src/routes/events.ts`](apps/api/src/routes/events.ts)).
+
+**Reason:** Product asked for a Live activity list filter adjacent to the existing 90s–5m band; ranges are disjoint so the SPA uses **mutually exclusive** checkboxes and a single **`callFilter`** query param.
+
+**Rejected alternatives:** Overloading **`callFilter=conversation`** to mean both bands; generic **`minSec`/`maxSec`** query params (wider contract surface without need).
+
+**Do not suggest:** Sending both duration filters in one URL — only one branch applies.
+
+---
+
 ### 2026-05-13: Tailwind CSS v4 — global CSS uses `@import "tailwindcss"` + `@config`
 
 **Decided:** In [`apps/web/src/styles/index.css`](apps/web/src/styles/index.css), use **`@import "tailwindcss";`** (not v3 **`@tailwind base/components/utilities`**, which v4 removed). Load the existing JS theme file explicitly with **`@config "../../tailwind.config.js";`** relative to `src/styles/`. Set **`body { font-family: var(--font-sans); }`** instead of **`theme("fontFamily.sans")`** so the stack resolves against v4’s CSS theme variables.

@@ -18,6 +18,13 @@ export const RECENT_EVENTS_MAX_RANGE_DAYS = 366;
 export const RECENT_EVENTS_CONVERSATION_MIN_SEC = 90;
 export const RECENT_EVENTS_CONVERSATION_MAX_SEC = 300;
 
+/**
+ * Live activity `callFilter=outbound_30_90`: outbound talk time in [min, max) seconds.
+ * Adjacent to {@link RECENT_EVENTS_CONVERSATION_MIN_SEC} at 90 (this band is 30s up to but not including 90s).
+ */
+export const RECENT_EVENTS_OUTBOUND_30_90_MIN_SEC = 30;
+export const RECENT_EVENTS_OUTBOUND_30_90_MAX_SEC = 90;
+
 /** Max characters returned per row for `last_outbound_transcript` (Worker payload safety). */
 export const RECENT_EVENTS_TRANSCRIPT_MAX_CHARS = 48_000;
 

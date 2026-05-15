@@ -6,6 +6,8 @@ import {
   RECENT_EVENTS_CONVERSATION_MAX_SEC,
   RECENT_EVENTS_CONVERSATION_MIN_SEC,
   RECENT_EVENTS_MAX_RANGE_DAYS,
+  RECENT_EVENTS_OUTBOUND_30_90_MAX_SEC,
+  RECENT_EVENTS_OUTBOUND_30_90_MIN_SEC,
   capRecentEventTranscript,
 } from "../lib/recent-events-call-fields.js";
 
@@ -93,6 +95,7 @@ eventsRoute.get("/recent", async (c) => {
 
   const callFilterRaw = (url.searchParams.get("callFilter") ?? "").trim().toLowerCase();
   const conversationFilter = callFilterRaw === "conversation";
+  const outbound30_90Filter = callFilterRaw === "outbound_30_90";
 
   const lookback = `-${RECENT_EVENTS_CALL_LOOKBACK_DAYS} days`;
 
@@ -111,6 +114,14 @@ eventsRoute.get("/recent", async (c) => {
     bindAfterLookback.push(
       RECENT_EVENTS_CONVERSATION_MIN_SEC,
       RECENT_EVENTS_CONVERSATION_MAX_SEC,
+    );
+  } else if (outbound30_90Filter) {
+    whereParts.push(
+      `(${SQL_EFFECTIVE_DURATION} >= ? AND ${SQL_EFFECTIVE_DURATION} < ?)`,
+    );
+    bindAfterLookback.push(
+      RECENT_EVENTS_OUTBOUND_30_90_MIN_SEC,
+      RECENT_EVENTS_OUTBOUND_30_90_MAX_SEC,
     );
   }
 

@@ -11,6 +11,7 @@ import {
   api,
   type CallAuditApiResponse,
   type IsaSuspiciousRollup,
+  type RecentEventsCallFilter,
   type RecentEventsRow,
 } from "../lib/api.js";
 import {
@@ -57,7 +58,8 @@ const HISTORICAL_RANGE_NOTE =
 
 /**
  * Outbound talk-time badge colors (auditor buckets).
- * API `callFilter=conversation` uses **90–300s** only (first orange + green); see
+ * API duration filters: `callFilter=outbound_30_90` for 30s up to (not including) 90s;
+ * `callFilter=conversation` for 90–300s; see `RECENT_EVENTS_OUTBOUND_30_90_*` and
  * `RECENT_EVENTS_CONVERSATION_*` in `apps/api/src/lib/recent-events-call-fields.ts`.
  */
 function formatCallDurationMmSs(totalSeconds: number): string {
@@ -347,6 +349,13 @@ export interface LiveFeedProps {
 
 type FeedTab = "live" | "historical";
 
+function recentEventsCallFilterParam(
+  filter: RecentEventsCallFilter,
+): { callFilter: "conversation" | "outbound_30_90" } | Record<string, never> {
+  if (filter === "all") return {};
+  return { callFilter: filter };
+}
+
 type IsaRosterState =
   | { kind: "pending" }
   | { kind: "ready"; rows: IsaRow[] }
@@ -367,7 +376,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const [tailRows, setTailRows] = useState<RecentEventsRow[]>([]);
   const [page0HasMore, setPage0HasMore] = useState(false);
   const [lastAppendHasMore, setLastAppendHasMore] = useState(false);
-  const [conversationOnly, setConversationOnly] = useState(false);
+  const [durationCallFilter, setDurationCallFilter] = useState<RecentEventsCallFilter>("all");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -503,7 +512,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     feedTab,
     canLoadMore,
     displayRows,
-    conversationOnly,
+    durationCallFilter,
     pageSize,
     historicalRange: committedRange,
   });
@@ -511,7 +520,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     feedTab,
     canLoadMore,
     displayRows,
-    conversationOnly,
+    durationCallFilter,
     pageSize,
     historicalRange: committedRange,
   };
@@ -521,7 +530,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     const {
       canLoadMore: more,
       displayRows: rows,
-      conversationOnly: conv,
+      durationCallFilter: durationFilter,
       pageSize: ps,
       feedTab: tab,
       historicalRange,
@@ -538,7 +547,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
         limit: ps,
         beforeOccurredAt: last.occurred_at,
         beforeId: last.id,
-        ...(conv ? { callFilter: "conversation" as const } : {}),
+        ...recentEventsCallFilterParam(durationFilter),
         ...(tab === "historical" && historicalRange != null
           ? {
               fromOccurredAt: historicalRange.fromIso,
@@ -585,7 +594,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       try {
         const r = await api.recentEvents({
           limit: pageSize,
-          ...(conversationOnly ? { callFilter: "conversation" as const } : {}),
+          ...recentEventsCallFilterParam(durationCallFilter),
         });
         if (!cancelled) {
           setHeadRows(r.rows);
@@ -610,7 +619,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [feedTab, pageSize, conversationOnly]);
+  }, [feedTab, pageSize, durationCallFilter]);
 
   useEffect(() => {
     if (feedTab !== "historical") return;
@@ -633,7 +642,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
           limit: pageSize,
           fromOccurredAt: committedRange.fromIso,
           toOccurredAt: committedRange.toIso,
-          ...(conversationOnly ? { callFilter: "conversation" as const } : {}),
+          ...recentEventsCallFilterParam(durationCallFilter),
         });
         if (!cancelled) {
           setHeadRows(r.rows);
@@ -650,7 +659,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     return () => {
       cancelled = true;
     };
-  }, [feedTab, committedRange, pageSize, conversationOnly]);
+  }, [feedTab, committedRange, pageSize, durationCallFilter]);
 
   useEffect(() => {
     const root = listRef.current;
@@ -673,7 +682,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       feedScrollObserverRef.current = null;
       io.disconnect();
     };
-  }, [loadMore, conversationOnly, pageSize, loading, canLoadMore, feedTab, committedRange]);
+  }, [loadMore, durationCallFilter, pageSize, loading, canLoadMore, feedTab, committedRange]);
 
   const applyHistoricalPreset = (build: () => { fromIso: string; toIso: string }) => {
     const { fromIso, toIso } = build();
@@ -841,18 +850,37 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
           </div>
         ) : null}
 
-        <div className="flex shrink-0 flex-col items-stretch gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
-            <input
-              type="checkbox"
-              className="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
-              checked={conversationOnly}
-              onChange={(e) => setConversationOnly(e.target.checked)}
-            />
-            <span title="Outbound calls between 90 seconds and 5 minutes (latest dial in the 14d window)">
-              90s–5 min outbound only
-            </span>
-          </label>
+        <div className="flex shrink-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
+              <input
+                type="checkbox"
+                className="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
+                checked={durationCallFilter === "outbound_30_90"}
+                onChange={(e) => {
+                  if (e.target.checked) setDurationCallFilter("outbound_30_90");
+                  else setDurationCallFilter("all");
+                }}
+              />
+              <span title="Outbound calls from 30 seconds up to but not including 90 seconds (latest dial in the 14d window)">
+                30s–{"<"}90s outbound only
+              </span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-400">
+              <input
+                type="checkbox"
+                className="rounded border-slate-600 bg-slate-900 text-sky-500 focus:ring-sky-500/40"
+                checked={durationCallFilter === "conversation"}
+                onChange={(e) => {
+                  if (e.target.checked) setDurationCallFilter("conversation");
+                  else setDurationCallFilter("all");
+                }}
+              />
+              <span title="Outbound calls between 90 seconds and 5 minutes (latest dial in the 14d window)">
+                90s–5 min outbound only
+              </span>
+            </label>
+          </div>
           {feedTab === "live" ? (
             <span className="flex items-center gap-2 text-xs text-slate-500">
               <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-400" />

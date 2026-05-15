@@ -2,6 +2,13 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-15 — Live activity: 30s–<90s outbound filter)
+
+- **`GET /api/events/recent`:** optional **`callFilter=outbound_30_90`** — joined outbound duration in **[30, 90)** seconds (`>=` min, `<` max), same **`COALESCE(c_isa.duration_sec, c_any.duration_sec)`** predicate shape as **`callFilter=conversation`**; constants **`RECENT_EVENTS_OUTBOUND_30_90_*`** in [`recent-events-call-fields.ts`](apps/api/src/lib/recent-events-call-fields.ts); branch in [`events.ts`](apps/api/src/routes/events.ts). Vitest [`events.test.ts`](apps/api/test/events.test.ts).
+- **Web:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) — **`durationCallFilter`** state (**`all` | `conversation` | `outbound_30_90`**) with two **mutually exclusive** checkboxes (**30s–<90s** and **90s–5 min**); [`api.ts`](apps/web/src/lib/api.ts) **`RecentEventsCallFilter`** + **`buildRecentEventsQuery`**.
+- **Checks:** **`npm --workspace apps/api run typecheck`**; **`npm --workspace apps/api run test -- events.test.ts`** (**25** passed); **`npm --workspace apps/web run test -- src/components/LiveFeed.test.tsx`** (**4** passed).
+- **Deploy:** requires **`npm run deploy:api`** (Worker) for production; SPA-only deploy would not apply the new query handling.
+
 ## Note (2026-05-15 — Live activity feed: infinite scroll IO refresh)
 
 - **Issue:** [`LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) used **`IntersectionObserver`** on the list sentinel; after **`loadMore`** appended rows, the sentinel could **stay** intersecting without a new IO event, so pagination often stalled after one page (Live + Historical).

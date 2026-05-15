@@ -3,6 +3,8 @@ import type { Env } from "../src/env.js";
 import {
   RECENT_EVENTS_CONVERSATION_MAX_SEC,
   RECENT_EVENTS_CONVERSATION_MIN_SEC,
+  RECENT_EVENTS_OUTBOUND_30_90_MAX_SEC,
+  RECENT_EVENTS_OUTBOUND_30_90_MIN_SEC,
   RECENT_EVENTS_TRANSCRIPT_MAX_CHARS,
   capRecentEventTranscript,
 } from "../src/lib/recent-events-call-fields.js";
@@ -206,6 +208,22 @@ describe("GET /api/events/recent", () => {
     ]);
   });
 
+  it("adds outbound 30–90s duration filter and binds when callFilter=outbound_30_90", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request("http://local/recent?limit=10&callFilter=outbound_30_90", {}, env);
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).toMatch(/COALESCE\(c_isa\.duration_sec, c_any\.duration_sec\) >= \?/i);
+    expect(q?.sql).toMatch(/COALESCE\(c_isa\.duration_sec, c_any\.duration_sec\) < \?/i);
+    expect(q?.params).toEqual([
+      ...tailBind,
+      RECENT_EVENTS_OUTBOUND_30_90_MIN_SEC,
+      RECENT_EVENTS_OUTBOUND_30_90_MAX_SEC,
+      11,
+    ]);
+  });
+
   it("ignores unknown callFilter values", async () => {
     const { env, queries } = makeEnv([]);
 
@@ -303,6 +321,29 @@ describe("GET /api/events/recent", () => {
       rangeTo,
       RECENT_EVENTS_CONVERSATION_MIN_SEC,
       RECENT_EVENTS_CONVERSATION_MAX_SEC,
+      "2026-05-01T00:00:00.000Z",
+      "2026-05-01T00:00:00.000Z",
+      42,
+      11,
+    ]);
+  });
+
+  it("binds range before outbound_30_90 filter and cursor", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request(
+      `http://local/recent?limit=10&fromOccurredAt=${encodeURIComponent(rangeFrom)}&toOccurredAt=${encodeURIComponent(rangeTo)}&callFilter=outbound_30_90&beforeOccurredAt=2026-05-01T00:00:00.000Z&beforeId=42`,
+      {},
+      env,
+    );
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.params).toEqual([
+      ...tailBind,
+      rangeFrom,
+      rangeTo,
+      RECENT_EVENTS_OUTBOUND_30_90_MIN_SEC,
+      RECENT_EVENTS_OUTBOUND_30_90_MAX_SEC,
       "2026-05-01T00:00:00.000Z",
       "2026-05-01T00:00:00.000Z",
       42,

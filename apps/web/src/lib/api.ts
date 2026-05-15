@@ -54,7 +54,7 @@ export type SuspiciousActivitySummary = {
   recencyWeightedSuspiciousPressureTier30d?: SuspiciousPressureTier | null;
 };
 
-export type RecentEventsCallFilter = "conversation" | "all";
+export type RecentEventsCallFilter = "conversation" | "outbound_30_90" | "all";
 
 export type RecentEventsParams = {
   limit?: number;
@@ -170,6 +170,8 @@ function buildRecentEventsQuery(params: RecentEventsParams): string {
   }
   if (params.callFilter === "conversation") {
     qs.set("callFilter", "conversation");
+  } else if (params.callFilter === "outbound_30_90") {
+    qs.set("callFilter", "outbound_30_90");
   }
   if (params.fromOccurredAt != null && params.fromOccurredAt.length > 0) {
     qs.set("fromOccurredAt", params.fromOccurredAt);
