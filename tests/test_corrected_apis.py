@@ -1,4 +1,23 @@
+"""Hephaestus Python module documentation.
+
+@file tests/test_corrected_apis.py
+@purpose Hephaestus follow-up-boss package or pytest module — see docstrings on public APIs.
+@connections Follow Up Boss REST API, tests mirroring this module
+@owner Python SDK / Hephaestus
+@last-reviewed 2026-05-15
+"""
+
 #!/usr/bin/env python3
+
+"""Hephaestus Python module documentation.
+
+@file tests/test_corrected_apis.py
+@purpose Hephaestus follow-up-boss package or pytest module — see docstrings on public APIs.
+@connections Follow Up Boss REST API, tests mirroring this module
+@owner Python SDK / Hephaestus
+@last-reviewed 2026-05-15
+"""
+
 """
 Test script to validate corrected API calls based on discovered method signatures.
 """

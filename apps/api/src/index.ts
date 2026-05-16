@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/src/index.ts
+ * @purpose Cloudflare Worker entry: Hono app wiring `/api/*`, `/webhooks/*`, cron, health, and middleware.
+ * @connections apps/api/src/routes/*, apps/api/src/webhooks/*, apps/api/src/cron/*, wrangler.toml routes
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
 import { Hono } from "hono";
 import type { AppContext, Env } from "./env.js";
 import { corsMiddleware } from "./lib/cors.js";

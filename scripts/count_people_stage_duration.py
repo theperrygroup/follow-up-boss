@@ -1,3 +1,12 @@
+"""Hephaestus ad-hoc script.
+
+@file scripts/count_people_stage_duration.py
+@purpose One-off or research script; not part of published wheel surface.
+@connections Follow Up Boss API as used in-script
+@owner Python SDK / scripts
+@last-reviewed 2026-05-15
+"""
+
 """
 Ad-hoc: count people in a given lead stage whose *time in current stage* lies in
 (days_min, days_max) with strict inequality (default 14 < days < 180).

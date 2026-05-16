@@ -1,6 +1,12 @@
 """
 Tests for EnhancedPeople class including advanced extraction methods,
 pond filtering, progress tracking, verification, and export functionality.
+
+@file tests/test_enhanced_people.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import csv

@@ -1,5 +1,11 @@
 """
 Unit tests for listing people by Smart List ID with cursor pagination.
+
+@file tests/test_people_list_by_list_id.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 from typing import Any, Dict, List

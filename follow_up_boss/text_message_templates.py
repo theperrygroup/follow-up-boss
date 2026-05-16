@@ -1,5 +1,11 @@
 """
 API bindings for Follow Up Boss Text Message Templates endpoints.
+
+@file follow_up_boss/text_message_templates.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging

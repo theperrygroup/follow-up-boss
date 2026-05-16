@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/test/leaderboard-zero-fill.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (leaderboard-zero-fill.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Regression test for the ISA leaderboard's zero-fill behavior introduced
  * by the 2026-04-27 validity fix. The endpoint must return one row per
  * curated active ISA (`isas.active = 1`) — even ISAs with no first-occurrence

@@ -1,4 +1,23 @@
+"""Hephaestus Python module documentation.
+
+@file tests/test_targeted_data_creation.py
+@purpose Hephaestus follow-up-boss package or pytest module — see docstrings on public APIs.
+@connections Follow Up Boss REST API, tests mirroring this module
+@owner Python SDK / Hephaestus
+@last-reviewed 2026-05-15
+"""
+
 #!/usr/bin/env python3
+
+"""Hephaestus Python module documentation.
+
+@file tests/test_targeted_data_creation.py
+@purpose Hephaestus follow-up-boss package or pytest module — see docstrings on public APIs.
+@connections Follow Up Boss REST API, tests mirroring this module
+@owner Python SDK / Hephaestus
+@last-reviewed 2026-05-15
+"""
+
 """
 Targeted validation script to test data creation endpoints with correct method signatures.
 This script validates that key POST endpoints can successfully create data in Follow Up Boss.

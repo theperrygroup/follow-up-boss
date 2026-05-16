@@ -1,4 +1,12 @@
 /**
+ * @file packages/shared/src/tags.ts
+ * @purpose Canonical ISA tag strings, aliases for FUB queries, and normalization helpers for tag_state_json.
+ * @connections apps/api webhooks and reconcile, apps/web KPIs, packages/shared/types.ts
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Canonical Follow Up Boss ISA tag strings. Hyphenated workflow / completion
  * tags use ALL CAPS after the `ISA-` prefix; live transfer outcome tags use
  * underscores (FUB convention).

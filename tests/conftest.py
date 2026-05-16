@@ -1,5 +1,11 @@
 """
 Pytest configuration file.
+
+@file tests/conftest.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 # AUD-016 — urllib3 v2 warns on macOS LibreSSL; pytest.ini filterwarnings cannot catch

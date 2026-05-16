@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0018_call_audits_transition_quality.sql
+-- @purpose D1 schema migration 0018 — call audits transition quality.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- Transition Quality replaces separate Handoff + Transfer scored dimensions.
 -- Legacy columns score_handoff / score_transfer retained for forensics.
 

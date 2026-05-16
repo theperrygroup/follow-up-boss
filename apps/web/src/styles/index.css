@@ -2,6 +2,13 @@
 
 @config "../../tailwind.config.js";
 
+/* @file apps/web/src/styles/index.css
+ * @purpose Global SPA shell: Tailwind v4 import, theme config bridge, full-height layout, body chrome.
+ * @connections tailwind.config.js, postcss.config.js, apps/web/index.html
+ * @owner ISA Dashboard / Cloudflare Pages
+ * @last-reviewed 2026-05-15
+ */
+
 html,
 body,
 #root {

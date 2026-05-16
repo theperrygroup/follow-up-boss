@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0014_speed_leads_fub_created.sql
+-- @purpose D1 schema migration 0014 — speed leads fub created.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- Speed to lead: true FUB person creation time + smart-list membership snapshot.
 
 PRAGMA foreign_keys = ON;

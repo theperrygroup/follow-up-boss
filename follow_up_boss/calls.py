@@ -30,6 +30,12 @@ Usage:
         
         # List calls for a person
         person_calls = calls.list_calls(person_id=12345)
+
+@file follow_up_boss/calls.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging

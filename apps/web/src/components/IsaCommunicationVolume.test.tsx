@@ -1,3 +1,11 @@
+/**
+ * @file apps/web/src/components/IsaCommunicationVolume.test.tsx
+ * @purpose Hephaestus ISA dashboard SPA module — UI, hooks, or tests colocated with components.
+ * @connections apps/web/src/lib/api.ts, apps/api Worker routes, @fub-isa/shared
+ * @owner ISA Dashboard / Cloudflare Pages
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import type { CommunicationVolumeResponse } from "@fub-isa/shared/types";
@@ -12,6 +20,10 @@ vi.mock("../lib/api.js", () => ({
 
 vi.mock("../lib/errors.js", () => ({
   getErrorMessage: (e: unknown) => (e instanceof Error ? e.message : String(e)),
+}));
+
+vi.mock("./PlainInfoTooltip.js", () => ({
+  PlainInfoTooltip: ({ label }: { label: string }) => <span data-testid="plain-info-tooltip">{label}</span>,
 }));
 
 import { IsaCommunicationVolume } from "./IsaCommunicationVolume.js";
@@ -80,6 +92,10 @@ describe("IsaCommunicationVolume", () => {
       expect(screen.getByText("ISA Communication Volume")).toBeInTheDocument();
     });
 
+    expect(screen.getByTestId("plain-info-tooltip")).toHaveTextContent(
+      "About communication volume stars",
+    );
+
     await waitFor(() => {
       expect(screen.getAllByText("Calls").length).toBeGreaterThan(0);
       expect(screen.getAllByText("Emails").length).toBeGreaterThan(0);
@@ -135,5 +151,38 @@ describe("IsaCommunicationVolume", () => {
       expect(screen.getByText("stats unavailable")).toBeInTheDocument();
     });
     expect(screen.getByText(/Click the header to show per-ISA radial gauges/)).toBeInTheDocument();
+  });
+
+  it("shows a calls star with day-specific title when one ISA leads calls among two", async () => {
+    communicationVolume.mockResolvedValue(
+      makeVolumeResponse({
+        rows: [
+          {
+            isa_user_id: 42,
+            isa_name: "Leader ISA",
+            calls_made: 10,
+            emails_sent: 1,
+            sms_sent: 1,
+          },
+          {
+            isa_user_id: 99,
+            isa_name: "Other ISA",
+            calls_made: 5,
+            emails_sent: 1,
+            sms_sent: 1,
+          },
+        ],
+      }),
+    );
+
+    render(<IsaCommunicationVolume toIso="2026-05-01T18:00:00.000Z" isaIds={[]} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Leader ISA")).toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByTitle("#1 on calls for the selected day among ISAs shown here. Ties share #1."),
+    ).toBeInTheDocument();
   });
 });

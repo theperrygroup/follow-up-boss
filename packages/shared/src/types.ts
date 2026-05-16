@@ -1,13 +1,25 @@
+/**
+ * @file packages/shared/src/types.ts
+ * @purpose Shared TypeScript contracts for D1-shaped rows, stats API payloads, and dashboard UI so Worker and SPA stay aligned.
+ * @connections apps/api routes and services, apps/web/src/lib/api.ts, packages/shared/*.ts
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
 import type { IsaTag } from "./tags.js";
 import type { PaceChartMetric } from "./pace-metric.js";
 
+/** Re-export from `./pace-metric.js` — pace chart metric key for pace API + UI. */
 export type { PaceChartMetric };
-
 export type Granularity = "hour" | "day";
 
+/** `transfer_events.status` lifecycle from monitoring through resolution or staleness. */
 export type TransferStatus = "monitoring" | "resolved" | "stale";
+
+/** Manager QA gate on a resolved transfer row (`transfer_events.qa_status`). */
 export type TransferQaStatus = "pending" | "approved" | "rejected";
 
+/** D1 `isas` row mirror of an ISA sub-user in Follow Up Boss. */
 export interface IsaRow {
   fub_user_id: number;
   name: string | null;
@@ -16,6 +28,7 @@ export interface IsaRow {
   created_at: string;
 }
 
+/** D1 `leads` row keyed by FUB person id; assignment + tag_state_json live here. */
 export interface LeadRow {
   fub_person_id: number;
   phone: string | null;
@@ -27,6 +40,7 @@ export interface LeadRow {
   updated_at: string;
 }
 
+/** D1 `tag_events` append-only audit of canonical ISA tag applications. */
 export interface TagEventRow {
   id: number;
   tag: IsaTag;
@@ -36,6 +50,7 @@ export interface TagEventRow {
   raw_json: string;
 }
 
+/** D1 `transfer_events` row representing a live transfer handoff attempt and QA state. */
 export interface TransferEventRow {
   id: number;
   fub_person_id: number;
@@ -50,6 +65,7 @@ export interface TransferEventRow {
   qa_status_at: string | null;
 }
 
+/** D1 `calls` row (FUB call id) used for duration filters, recordings, and work-back latency. */
 export interface CallRow {
   fub_call_id: number;
   fub_person_id: number;
@@ -62,6 +78,7 @@ export interface CallRow {
   raw_json: string;
 }
 
+/** One ISA-attributed count inside a pace or stats bucket key. */
 export interface TransferStatBucket {
   bucket: string;
   isa_user_id: number | null;
@@ -149,6 +166,7 @@ export interface PaceResponse {
  */
 export type TrendDirection = "up" | "down" | "flat";
 
+/** One ISA row for `/api/stats/leaderboard` with tag counts, daily pace, and sparkline samples. */
 export interface LeaderboardRow {
   isa_user_id: number;
   isa_name: string | null;
@@ -249,6 +267,7 @@ export interface ReceivingAgentLeaderboardDiagnostics {
   totalAttributedTransfers: number;
 }
 
+/** `/api/stats/leaderboard` envelope: ISA rows plus optional receiving-agent leaderboard and diagnostics. */
 export interface LeaderboardResponse {
   from: string;
   to: string;
@@ -257,6 +276,7 @@ export interface LeaderboardResponse {
   agent_leaderboard_diagnostics?: ReceivingAgentLeaderboardDiagnostics;
 }
 
+/** `/api/stats/summary` KPI strip totals for the selected date range. */
 export interface KpiSummary {
   from: string;
   to: string;
@@ -281,6 +301,7 @@ export interface IsaOutcomesByIsa {
   live_to_handoff_ratio: number | null;
 }
 
+/** Outcome firsts grouped by FUB lead `source` string for manager drill-downs. */
 export interface IsaOutcomesBySource {
   source: string | null;
   live_transfer_firsts: number;
@@ -288,6 +309,7 @@ export interface IsaOutcomesBySource {
   live_to_handoff_ratio: number | null;
 }
 
+/** Handoff firsts attributed to FUB assignee proxy when receiving-agent id is unknown. */
 export interface IsaOutcomesByAssignedUserProxy {
   last_seen_assigned_user_id: number | null;
   name: string | null;
@@ -296,6 +318,7 @@ export interface IsaOutcomesByAssignedUserProxy {
   is_proxy: true;
 }
 
+/** `/api/stats/isa-outcomes` cohort breakdown (internal + validation embedding). */
 export interface IsaOutcomesResponse {
   from: string;
   to: string;
@@ -358,24 +381,6 @@ export interface TransferEventsBackfillResult {
 }
 
 /**
- * Reconciliation between ISA-generated transfers (`ISA_TRANSFER_SUCCESSFUL`
- * first-occurrence row in `tag_event_log`) and Agent-received transfers (resolved
- * `transfer_events` rows). The two sources never quite line up because:
- *   - some tag events fire before the matching `transfer_events` row is
- *     monitored to `resolved` (still in flight);
- *   - some tag events have no `transfer_events` row at all (pre-webhook
- *     historical rows; user manually applied the tag without a real
- *     transfer);
- *   - some `transfer_events` resolved rows have no matching tag in the
- *     same window (assigned-out transfer landed but the ISA forgot to
- *     tag, or vice versa).
- *
- * The `/api/stats/reconciliation` route returns this object so the
- * Agent leaderboard footer can show "Generated 42 / Received 38, 3 in
- * monitoring + 1 untagged" and the validation panel can flag the
- * underlying root cause.
- */
-/**
  * Hourly heatmap response. Rows are ISAs (sorted by total
  * descending), each carrying 24 hour-of-day cells. Each cell has a
  * raw count plus an OLS slope and direction over the range's
@@ -392,6 +397,7 @@ export interface HeatmapCell {
   trend_direction: TrendDirection | null;
 }
 
+/** One ISA row in `/api/stats/hourly-heatmap` with 24 hour-of-day cells. */
 export interface HeatmapRow {
   isa_user_id: number;
   isa_name: string | null;
@@ -416,6 +422,7 @@ export type HeatmapMetric =
   | "handoff"
   | "touches";
 
+/** `/api/stats/hourly-heatmap` response: metric selector + per-ISA hour grid + threshold echo. */
 export interface HourlyHeatmapResponse {
   from: string;
   to: string;
@@ -434,10 +441,13 @@ export interface HourlyHeatmapResponse {
  * per-person with a strict monotonicity invariant: `count[N+1] <= count[N]`
  * (a violation surfaces in the warnings panel).
  */
+/** Cohort slice: live vs handoff vs both after deduplication. */
 export type FunnelEntryKind = "live" | "handoff" | "both";
 
+/** Catalog row mapping status for a funnel stage definition. */
 export type FunnelStageStatus = "verified" | "unmapped" | "pending";
 
+/** Per-ISA counts inside a single funnel stage row. */
 export interface FunnelByIsaSegment {
   isa_user_id: number;
   isa_name: string | null;
@@ -446,6 +456,7 @@ export interface FunnelByIsaSegment {
   count_handoff: number;
 }
 
+/** One row in the ordered funnel ladder with rates and per-ISA breakdown. */
 export interface FunnelStage {
   ord: number;
   key: string;
@@ -461,6 +472,7 @@ export interface FunnelStage {
   byIsa: FunnelByIsaSegment[];
 }
 
+/** `/api/stats/transfer-handoff-funnel` primary JSON: cohort, stages, and dedup echo. */
 export interface TransferHandoffFunnelResponse {
   from: string;
   to: string;
@@ -478,6 +490,7 @@ export interface TransferHandoffFunnelResponse {
   isas: Array<{ isa_user_id: number; isa_name: string | null; total: number }>;
 }
 
+/** One person in a funnel stage drill-down cohort listing. */
 export interface FunnelCohortPerson {
   fub_person_id: number;
   isa_user_id: number | null;
@@ -488,6 +501,7 @@ export interface FunnelCohortPerson {
   current_lead_stage: string | null;
 }
 
+/** `/api/stats/transfer-handoff-funnel/cohort` (or equivalent) stage slice response. */
 export interface FunnelCohortResponse {
   from: string;
   to: string;
@@ -495,6 +509,7 @@ export interface FunnelCohortResponse {
   rows: FunnelCohortPerson[];
 }
 
+/** Machine-readable funnel warning category for UI badges and modals. */
 export type FunnelWarningKind =
   | "unmapped_pipeline_stage"
   | "unmapped_lead_stage"
@@ -505,6 +520,7 @@ export type FunnelWarningKind =
   | "commission_without_close"
   | "close_without_in_contract";
 
+/** One funnel integrity or mapping warning surfaced to managers. */
 export interface FunnelWarning {
   kind: FunnelWarningKind;
   count: number;
@@ -513,6 +529,7 @@ export interface FunnelWarning {
   detail: string;
 }
 
+/** `/api/stats/funnel-warnings` envelope listing integrity issues for the cohort window. */
 export interface FunnelWarningsResponse {
   from: string;
   to: string;
@@ -569,13 +586,30 @@ export interface HandoffAgentWorkbackAgentRollupRow {
   median_sec_to_appointment: number | null;
 }
 
+/** Data-quality and attribution mix for Agent work-back (schema v3+). */
+export interface HandoffAgentWorkbackDiagnostics {
+  receiving_tier_cohort: {
+    confirmed: number;
+    snapshot: number;
+    inferred: number;
+    unresolved: number;
+  };
+  /** Cohort members whose funnel ladder marks stage 2 (received) true. */
+  funnel_stage2_received_count: number;
+  /** Interpolation used for `p90_seconds_to_first_outbound` (PERCENTILE.INC-style on sorted seconds). */
+  percentile_interpolation: "linear_inclusive";
+}
+
 /**
  * SLA + engagement work-back for the transfer + handoff cohort (see
  * `GET /api/stats/handoff-agent-workback`). `schema_version` 2 adds scoring,
  * activity-window comms volume, funnel outcome buckets, and slippage medians.
+ * `schema_version` 3 aligns funnel stage-2 “received” with tiered receiving-agent
+ * resolution, adds diagnostics, linear p90, and an explicit activity-window median
+ * for first outbound.
  */
 export interface HandoffAgentWorkbackResponse {
-  schema_version?: 1 | 2;
+  schema_version?: 1 | 2 | 3;
   scoring_model_version?: string;
   /** Weights used for `engagement_score_*` (EngagementScore v1). */
   scoring_weights?: Record<string, number>;
@@ -589,6 +623,15 @@ export interface HandoffAgentWorkbackResponse {
   min_call_duration_seconds: number;
   /** Among leads with ≥1 outbound call after entry (any delay). */
   median_seconds_to_first_outbound: number | null;
+  /**
+   * Among leads whose first outbound falls inside the engagement activity window
+   * (N days from settings). Null when no such lead.
+   */
+  median_seconds_to_first_outbound_in_activity_window?: number | null;
+  /**
+   * 90th percentile seconds to first outbound (any delay), linear interpolation
+   * on sorted samples (`percentile_interpolation` in `workback_diagnostics`).
+   */
   p90_seconds_to_first_outbound: number | null;
   with_outbound_within_24h: number;
   with_outbound_within_168h: number;
@@ -616,8 +659,10 @@ export interface HandoffAgentWorkbackResponse {
   median_hours_to_first_outbound?: number | null;
   median_hours_to_qualifying?: number | null;
   median_hours_to_appointment?: number | null;
+  workback_diagnostics?: HandoffAgentWorkbackDiagnostics;
 }
 
+/** `/api/stats/transfer-handoff-funnel/diagnostics` — ingestion counts, map coverage, webhook freshness. */
 export interface TransferHandoffFunnelDiagnostics {
   from: string;
   to: string;
@@ -652,6 +697,24 @@ export interface TransferHandoffFunnelDiagnostics {
   };
 }
 
+/**
+ * Reconciliation between ISA-generated transfers (`ISA_TRANSFER_SUCCESSFUL`
+ * first-occurrence row in `tag_event_log`) and Agent-received transfers (resolved
+ * `transfer_events` rows). The two sources never quite line up because:
+ *   - some tag events fire before the matching `transfer_events` row is
+ *     monitored to `resolved` (still in flight);
+ *   - some tag events have no `transfer_events` row at all (pre-webhook
+ *     historical rows; user manually applied the tag without a real
+ *     transfer);
+ *   - some `transfer_events` resolved rows have no matching tag in the
+ *     same window (assigned-out transfer landed but the ISA forgot to
+ *     tag, or vice versa).
+ *
+ * The `/api/stats/reconciliation` route returns this object so the
+ * Agent leaderboard footer can show "Generated 42 / Received 38, 3 in
+ * monitoring + 1 untagged" and the validation panel can flag the
+ * underlying root cause.
+ */
 export interface TransferReconciliation {
   from: string;
   to: string;
@@ -703,16 +766,19 @@ export interface ValidationFinding {
   caveats: string[];
 }
 
+/** Human-readable conflict row from validation `conflict_log`. */
 export interface ValidationConflict {
   conflict: string;
   resolution: string;
 }
 
+/** Snapshot metric for handoff vs transfer_event alignment inside validation. */
 export interface TagIntegritySnapshot {
   /** First-occurrence `ISA-HANDOFF` in range, but a `transfer_events` row exists in the same window. */
   handoff_with_transfer_event_conflicts: number;
 }
 
+/** `/api/stats/validation` full payload for the dashboard validation panel. */
 export interface ValidationReport {
   generated_at: string;
   settings: {
@@ -732,6 +798,7 @@ export interface ValidationReport {
   isa_outcomes: IsaOutcomesResponse;
 }
 
+/** Transfer event + nested lead/call context for transfer detail modals (when exposed). */
 export interface TransferEventDetail {
   id: number;
   fub_person_id: number;
@@ -771,6 +838,7 @@ export interface QaSummaryIsaRow {
   total: number;
 }
 
+/** `/api/stats/qa-summary` roll-up of transfer QA states by status and per ISA. */
 export interface QaSummaryResponse {
   from: string;
   to: string;
@@ -781,6 +849,7 @@ export interface QaSummaryResponse {
   by_isa: QaSummaryIsaRow[];
 }
 
+/** Day vs week window selector for communication volume arcs. */
 export type CommunicationVolumePeriod = "day" | "week";
 
 /** `GET /api/stats/communication-volume` — counts end-anchored on dashboard range (`to`), not full `[from,to]` span. */
@@ -791,6 +860,7 @@ export interface CommunicationVolumeWindow {
   anchorDayKey: string;
 }
 
+/** One ISA row in `/api/stats/communication-volume` with call/email/SMS counts in the anchored window. */
 export interface CommunicationVolumeRow {
   isa_user_id: number;
   isa_name: string | null;
@@ -799,6 +869,7 @@ export interface CommunicationVolumeRow {
   sms_sent: number;
 }
 
+/** `/api/stats/communication-volume` envelope: window metadata, rows, and arc targets. */
 export interface CommunicationVolumeResponse {
   window: CommunicationVolumeWindow;
   period: CommunicationVolumePeriod;

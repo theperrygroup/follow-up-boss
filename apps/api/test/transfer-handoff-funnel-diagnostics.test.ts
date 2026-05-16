@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/transfer-handoff-funnel-diagnostics.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (transfer-handoff-funnel-diagnostics.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import { computeTransferHandoffFunnelDiagnostics } from "../src/services/transfer-handoff-funnel-diagnostics.js";
 import { TRANSFER_HANDOFF_FUNNEL_COHORT_RULE } from "../src/services/transfer-handoff-funnel.js";

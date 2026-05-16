@@ -1,4 +1,12 @@
 /**
+ * @file packages/shared/src/call-audit-recency.ts
+ * @purpose Half-life recency weights for aggregating multiple call audits without overstating stale calls.
+ * @connections apps/api isa-coaching-summaries, apps/web coaching headers, call-audit-score.ts
+ * @owner ISA Dashboard / Call QA
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Recency weighting for multi-call QA aggregates (not single-call scores).
  * Half-life 7d, floor 0.03 per spec.
  */

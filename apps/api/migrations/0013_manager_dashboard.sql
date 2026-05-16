@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0013_manager_dashboard.sql
+-- @purpose D1 schema migration 0013 — manager dashboard.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- Manager dashboard: additive columns + rollup / inference tables.
 -- Existing tables keep prior columns; ALTER runs once per environment (Wrangler migration ledger).
 

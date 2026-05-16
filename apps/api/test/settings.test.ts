@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/settings.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (settings.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import { loadSettings } from "../src/services/settings.js";
 import { DEFAULT_DASHBOARD_SETTINGS } from "@fub-isa/shared/dashboard-config";

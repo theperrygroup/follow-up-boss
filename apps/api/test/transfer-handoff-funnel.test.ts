@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/transfer-handoff-funnel.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (transfer-handoff-funnel.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import {
   buildCohort,
@@ -636,6 +644,42 @@ describe("computeTransferHandoffFunnel — handoff-specific paths", () => {
       assigned_user_id: 700,
       changed_at: "2026-04-21T10:30:00Z",
     });
+    const r = await computeTransferHandoffFunnel(makeEnv(state), FROM, TO);
+    expect(r.stages[1]!.count).toBe(1);
+  });
+
+  it("handoff stage 2 from inferred lead assignee when no assignment in window", async () => {
+    const state = emptyState();
+    state.tagEvents.push({
+      tag: "ISA-HANDOFF",
+      fub_person_id: 99,
+      isa_user_id: 100,
+      occurred_at: "2026-04-21T10:00:00Z",
+    });
+    state.leads = [{ fub_person_id: 99, last_seen_assigned_user_id: 777 }];
+    const r = await computeTransferHandoffFunnel(makeEnv(state), FROM, TO);
+    expect(r.stages[1]!.count).toBe(1);
+  });
+
+  it("live stage 2 from snapshot assignee when transfer anchor id is null", async () => {
+    const state = emptyState();
+    state.tagEvents.push({
+      tag: "ISA_TRANSFER_SUCCESSFUL",
+      fub_person_id: 42,
+      isa_user_id: 100,
+      occurred_at: "2026-04-21T10:00:00Z",
+    });
+    state.transferEvents.push({
+      id: 1,
+      fub_person_id: 42,
+      transferred_at: "2026-04-21T10:00:00Z",
+      transferred_to_agent_id: null,
+      status: "monitoring",
+      qa_status: "pending",
+      agent_assigned_at: "2026-04-21T10:01:00Z",
+      lead_snapshot_json: JSON.stringify({ assignedUserId: 888 }),
+    });
+    state.leads = [{ fub_person_id: 42, last_seen_assigned_user_id: 100 }];
     const r = await computeTransferHandoffFunnel(makeEnv(state), FROM, TO);
     expect(r.stages[1]!.count).toBe(1);
   });

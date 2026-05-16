@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/isa-pipeline-snapshot.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (isa-pipeline-snapshot.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import { ISA_TAGS } from "@fub-isa/shared/tags";
 import { computeIsaPipelineSnapshot } from "../src/services/isa-pipeline-snapshot.js";

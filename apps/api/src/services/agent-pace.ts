@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/src/services/agent-pace.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Per-receiving-agent daily-pace and trend computation. Mirrors
  * `services/pace.ts` so the agent leaderboard renders the same kind
  * of sparkline + arrow as the ISA leaderboard, and shares the same

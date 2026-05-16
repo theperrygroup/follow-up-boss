@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/src/services/handoff-agent-workback.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Post-handoff / post-transfer agent work-back: SLA metrics, call/SMS/email volume,
  * engagement score, funnel-aligned outcomes, and tiered receiving-agent resolution
  * (shared with receiving-agent leaderboard semantics).
@@ -60,13 +68,16 @@ function medianSorted(sorted: number[]): number | null {
   return (sorted[m - 1]! + sorted[m]!) / 2;
 }
 
-function p90(sorted: number[]): number | null {
+/** Excel-compatible PERCENTILE.INC (linear interpolation on sorted samples). */
+export function percentileLinearInclusive(sorted: number[], p: number): number | null {
   if (sorted.length === 0) return null;
-  const idx = Math.min(
-    sorted.length - 1,
-    Math.max(0, Math.floor(0.9 * (sorted.length - 1))),
-  );
-  return sorted[idx]!;
+  if (sorted.length === 1) return sorted[0]!;
+  const clampedP = Math.min(1, Math.max(0, p));
+  const pos = (sorted.length - 1) * clampedP;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  const w = pos - lo;
+  return sorted[lo]! * (1 - w) + sorted[hi]! * w;
 }
 
 function histogramBin(deltaSec: number): HandoffAgentWorkbackHistogramBin["label"] {
@@ -320,6 +331,8 @@ export async function computeHandoffAgentWorkback(
   };
 
   const deltas: number[] = [];
+  /** First outbound within the engagement activity window only (seconds since entry). */
+  const deltaFirstOutInActWindow: number[] = [];
   let with24 = 0;
   let with168 = 0;
   let nonIsaOut168 = 0;
@@ -377,6 +390,14 @@ export async function computeHandoffAgentWorkback(
 
   const agentMap = new Map<number, AgentAgg>();
 
+  const tierMix = {
+    confirmed: 0,
+    snapshot: 0,
+    inferred: 0,
+    unresolved: 0,
+  };
+  let funnelStage2Received = 0;
+
   for (const c of cohort) {
     const entryMs = Date.parse(c.entry_at);
     const entryAtSafe = Number.isFinite(entryMs) ? entryMs : 0;
@@ -407,6 +428,21 @@ export async function computeHandoffAgentWorkback(
     );
 
     const flags = evaluateFunnelStageFlags(c, bundle, funnelCfg);
+    if (flags[1]) funnelStage2Received += 1;
+    switch (tier) {
+      case "confirmed":
+        tierMix.confirmed += 1;
+        break;
+      case "snapshot":
+        tierMix.snapshot += 1;
+        break;
+      case "inferred":
+        tierMix.inferred += 1;
+        break;
+      default:
+        tierMix.unresolved += 1;
+        break;
+    }
 
     let outboundAgent = 0;
     let outboundOther = 0;
@@ -501,6 +537,7 @@ export async function computeHandoffAgentWorkback(
 
     if (firstOutInWin != null) {
       slippageFirstOut.push((firstOutInWin - entryAtSafe) / 3600_000);
+      deltaFirstOutInActWindow.push(Math.round((firstOutInWin - entryAtSafe) / 1000));
     }
     if (firstQualInWin != null) {
       slippageQual.push((firstQualInWin - entryAtSafe) / 3600_000);
@@ -601,28 +638,31 @@ export async function computeHandoffAgentWorkback(
       agentMap.set(agKey, ar);
     }
     ar.cohort += 1;
-    if (firstOutMs != null && firstOutMs - entryAtSafe <= MS_168H) ar.touched168 += 1;
+    if (firstOutMs != null && firstOutMs - entryAtSafe <= MS_168H) {
+      ar.touched168 += 1;
+      if (firstOutDeltaSec != null) ar.deltas.push(firstOutDeltaSec);
+    }
     ar.scores.push(score);
+    ar.outboundCalls += outboundAgent + outboundOther;
+    ar.outboundSecs += talkSecsInWin;
+    ar.sms += smsAgent;
+    ar.email += emailAgent;
+    if (bucket === "success") ar.success += 1;
+    else if (bucket === "in_flight") ar.inFlight += 1;
+    else if (bucket === "fallout_no_agent") ar.falloutNoAgent += 1;
+    else ar.falloutStalled += 1;
+    if (firstQualInWin != null) {
+      ar.toQual.push(Math.round((firstQualInWin - entryAtSafe) / 1000));
+    }
+    const firstAppt = appts.find((a) => {
+      const t = Date.parse(a.created_at);
+      return Number.isFinite(t) && t >= entryAtSafe;
+    });
+    if (firstAppt) {
+      const t = Date.parse(firstAppt.created_at);
+      if (Number.isFinite(t)) ar.toAppt.push(Math.round((t - entryAtSafe) / 1000));
+    }
     if (agKey > 0) {
-      ar.outboundCalls += outboundAgent + outboundOther;
-      ar.outboundSecs += talkSecsInWin;
-      ar.sms += smsAgent;
-      ar.email += emailAgent;
-      if (bucket === "success") ar.success += 1;
-      else if (bucket === "in_flight") ar.inFlight += 1;
-      else if (bucket === "fallout_no_agent") ar.falloutNoAgent += 1;
-      else ar.falloutStalled += 1;
-      if (firstQualInWin != null) {
-        ar.toQual.push(Math.round((firstQualInWin - entryAtSafe) / 1000));
-      }
-      const firstAppt = appts.find((a) => {
-        const t = Date.parse(a.created_at);
-        return Number.isFinite(t) && t >= entryAtSafe;
-      });
-      if (firstAppt) {
-        const t = Date.parse(firstAppt.created_at);
-        if (Number.isFinite(t)) ar.toAppt.push(Math.round((t - entryAtSafe) / 1000));
-      }
       if (
         ar.tierPrimary == null ||
         workbackTierRank(tier) > workbackTierRank(ar.tierPrimary)
@@ -636,6 +676,7 @@ export async function computeHandoffAgentWorkback(
   }
 
   const sortedDeltas = [...deltas].sort((a, b) => a - b);
+  const sortedActWin = [...deltaFirstOutInActWindow].sort((a, b) => a - b);
 
   const agentIds = [...agentMap.keys()].filter((id) => id > 0);
   const namesById = new Map<number, string | null>();
@@ -745,7 +786,7 @@ export async function computeHandoffAgentWorkback(
   const slipSort = (a: number[]) => medianSorted([...a].sort((x, y) => x - y));
 
   return {
-    schema_version: 2,
+    schema_version: 3,
     scoring_model_version: SCORING_MODEL_VERSION,
     scoring_weights: scoringWeights,
     activity_window_days: settings.handoffWorkbackActivityWindowDays,
@@ -757,7 +798,8 @@ export async function computeHandoffAgentWorkback(
     entry_dedup_rule: settings.funnelEntryDedupRule,
     min_call_duration_seconds: settings.minCallDurationSeconds,
     median_seconds_to_first_outbound: medianSorted(sortedDeltas),
-    p90_seconds_to_first_outbound: p90(sortedDeltas),
+    median_seconds_to_first_outbound_in_activity_window: medianSorted(sortedActWin),
+    p90_seconds_to_first_outbound: percentileLinearInclusive(sortedDeltas, 0.9),
     with_outbound_within_24h: with24,
     with_outbound_within_168h: with168,
     with_non_isa_outbound_within_168h: nonIsaOut168,
@@ -779,5 +821,10 @@ export async function computeHandoffAgentWorkback(
     median_hours_to_first_outbound: slipSort(slippageFirstOut),
     median_hours_to_qualifying: slipSort(slippageQual),
     median_hours_to_appointment: slipSort(slippageAppt),
+    workback_diagnostics: {
+      receiving_tier_cohort: { ...tierMix },
+      funnel_stage2_received_count: funnelStage2Received,
+      percentile_interpolation: "linear_inclusive",
+    },
   };
 }

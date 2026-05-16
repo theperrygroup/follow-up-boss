@@ -11,6 +11,42 @@
 
 ---
 
+### 2026-05-15: Handoff Workback full recalibration — schema v3 + funnel parity
+
+**Decided:** Ship **`schema_version` 3** for `GET /api/stats/handoff-agent-workback` with **`workback_diagnostics`** (receiving-tier cohort counts, `funnel_stage2_received_count`, `percentile_interpolation: "linear_inclusive"`), **`median_seconds_to_first_outbound_in_activity_window`** (distinct from the any-delay median), and **linear P90** on sorted first-outbound deltas. Align **funnel `evaluatePerson` stage 2** with **`resolveReceivingAgentForWorkback`** (live: snapshot assignee on TE when anchor id null; handoff: inferred lead assignee when no in-window assignment). **Unresolved** `by_agent` row (`isa_user_id: 0`) rolls up **outcomes + volume** for cohort parity. Document the contract in **`docs/handoff-workback.md`** and surface diagnostics in the SPA.
+
+**Reason:** Managers were mixing horizons and questioning divergent funnel vs work-back paths; P90 method was ambiguous; unresolved rows understated fallout when volume/outcomes were gated on `agKey > 0`.
+
+**Rejected alternatives:** Keeping funnel stage 2 strictly on `transferred_to_agent_id` only for live (under-counted “received” vs leaderboard); using nearest-rank P90 without documenting it.
+
+**Do not suggest:** Reintroducing divergent “received” semantics between funnel JSON and work-back without a version bump and doc update.
+
+---
+
+### 2026-05-15: Zero-assumption documentation doctrine (in-code; memory-bank unchanged)
+
+**Decided:** Adopt the **Zero-Assumption Documentation & Commenting** standard as canonical under [`docs/patterns/zero-assumption-documentation.md`](../docs/patterns/zero-assumption-documentation.md). TypeScript/ESM: file-level `/** @file … */` headers; TSDoc on exports with `@remarks` for **side effects** and **connections** (no custom `@sideeffects` tag unless eslint is extended). Python: module docstring carries `@file` / `@purpose` / `@connections` / `@owner` / `@last-reviewed` lines; public APIs use **Google-style** `Args`/`Returns`/`Raises` plus explicit I/O notes. SQL migrations: leading `--` header block with purpose and ordering deps. **Placeholder** markers: `TODO[Hephaestus-docs]:` when no external issue ID yet.
+
+**Reason:** Agentic and human readers need **why** and **cross-module contracts** without inferring from implementation alone; memory-bank does not substitute for per-file connection mapping at the code boundary.
+
+**Rejected alternatives:** Relying on memory-bank alone for all context (stale risk, wrong file); enabling ESLint jsdoc gates immediately (**deferred** — requires new devDependencies and explicit opt-in after baseline docs land).
+
+**Do not suggest:** Removing or bypassing memory-bank reads/updates for operational state; dropping file headers on new modules.
+
+---
+
+### 2026-05-15: Agent work-back — fixed 7d SLA vs activity window (display + bugfix)
+
+**Decided:** Keep **backend semantics** unchanged: fixed **168h** for SLA-style counts (`with_outbound_within_168h`, `touched_168h`, `no_outbound_touch_168h`, etc.) and configurable **`handoffWorkbackActivityWindowDays`** for engagement / window call+comms volume. Ship (1) a **bugfix** so per-receiving-agent **`median_sec_to_first_outbound`** uses the same per-lead delta samples as the ISA rollup (push to **`AgentAgg.deltas`** when first outbound falls within **168h**). (2) **SPA contract** — labels, **`PlainInfoTooltip`** copy, and chart subtitle make the **two horizons** explicit so managers do not mix “≤7d” tiles with **N-day** window columns.
+
+**Reason:** v2 introduced a second horizon; the UI previously implied a single clock. The missing **`ar.deltas`** writes made agent medians always **null**, which read as broken.
+
+**Rejected alternatives:** Re-defining SLA buckets to use **N** days everywhere (would change KPI meaning vs historical funnel docs and tests without a deliberate version bump).
+
+**Do not suggest:** Dropping the fixed **7d** SLA layer without an explicit product decision and **`schema_version` / changelog** plan.
+
+---
+
 ### 2026-05-15: Coaching by ISA — Worker aggregate decoupled from Live feed rows
 
 **Decided:** Ship **`GET /api/stats/isa-coaching-summaries?lookbackDays=7|14|30`** (same auth as other **`/api/stats/*`**) that reads completed **`call_audits`** with non-null **`audit_subject_isa_user_id`**, filters by **`datetime(COALESCE(call_called_at, updated_at)) >= cutoff`**, and returns per-ISA rows (counts, recency-weighted final score, norm averages, suspicious count in window) from [`apps/api/src/services/isa-coaching-summaries.ts`](apps/api/src/services/isa-coaching-summaries.ts). The Live activity SPA loads coaching cards from **`api.isaCoachingSummaries`** in [`apps/web/src/components/LiveFeed.tsx`](apps/web/src/components/LiveFeed.tsx) while **`computeAuditHeaderMetrics`** stays tied to **`filteredDisplayRows`** + in-memory audits.

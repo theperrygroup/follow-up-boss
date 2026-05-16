@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0009_isa_tag_canonical_names.sql
+-- @purpose D1 schema migration 0009 — isa tag canonical names.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- 0009_isa_tag_canonical_names.sql
 -- Renames legacy workflow tag strings in D1 to ALL-CAPS. Maps
 -- TRANSFERRED TO AGENT → ISA-HANDOFF. Run `migrate-isa-tag-json.mjs`

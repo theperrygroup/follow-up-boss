@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/backfill-transfer-events-scheduled.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (backfill-transfer-events-scheduled.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
   CRON_TE_BACKFILL_DAILY,

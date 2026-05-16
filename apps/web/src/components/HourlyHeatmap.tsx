@@ -1,3 +1,11 @@
+/**
+ * @file apps/web/src/components/HourlyHeatmap.tsx
+ * @purpose Hephaestus ISA dashboard SPA module — UI, hooks, or tests colocated with components.
+ * @connections apps/web/src/lib/api.ts, apps/api Worker routes, @fub-isa/shared
+ * @owner ISA Dashboard / Cloudflare Pages
+ * @last-reviewed 2026-05-15
+ */
+
 import { useEffect, useMemo, useState } from "react";
 import {
   HEATMAP_METRIC_SELECT_STRUCTURE,

@@ -1,4 +1,12 @@
 /**
+ * @file packages/shared/src/dashboard-config.ts
+ * @purpose Default dashboard settings and threshold shapes mirrored in D1 `settings` and `GET /api/settings`.
+ * @connections apps/api services/settings.ts, apps/web useSettings, Worker stats routes
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Shared dashboard configuration. Values defined here are the **defaults** the
  * UI and Worker fall back to when the `settings` D1 table does not have a row
  * for a given key. Admins can override any key via `PUT /api/settings`; the

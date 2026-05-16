@@ -1,5 +1,11 @@
 """
 Handles the Deal Attachments endpoints for the Follow Up Boss API.
+
+@file follow_up_boss/deal_attachments.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging
@@ -63,7 +69,7 @@ class DealAttachments:
             NotImplementedError: If attempting to upload a file directly.
         """
         if file is not None:
-            # TODO: Implementation requires specific API documentation on multipart upload format
+            # TODO[Hephaestus-docs]: Implementation requires specific API documentation on multipart upload format
             logger.warning(
                 "Deal attachment direct upload is not implemented due to API constraints."
             )

@@ -1,4 +1,13 @@
 #!/usr/bin/env node
+
+/**
+ * @file apps/api/scripts/backfill-leads-first-call.mjs
+ * @purpose Node maintenance script for D1/FUB operations (run via npm script or wrangler context).
+ * @connections apps/api/migrations, wrangler.toml bindings, Worker env secrets
+ * @owner ISA Dashboard / Worker tooling
+ * @last-reviewed 2026-05-15
+ */
+
 /**
  * Backfill `leads.first_call_time` from MIN(call timestamp) per person (Unix seconds).
  * Only updates rows where `first_call_time` IS NULL.

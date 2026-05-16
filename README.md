@@ -524,7 +524,7 @@ Real-time **Inside Sales Agent (ISA)** analytics for Follow Up Boss: webhook-dri
 - **Webhooks:** Handlers under [`apps/api/src/webhooks/`](apps/api/src/webhooks/) process FUB events (tags, people updates, calls, transfers, comms, appointments/deals/stages where subscribed). Verification uses **`HMAC-SHA256(X-System-Key, base64(rawBody))`** and the **`FUB-Signature`** header — see [`DEPLOY.md`](DEPLOY.md) for registration and [`apps/api/src/webhooks/verify.ts`](apps/api/src/webhooks/verify.ts).
 - **Persistence:** Structured rows and logs in **D1** (SQLite); migrations under [`apps/api/migrations/`](apps/api/migrations/).
 - **API:** Authenticated JSON under **`/api/*`** (Hono); public auth routes **`/api/auth/login`**, **`/api/auth/logout`**, **`/api/auth/me`**. Cookie smoke checks: [`DEPLOY.md`](DEPLOY.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
-- **UI:** Vite + React SPA — main ISA dashboard and **`/manager`** for manager analytics. Architecture and data flows: [`docs/architecture.md`](docs/architecture.md).
+- **UI:** Vite + React SPA — main ISA dashboard and **`/manager`** for manager analytics. **Handoff agent work-back** (receiving-agent SLA + engagement): metric contract and FUB limitations — [`docs/handoff-workback.md`](docs/handoff-workback.md). Architecture and data flows: [`docs/architecture.md`](docs/architecture.md).
 
 ### Production URLs
 

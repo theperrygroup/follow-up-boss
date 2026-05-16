@@ -1,3 +1,11 @@
+/**
+ * @file apps/web/src/components/IsaCommunicationVolume.tsx
+ * @purpose Hephaestus ISA dashboard SPA module — UI, hooks, or tests colocated with components.
+ * @connections apps/web/src/lib/api.ts, apps/api Worker routes, @fub-isa/shared
+ * @owner ISA Dashboard / Cloudflare Pages
+ * @last-reviewed 2026-05-15
+ */
+
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type {
   CommunicationVolumePeriod,
@@ -6,9 +14,23 @@ import type {
 } from "@fub-isa/shared/types";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
+import { PlainInfoTooltip } from "./PlainInfoTooltip.js";
 
 /** Session-only so each visit starts expanded unless collapsed in-tab (plan: gauge discoverability). */
 const COLLAPSE_STORAGE_KEY = "hephaestus_comm_volume_collapsed";
+
+const COMM_VOLUME_STAR_INFO_BODY =
+  "The amber star means this ISA is ranked #1 on that channel (calls, emails, or SMS) among all ISAs shown in this section for the Period you pick (Day or Week) and the same local calendar window described below. More than one ISA can show a star if they tie for the highest count. Stars compare peer counts only; they are not the dial caps or targets, and they are separate from the emerald highlight on the card, which reflects combined volume across all three channels.";
+
+function channelStarTitle(
+  period: CommunicationVolumePeriod,
+  channel: "calls" | "emails" | "sms",
+): string {
+  const windowWord = period === "week" ? "week" : "day";
+  const channelLabel =
+    channel === "calls" ? "calls" : channel === "emails" ? "emails" : "SMS";
+  return `#1 on ${channelLabel} for the selected ${windowWord} among ISAs shown here. Ties share #1.`;
+}
 
 type MetricKey = "calls_made" | "emails_sent" | "sms_sent";
 
@@ -73,12 +95,14 @@ const RadialGauge = memo(function RadialGauge({
   max,
   tier,
   showStar,
+  starTitle,
 }: {
   label: string;
   value: number;
   max: number;
   tier: "leader" | "mid" | "low";
   showStar: boolean;
+  starTitle?: string;
 }) {
   const overCap = max > 0 && value > max;
   const pct = max > 0 ? Math.min(1, value / max) : 0;
@@ -98,7 +122,7 @@ const RadialGauge = memo(function RadialGauge({
         {showStar && (
           <span
             className="absolute -right-0.5 -top-0.5 text-[11px] text-amber-300 drop-shadow"
-            title="Top on this metric"
+            title={starTitle ?? "Rank #1 on this channel among ISAs shown here."}
           >
             ★
           </span>
@@ -148,6 +172,7 @@ const IsaCommCard = memo(function IsaCommCard({
   n,
   teamLeaderId,
   compact,
+  volumePeriod,
 }: {
   row: CommunicationVolumeRow;
   gaugeMax: { calls: number; emails: number; sms: number };
@@ -158,6 +183,7 @@ const IsaCommCard = memo(function IsaCommCard({
   n: number;
   teamLeaderId: number | null;
   compact: boolean;
+  volumePeriod: CommunicationVolumePeriod;
 }) {
   const cr = callsR.get(row.isa_user_id) ?? n;
   const er = emailsR.get(row.isa_user_id) ?? n;
@@ -208,6 +234,7 @@ const IsaCommCard = memo(function IsaCommCard({
           max={gaugeMax.calls}
           tier={ct}
           showStar={cr === 1 && n > 1}
+          starTitle={channelStarTitle(volumePeriod, "calls")}
         />
         <RadialGauge
           label="Emails"
@@ -215,6 +242,7 @@ const IsaCommCard = memo(function IsaCommCard({
           max={gaugeMax.emails}
           tier={et}
           showStar={er === 1 && n > 1}
+          starTitle={channelStarTitle(volumePeriod, "emails")}
         />
         <RadialGauge
           label="SMS"
@@ -222,6 +250,7 @@ const IsaCommCard = memo(function IsaCommCard({
           max={gaugeMax.sms}
           tier={st}
           showStar={sr === 1 && n > 1}
+          starTitle={channelStarTitle(volumePeriod, "sms")}
         />
       </div>
     </div>
@@ -348,17 +377,23 @@ export function IsaCommunicationVolume({
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={toggleCollapsed}
-          className="flex items-center gap-2 text-left text-sm font-medium text-slate-300 hover:text-slate-100"
-          aria-expanded={!collapsed}
-        >
-          <span className="text-slate-500 transition-transform duration-200">
-            {collapsed ? "▸" : "▾"}
-          </span>
-          ISA Communication Volume
-        </button>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleCollapsed}
+            className="flex items-center gap-2 text-left text-sm font-medium text-slate-300 hover:text-slate-100"
+            aria-expanded={!collapsed}
+          >
+            <span className="text-slate-500 transition-transform duration-200">
+              {collapsed ? "▸" : "▾"}
+            </span>
+            ISA Communication Volume
+          </button>
+          <PlainInfoTooltip
+            label="About communication volume stars"
+            body={COMM_VOLUME_STAR_INFO_BODY}
+          />
+        </div>
         <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
           <span className="flex items-center gap-1.5">
             <span className="relative flex h-2 w-2">
@@ -494,6 +529,7 @@ export function IsaCommunicationVolume({
                     max={data.gauge_max.calls}
                     tier={metricTier(callsR.get(featuredRow.isa_user_id) ?? n, n)}
                     showStar={(callsR.get(featuredRow.isa_user_id) ?? n) === 1 && n > 1}
+                    starTitle={channelStarTitle(period, "calls")}
                   />
                   <RadialGauge
                     label="Emails sent"
@@ -501,6 +537,7 @@ export function IsaCommunicationVolume({
                     max={data.gauge_max.emails}
                     tier={metricTier(emailsR.get(featuredRow.isa_user_id) ?? n, n)}
                     showStar={(emailsR.get(featuredRow.isa_user_id) ?? n) === 1 && n > 1}
+                    starTitle={channelStarTitle(period, "emails")}
                   />
                   <RadialGauge
                     label="SMS sent"
@@ -508,6 +545,7 @@ export function IsaCommunicationVolume({
                     max={data.gauge_max.sms}
                     tier={metricTier(smsR.get(featuredRow.isa_user_id) ?? n, n)}
                     showStar={(smsR.get(featuredRow.isa_user_id) ?? n) === 1 && n > 1}
+                    starTitle={channelStarTitle(period, "sms")}
                   />
                 </div>
               </div>
@@ -528,6 +566,7 @@ export function IsaCommunicationVolume({
                   n={n}
                   teamLeaderId={teamLeaderId}
                   compact
+                  volumePeriod={period}
                 />
               ))}
             </div>

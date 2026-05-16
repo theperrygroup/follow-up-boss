@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/src/services/isa-outcomes.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * "Live transfer activity" (three ISA_TRANSFER_* tags) vs
  * `ISA-HANDOFF` (non–live-transfer completion), for ISA performance review.
  */

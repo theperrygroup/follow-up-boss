@@ -1,4 +1,12 @@
 /**
+ * @file packages/shared/src/heatmap-metrics.ts
+ * @purpose Map heatmap metric keys to tag_event_log filters and SPA `<select>` structure for manager heatmaps.
+ * @connections apps/api heatmap service, apps/web HourlyHeatmap, kpi-manager-tooltips.ts, tags.ts
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Hourly heatmap metric ↔ tag_event_log filter mapping and SPA select structure.
  * Keeps Worker tag filters and KPI tooltip labels in sync.
  */

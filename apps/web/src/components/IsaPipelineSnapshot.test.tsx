@@ -1,3 +1,11 @@
+/**
+ * @file apps/web/src/components/IsaPipelineSnapshot.test.tsx
+ * @purpose Hephaestus ISA dashboard SPA module — UI, hooks, or tests colocated with components.
+ * @connections apps/web/src/lib/api.ts, apps/api Worker routes, @fub-isa/shared
+ * @owner ISA Dashboard / Cloudflare Pages
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import type { IsaPipelineSnapshotResponse } from "@fub-isa/shared/types";

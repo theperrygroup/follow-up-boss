@@ -19,10 +19,10 @@
 - [x] POST /v1/people/ignoreUnclaimed (Ignore an unclaimed person)
 
 ## Person Attachments
-- [ ] POST /v1/personAttachments (Add attachment to person) # TODO: Needs specific API documentation for file upload format
-- [ ] GET /v1/personAttachments/{id} (Retrieve person attachment) # TODO: Needs specific API documentation
-- [ ] PUT /v1/personAttachments/{id} (Update person attachment) # TODO: Needs specific API documentation
-- [ ] DELETE /v1/personAttachments/{id} (Delete person attachment) # TODO: Needs specific API documentation
+- [ ] POST /v1/personAttachments (Add attachment to person) # TODO[Hephaestus-docs]: Needs specific API documentation for file upload format
+- [ ] GET /v1/personAttachments/{id} (Retrieve person attachment) # TODO[Hephaestus-docs]: Needs specific API documentation
+- [ ] PUT /v1/personAttachments/{id} (Update person attachment) # TODO[Hephaestus-docs]: Needs specific API documentation
+- [ ] DELETE /v1/personAttachments/{id} (Delete person attachment) # TODO[Hephaestus-docs]: Needs specific API documentation
 
 ## People Relationships
 - [x] GET /v1/peopleRelationships (List people relationships) # Tested: Works (returns empty list on test account).
@@ -158,10 +158,10 @@
 - [x] DELETE /v1/deals/{id} (Delete deal)
 
 ## Deal Attachments
-- [ ] POST /v1/dealAttachments (Add attachment to deal) # TODO: Needs specific API documentation for file upload format
-- [ ] GET /v1/dealAttachments/{id} (Retrieve deal attachment) # TODO: Needs specific API documentation
-- [ ] PUT /v1/dealAttachments/{id} (Update deal attachment) # TODO: Needs specific API documentation
-- [ ] DELETE /v1/dealAttachments/{id} (Delete deal attachment) # TODO: Needs specific API documentation
+- [ ] POST /v1/dealAttachments (Add attachment to deal) # TODO[Hephaestus-docs]: Needs specific API documentation for file upload format
+- [ ] GET /v1/dealAttachments/{id} (Retrieve deal attachment) # TODO[Hephaestus-docs]: Needs specific API documentation
+- [ ] PUT /v1/dealAttachments/{id} (Update deal attachment) # TODO[Hephaestus-docs]: Needs specific API documentation
+- [ ] DELETE /v1/dealAttachments/{id} (Delete deal attachment) # TODO[Hephaestus-docs]: Needs specific API documentation
 
 ## Deals Custom Fields
 - [x] GET /v1/dealCustomFields (List deal custom fields)

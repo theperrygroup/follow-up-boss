@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0006_settings.sql
+-- @purpose D1 schema migration 0006 — settings.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- 0006_settings.sql
 -- Server-side dashboard settings layer. Single key/value table so every chart,
 -- leaderboard, and tooltip can read the same threshold, smoothing window, and

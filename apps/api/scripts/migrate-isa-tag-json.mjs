@@ -1,4 +1,13 @@
 #!/usr/bin/env node
+
+/**
+ * @file apps/api/scripts/migrate-isa-tag-json.mjs
+ * @purpose Node maintenance script for D1/FUB operations (run via npm script or wrangler context).
+ * @connections apps/api/migrations, wrangler.toml bindings, Worker env secrets
+ * @owner ISA Dashboard / Worker tooling
+ * @last-reviewed 2026-05-15
+ */
+
 /**
  * Rewrites `leads.tag_state_json` to canonical ISA tag strings (align with
  * `packages/shared/src/tags.ts`). Produces

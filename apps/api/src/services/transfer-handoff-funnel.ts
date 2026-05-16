@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/src/services/transfer-handoff-funnel.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Transfer & handoff performance funnel.
  *
  * Replaces the legacy "Transfer Quality Funnel" (mechanics-only, live transfers,
@@ -38,6 +46,7 @@ import type {
 import type { FunnelEntryDedupRule } from "@fub-isa/shared/dashboard-config";
 import { selectFirstOccurrenceRows } from "./tag-events-log.js";
 import { loadSettings } from "./settings.js";
+import { parseSnapshotAssignee } from "./receiving-agent-resolve.js";
 
 export const TRANSFER_HANDOFF_FUNNEL_COHORT_RULE =
   "Cohort = first-occurrence ISA_TRANSFER_SUCCESSFUL (live) OR ISA-HANDOFF (handoff) in [from,to), de-duplicated by funnelEntryDedupRule. Re-attributed isa_user_id and active-roster gate via tag-events-log.buildCteFragment.";
@@ -471,15 +480,40 @@ function evaluatePerson(
   const entryMs = Date.parse(cohort.entry_at);
   const entryAtSafe = Number.isFinite(entryMs) ? entryMs : 0;
 
-  // Stage 2 received_by_agent
+  // Stage 2 received_by_agent — aligned with `resolveReceivingAgentForWorkback`:
+  // live: TE `transferred_to_agent_id`, else snapshot assignee on TE (≠ credited ISA),
+  // else current lead assignee (≠ ISA). Handoff: first assignment in window, else
+  // inferred lead assignee (same as work-back / leaderboard tiers).
   let receivedAgentId: number | null = null;
   let receivedAt: string | null = null;
+  const creditedIsa = cohort.isa_user_id;
   if (cohort.entry_kind === "live") {
     const te = pickAnchorTe(bundle.teByPerson.get(cohort.fub_person_id), cohort.entry_at);
     if (te && te.transferred_to_agent_id != null) {
       receivedAgentId = te.transferred_to_agent_id;
-      receivedAt = te.agent_assigned_at;
+      receivedAt = te.agent_assigned_at ?? te.transferred_at;
       flags[1] = true;
+    } else if (te != null) {
+      const snap = parseSnapshotAssignee(te.lead_snapshot_json);
+      if (snap != null && (creditedIsa == null || snap !== creditedIsa)) {
+        receivedAgentId = snap;
+        receivedAt = te.agent_assigned_at ?? te.transferred_at ?? cohort.entry_at;
+        flags[1] = true;
+      }
+    }
+    if (!flags[1]) {
+      const leadAssignee =
+        bundle.leadsByPerson.get(cohort.fub_person_id)?.last_seen_assigned_user_id ??
+        null;
+      if (leadAssignee != null && (creditedIsa == null || leadAssignee !== creditedIsa)) {
+        receivedAgentId = leadAssignee;
+        const te2 = pickAnchorTe(
+          bundle.teByPerson.get(cohort.fub_person_id),
+          cohort.entry_at,
+        );
+        receivedAt = te2?.agent_assigned_at ?? te2?.transferred_at ?? cohort.entry_at;
+        flags[1] = true;
+      }
     }
   } else {
     // handoff: prefer lead_assignments within window; fall back to any
@@ -496,6 +530,16 @@ function evaluatePerson(
       receivedAt = la.changed_at;
       flags[1] = true;
       break;
+    }
+    if (!flags[1]) {
+      const leadAssignee =
+        bundle.leadsByPerson.get(cohort.fub_person_id)?.last_seen_assigned_user_id ??
+        null;
+      if (leadAssignee != null && (creditedIsa == null || leadAssignee !== creditedIsa)) {
+        receivedAgentId = leadAssignee;
+        receivedAt = cohort.entry_at;
+        flags[1] = true;
+      }
     }
   }
 

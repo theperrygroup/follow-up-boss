@@ -1,4 +1,12 @@
 /**
+ * @file packages/shared/src/call-audit-score.ts
+ * @purpose Deterministic call QA scoring: Likert metrics, weights, suspicious penalties, and rating bands.
+ * @connections apps/api call-audits routes, apps/web CallAuditDrawer, packages/shared/call-audit-recency.ts
+ * @owner ISA Dashboard / Call QA
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * ISA call QA scorecard: five weighted Likert metrics, guardrails, rating bands.
  * Transition Quality replaces legacy Handoff + Transfer (see legacyTransitionScoreFromHandoffTransfer).
  */

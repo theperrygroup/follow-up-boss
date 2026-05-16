@@ -1,3 +1,11 @@
+/**
+ * @file packages/shared/src/index.ts
+ * @purpose Barrel re-exports for `@fub-isa/shared` so apps import one entry without deep paths.
+ * @connections apps/api, apps/web, package.json exports map
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
 export * from "./tags.js";
 export * from "./types.js";
 export * from "./dashboard-config.js";

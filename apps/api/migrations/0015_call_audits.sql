@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0015_call_audits.sql
+-- @purpose D1 schema migration 0015 — call audits.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- ISA call QA audits (one row per FUB outbound call id).
 
 CREATE TABLE IF NOT EXISTS call_audits (

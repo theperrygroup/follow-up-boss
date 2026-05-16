@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/test/backfill-tag-event-log.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (backfill-tag-event-log.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Pure-function unit tests for the backfill script
  * `apps/api/scripts/backfill-tag-event-log.mjs`. The script's I/O
  * (wrangler, FUB API) is not exercised here; we cover the SQL

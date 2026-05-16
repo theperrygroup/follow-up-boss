@@ -1,4 +1,11 @@
-"""Tests for Follow Up Boss webhook HMAC verification (X-System-Key model)."""
+"""Tests for Follow Up Boss webhook HMAC verification (X-System-Key model).
+
+@file tests/test_webhook_signature.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
+"""
 
 import base64
 import hashlib

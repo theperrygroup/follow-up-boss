@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/support/reconcile-transfers-mock-env.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (reconcile-transfers-mock-env.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import type { Env } from "../../src/env.js";
 
 interface TagEvent {

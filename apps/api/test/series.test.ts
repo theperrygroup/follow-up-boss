@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/series.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (series.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import {
   classifyTrend,

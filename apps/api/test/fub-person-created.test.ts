@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/fub-person-created.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (fub-person-created.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import { fubPersonCreatedUnix } from "../src/lib/fub-person-created.js";
 

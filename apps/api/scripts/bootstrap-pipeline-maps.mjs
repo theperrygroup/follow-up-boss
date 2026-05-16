@@ -1,4 +1,13 @@
 #!/usr/bin/env node
+
+/**
+ * @file apps/api/scripts/bootstrap-pipeline-maps.mjs
+ * @purpose Node maintenance script for D1/FUB operations (run via npm script or wrangler context).
+ * @connections apps/api/migrations, wrangler.toml bindings, Worker env secrets
+ * @owner ISA Dashboard / Worker tooling
+ * @last-reviewed 2026-05-15
+ */
+
 /**
  * Seeds the manager-editable funnel maps (`pipeline_stage_map`,
  * `appointment_outcome_map`) with every FUB pipeline-stage and

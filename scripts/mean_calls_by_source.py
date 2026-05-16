@@ -1,3 +1,12 @@
+"""Hephaestus ad-hoc script.
+
+@file scripts/mean_calls_by_source.py
+@purpose One-off or research script; not part of published wheel surface.
+@connections Follow Up Boss API as used in-script
+@owner Python SDK / scripts
+@last-reviewed 2026-05-15
+"""
+
 """
 Ad-hoc: mean total calls per lead for source == "Zillow Preferred".
 

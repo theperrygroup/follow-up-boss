@@ -1,3 +1,11 @@
+/**
+ * @file packages/shared/src/kpi-manager-tooltips.ts
+ * @purpose KPI strip tooltip copy and grouping for the ISA dashboard manager view.
+ * @connections apps/web KpiStrip, heatmap-metrics.ts, kpi-definitions-export.ts
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
 import { TAG_LABELS } from "./tags.js";
 
 /** Seven KPI strip keys (first-occurrence counts from tag_event_log). */

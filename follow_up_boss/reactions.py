@@ -2,6 +2,12 @@
 Handles the Reactions endpoints for the Follow Up Boss API.
 
 Reactions are emoji responses to items like notes, calls, tasks, etc.
+
+@file follow_up_boss/reactions.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 from typing import Any, Dict, Union

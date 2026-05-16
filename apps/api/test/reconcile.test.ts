@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/reconcile.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (reconcile.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { reconcileTagEvents } from "../src/services/reconcile.js";
 import * as fubModule from "../src/services/fub.js";

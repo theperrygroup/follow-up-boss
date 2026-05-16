@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0003_tiered_monitoring.sql
+-- @purpose D1 schema migration 0003 — tiered monitoring.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- 0003_tiered_monitoring.sql
 -- Adds per-row scheduling so the sweep can apply a tiered cadence
 -- (1 min / 5 min / 10 min) inside a 60-minute primary window plus a

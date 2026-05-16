@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/src/lib/fub-person-created.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Parse Follow Up Boss person creation time from API-shaped objects.
  * The REST payload typically exposes `created` (ISO-8601); some shapes use `createdAt`.
  */

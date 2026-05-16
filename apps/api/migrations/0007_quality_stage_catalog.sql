@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0007_quality_stage_catalog.sql
+-- @purpose D1 schema migration 0007 — quality stage catalog.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- 0007_quality_stage_catalog.sql
 --
 -- Catalog of stages used by the Transfer Quality funnel

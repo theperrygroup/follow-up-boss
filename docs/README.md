@@ -8,6 +8,8 @@ The repository root [`README.md`](../README.md) is the primary landing page (pur
 
 | Document | Description |
 |----------|-------------|
+| [Handoff agent work-back (metrics + limitations)](handoff-workback.md) | SLA + engagement work-back, schema v3, FUB/D1 caveats, verification commands |
+| [Zero-assumption documentation (code + comments)](patterns/zero-assumption-documentation.md) | Hephaestus-wide file headers, TSDoc/Python docstrings, connection mapping, strict TODO markers |
 | [Architecture overview](architecture.md) | System diagram, data flows, dependencies, auth, scalability |
 | [Architecture Decision Records](adr/README.md) | Numbered ADRs (canonical narrative still in [`memory-bank/decisions.md`](../memory-bank/decisions.md)) |
 | [Runbooks](runbooks.md) | Deploy, rollback, smoke checks, incidents |
@@ -60,7 +62,7 @@ Contributors should tick (in the PR description or template):
 
 ### Stale content
 
-Sections that cannot be verified in-repo are tagged with `<!-- TODO: VERIFY owner=[Name] -->` in HTML comments in Markdown source. Remove the tag once verified.
+Sections that cannot be verified in-repo are tagged with `<!-- TODO[Hephaestus-docs]: VERIFY owner=[Name] -->` in HTML comments in Markdown source. Remove the tag once verified.
 
 ### External links
 

@@ -1,4 +1,13 @@
 #!/usr/bin/env node
+
+/**
+ * @file apps/api/scripts/backfill-hourly-stats.mjs
+ * @purpose Node maintenance script for D1/FUB operations (run via npm script or wrangler context).
+ * @connections apps/api/migrations, wrangler.toml bindings, Worker env secrets
+ * @owner ISA Dashboard / Worker tooling
+ * @last-reviewed 2026-05-15
+ */
+
 /**
  * Recompute `hourly_stats` from `calls` + `transfer_events` over the last N days.
  * Dry-run by default; pass `--apply` to DELETE overlapping buckets and INSERT fresh sums.

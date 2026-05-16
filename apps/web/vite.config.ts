@@ -1,4 +1,11 @@
 /// <reference types="vitest/config" />
+/**
+ * @file apps/web/vite.config.ts
+ * @purpose Vite + Vitest configuration for the ISA dashboard SPA (aliases, build, test).
+ * @connections packages/shared, apps/web/src, Cloudflare Pages deploy
+ * @owner ISA Dashboard / Cloudflare Pages
+ * @last-reviewed 2026-05-15
+ */
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import path from "node:path";

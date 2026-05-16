@@ -2,6 +2,39 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-15 — Cloudflare production deploy)
+
+- **D1:** **`npm run migrate:remote`** — no pending migrations.
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`4392f98a-147d-4020-bcc7-d643f3a8fe15`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://e11f41ce.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; custom domain **`https://isa-web.theperry.group`**).
+- **Preflight:** **`npm run typecheck`**; API Vitest **425**; web Vitest **39**.
+- **Smoke:** **`GET …/healthz`** **200** `{"ok":true}`; **`GET isa-web.theperry.group/api/auth/me`** and **`GET …/api/stats/handoff-agent-workback?…`** without cookie **401** `auth_required`; **`GET isa-web.theperry.group/`** **200**; preview host root **200**.
+
+## Note (2026-05-15 — Handoff Workback full recalibration / schema v3)
+
+- **Contract:** Funnel stage 2 + `resolveReceivingAgentForWorkback` aligned in [`transfer-handoff-funnel.ts`](apps/api/src/services/transfer-handoff-funnel.ts); work-back **`schema_version` 3** in [`handoff-agent-workback.ts`](apps/api/src/services/handoff-agent-workback.ts) — `workback_diagnostics`, activity-window median, linear P90 (`percentileLinearInclusive`); shared types in [`packages/shared/src/types.ts`](packages/shared/src/types.ts).
+- **UI:** [`HandoffWorkbackPage.tsx`](apps/web/src/pages/HandoffWorkbackPage.tsx) + [`HandoffWorkbackDiagnosticsPanel.tsx`](apps/web/src/pages/handoff-workback/HandoffWorkbackDiagnosticsPanel.tsx); Vitest [`HandoffWorkbackPage.test.tsx`](apps/web/src/pages/HandoffWorkbackPage.test.tsx).
+- **Docs:** [`docs/handoff-workback.md`](docs/handoff-workback.md); links from [`docs/README.md`](docs/README.md), [`docs/architecture.md`](docs/architecture.md), [`DEPLOY.md`](DEPLOY.md), root [`README.md`](README.md). ADR in [`decisions.md`](decisions.md) (2026-05-15 Handoff Workback full recalibration).
+- **Checks:** **`npm run typecheck`**; **`npm --workspace apps/api run test -- handoff-agent-workback transfer-handoff-funnel`**; **`npm --workspace apps/web run test -- HandoffWorkbackPage`**.
+
+## Note (2026-05-15 — Zero-assumption documentation baseline)
+
+- **Docs:** Canonical pattern [`docs/patterns/zero-assumption-documentation.md`](../docs/patterns/zero-assumption-documentation.md); hub row in [`docs/README.md`](../docs/README.md); [`.cursorrules`](../.cursorrules) Documentation section; ADR in [`decisions.md`](decisions.md) (2026-05-15).
+- **Markers:** Normalized bare `TODO:` / `FIXME`-style markers in Python attachment stubs, `tasks/endpoint_tasks.md`, and docs HTML comments to `TODO[Hephaestus-docs]:` / `<!-- TODO[Hephaestus-docs]: … -->` where applicable.
+- **Code:** `@file` headers — `packages/shared` enriched (including `types.ts` doc fixes + `TransferReconciliation` JSDoc placement); bulk `@file` pass on `apps/api/src` (**54**), `apps/api/test` (**48**), `apps/web/src` (**55**), `apps/api/scripts` **`.mjs`** (**14**, shebang-first), `follow_up_boss/` + `tests/` + `scripts/*.py` (module `@file` lines inside/in addition to existing docstrings), **`apps/api/migrations/*.sql`** (**18**). Config: [`apps/web/vite.config.ts`](../apps/web/vite.config.ts), [`postcss.config.js`](../apps/web/postcss.config.js), [`tailwind.config.js`](../apps/web/tailwind.config.js).
+- **Checks:** **`npm run typecheck`**; **`npm test`** (API Vitest **418**); **`npm --workspace apps/web run test`** (**37**); **`python3 -m pytest -m "not integration and not slow"`** (**183** passed).
+
+## Note (2026-05-15 — ISA Dashboard: communication volume star tooltips)
+
+- **Web:** [`IsaCommunicationVolume.tsx`](apps/web/src/components/IsaCommunicationVolume.tsx) — **`PlainInfoTooltip`** beside the section header explains amber ★ (per-channel #1 for the selected Day/Week window, ties, vs caps / combined-volume styling); each star **`title`** names the channel + **day/week** wording. Vitest [`IsaCommunicationVolume.test.tsx`](apps/web/src/components/IsaCommunicationVolume.test.tsx) (**6**).
+- **Checks:** **`npm run typecheck`**; **`npm --workspace apps/web run test -- IsaCommunicationVolume`**.
+
+## Note (2026-05-15 — Agent work-back audit: median fix + SPA richness)
+
+- **API:** [`computeHandoffAgentWorkback`](apps/api/src/services/handoff-agent-workback.ts) — per receiving-agent **`ar.deltas`** now mirrors ISA logic (first outbound within **7d SLA**), so **`median_sec_to_first_outbound`** on **`by_agent`** is populated. Vitest [`handoff-agent-workback.test.ts`](apps/api/test/handoff-agent-workback.test.ts) asserts **7200**s median for the handoff fixture agent.
+- **Web:** [`HandoffWorkbackPage.tsx`](apps/web/src/pages/HandoffWorkbackPage.tsx) — **`PlainInfoTooltip`** on summary KPIs and key table headers; copy distinguishes **fixed 7d SLA** vs **N-day activity window**; summary adds SMS/email/talk totals, avg talk/call, **≤24h %**; receiving-agent table adds **Talk (window)**, compact **outcomes** (**S·IF·st·nA**), **Med. qualify** / **Med. appt**; unresolved-assignee banner; **Export agents/ISAs CSV**; link to main dashboard funnel; Recharts tooltip formatter typed for strict **`tsc -b`**.
+- **Checks:** **`npm run typecheck`**; **`npm --workspace apps/api run test -- handoff-agent-workback.test.ts`**; **`npm --workspace apps/web run test`** (**36**).
+
 ## Note (2026-05-15 — Coaching by ISA: D1 summaries decoupled from feed)
 
 - **API:** [`GET /api/stats/isa-coaching-summaries`](apps/api/src/routes/stats.ts) + [`isa-coaching-summaries.ts`](apps/api/src/services/isa-coaching-summaries.ts) — completed **`call_audits`** aggregated per ISA over QA lookback **7/14/30** (reference time **`COALESCE(call_called_at, updated_at)`**); Vitest [`isa-coaching-summaries.test.ts`](apps/api/test/isa-coaching-summaries.test.ts).

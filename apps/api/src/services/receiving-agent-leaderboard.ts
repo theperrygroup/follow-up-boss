@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/src/services/receiving-agent-leaderboard.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Receiving-agent leaderboard: ISA-scoped successful-transfer cohort from
  * `tag_event_log` via `selectFirstOccurrenceRows` (same re-attributed
  * `isa_user_id` as KPI tiles / ISA leaderboard — see `buildCteFragment` in

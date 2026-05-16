@@ -5,6 +5,12 @@ Note: Creating custom fields may require admin permissions in Follow Up Boss.
 The API might restrict the creation of new custom fields even with API keys that
 can perform other operations. Existing custom fields can still be retrieved,
 updated, and deleted with appropriate permissions.
+
+@file follow_up_boss/custom_fields.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging

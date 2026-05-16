@@ -1,3 +1,11 @@
+/**
+ * @file packages/shared/src/kpi-definitions-export.ts
+ * @purpose Build a self-contained HTML document of KPI definitions for manager print/download.
+ * @connections apps/web export flow, kpi-manager-tooltips.ts
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
 import { KPI_TOOLTIP_DEFINITIONS, KPI_TOOLTIP_GROUPS } from "./kpi-manager-tooltips.js";
 
 export interface KpiDefinitionsExportOptions {

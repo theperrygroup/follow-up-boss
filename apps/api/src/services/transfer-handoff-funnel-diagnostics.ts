@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/src/services/transfer-handoff-funnel-diagnostics.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Diagnostics for the Transfer & handoff performance funnel — counts the
  * source-table rows in range, the map coverage (mapped vs unmapped), and
  * the most-recent webhook timestamps for each contributing event. The

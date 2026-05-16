@@ -1,3 +1,11 @@
+/**
+ * @file packages/shared/src/kpi-pattern-alerts.ts
+ * @purpose Derive dashboard pattern alerts from KPI summary + reconciliation without extra API calls.
+ * @connections apps/web KpiPatternAlerts, packages/shared/types.ts
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
 import type { KpiSummary, TransferReconciliation } from "./types.js";
 
 export type PatternAlertSeverity = "warning" | "alert";

@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0010_quality_funnel_stage_copy.sql
+-- @purpose D1 schema migration 0010 — quality funnel stage copy.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- Align funnel catalog copy with verified-stage semantics (anchor join + pending labels).
 
 UPDATE quality_stages SET

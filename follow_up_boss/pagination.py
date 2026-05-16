@@ -3,6 +3,12 @@ Smart pagination utilities for Follow Up Boss API.
 
 This module provides advanced pagination strategies to handle deep pagination limits,
 nextLink URLs, and alternative pagination methods.
+
+@file follow_up_boss/pagination.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging

@@ -182,3 +182,10 @@ Python SDK.
   (`Intl.DateTimeFormat`-based, DST-safe). Do not call SQLite `strftime` for day buckets.
 - Avoid heavy npm dependencies; prefer the platform (Web Crypto, `Intl`, `fetch`,
   Workers AI binding, AI Gateway unified API).
+
+### Documentation (Zero-Assumption)
+
+- **Normative pattern:** [`docs/patterns/zero-assumption-documentation.md`](docs/patterns/zero-assumption-documentation.md) — file headers, TSDoc on exports, Python module metadata + Google-style public APIs, SQL migration headers, strict `TODO[ISSUE-ID]:` / `FIXME[SEVERITY]:` markers. Placeholder issues: `TODO[Hephaestus-docs]:` until a real ticket ID exists.
+- **Relationship to memory-bank:** [`memory-bank/`](memory-bank/) remains the **state / decisions / progress** system; this documentation standard is **in-repo code commentary** and does not replace those files.
+- **New modules:** Follow the pattern doc from the first commit. **Edits:** When changing imports, HTTP/D1 contracts, or webhook shapes, update the file’s `@connections` / `@remarks Connections` (TS) or equivalent Python `Connections` lines and `@last-reviewed`.
+- **Precedence:** For **exported surfaces** and **non-trivial logic**, this standard **overrides** generic “keep comments minimal” guidance — still avoid narrating obvious syntax.

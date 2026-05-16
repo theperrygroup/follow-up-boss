@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/defer-webhook-work.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (defer-webhook-work.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it, vi } from "vitest";
 import type { Context } from "hono";
 import { deferWebhookWork } from "../src/webhooks/handlers.js";

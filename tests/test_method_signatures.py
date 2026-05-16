@@ -1,4 +1,23 @@
+"""Hephaestus Python module documentation.
+
+@file tests/test_method_signatures.py
+@purpose Hephaestus follow-up-boss package or pytest module — see docstrings on public APIs.
+@connections Follow Up Boss REST API, tests mirroring this module
+@owner Python SDK / Hephaestus
+@last-reviewed 2026-05-15
+"""
+
 #!/usr/bin/env python3
+
+"""Hephaestus Python module documentation.
+
+@file tests/test_method_signatures.py
+@purpose Hephaestus follow-up-boss package or pytest module — see docstrings on public APIs.
+@connections Follow Up Boss REST API, tests mirroring this module
+@owner Python SDK / Hephaestus
+@last-reviewed 2026-05-15
+"""
+
 """
 Script to analyze method signatures for APIs that failed due to parameter issues.
 """

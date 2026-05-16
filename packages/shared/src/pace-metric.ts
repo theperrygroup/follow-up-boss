@@ -1,3 +1,11 @@
+/**
+ * @file packages/shared/src/pace-metric.ts
+ * @purpose Map pace chart metric selector to canonical ISA tags for successful vs handoff streams.
+ * @connections apps/api pace series, apps/web TransferPaceChart, packages/shared/types.ts
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
 import type { IsaTag } from "./tags.js";
 
 /** Pace chart metric (subset of heatmap KPI tags). */

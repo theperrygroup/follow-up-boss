@@ -53,7 +53,7 @@ Run after deploy:
 | `GET https://isa-web.theperry.group/` | `200`, SPA loads |
 | `GET https://isa-web.theperry.group/api/auth/me` without cookie | `401`, `auth_required` (proves Worker route + guard) |
 
-<!-- TODO: VERIFY owner=[Name] — Confirm smoke URLs if custom domains change. -->
+<!-- TODO[Hephaestus-docs]: VERIFY owner=[Name] — Confirm smoke URLs if custom domains change. -->
 
 ## Rollback
 

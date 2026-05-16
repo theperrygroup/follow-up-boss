@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0012_isa_outbound_messages.sql
+-- @purpose D1 schema migration 0012 — isa outbound messages.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- Outbound email + SMS rows ingested from FUB webhooks (emailsCreated, textMessagesCreated).
 -- Calls remain in `calls`; this table is only for non-call channels.
 

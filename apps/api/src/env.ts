@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/src/env.ts
+ * @purpose Typed `Env` for Hono `AppContext` — D1, AI, FUB keys, cron tuning, and optional Access vars.
+ * @connections wrangler.toml bindings and vars, apps/api/src/index.ts, cookieAuth, fub client
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
 export interface Env {
   DB: D1Database;
   AI: Ai;

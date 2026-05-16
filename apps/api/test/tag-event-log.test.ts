@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/test/tag-event-log.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (tag-event-log.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Unit tests for the `tag_event_log` write/read paths introduced in
  * migration 0008. These tests pin three behaviors:
  *

@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/verify.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (verify.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import { createHmac } from "node:crypto";
 import { verifyFubSignature } from "../src/webhooks/verify.js";

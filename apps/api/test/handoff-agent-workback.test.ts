@@ -1,9 +1,18 @@
+/**
+ * @file apps/api/test/handoff-agent-workback.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (handoff-agent-workback.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import {
   analyzeCallsAfterEntry,
   computeEngagementScore,
   computeHandoffAgentWorkback,
   DEFAULT_SCORING_WEIGHTS,
+  percentileLinearInclusive,
 } from "../src/services/handoff-agent-workback.js";
 import type { Env } from "../src/env.js";
 
@@ -53,6 +62,21 @@ describe("analyzeCallsAfterEntry", () => {
   });
 });
 
+describe("percentileLinearInclusive", () => {
+  it("returns null for empty input", () => {
+    expect(percentileLinearInclusive([], 0.9)).toBeNull();
+  });
+
+  it("returns the sole element", () => {
+    expect(percentileLinearInclusive([42], 0.9)).toBe(42);
+  });
+
+  it("interpolates at p=0.9 for five sorted samples (PERCENTILE.INC-style)", () => {
+    const s = [100, 200, 300, 400, 500];
+    expect(percentileLinearInclusive(s, 0.9)).toBeCloseTo(460, 5);
+  });
+});
+
 interface IsaRow {
   fub_user_id: number;
   name?: string | null;
@@ -99,11 +123,13 @@ interface MockState {
     status: "monitoring" | "resolved" | "stale";
     qa_status: "pending" | "approved" | "rejected";
     agent_assigned_at: string | null;
+    lead_snapshot_json?: string;
   }>;
   leadAssignments: LaRow[];
   calls: CallRow[];
   stageEvents: StageEventRow[];
   leads?: Array<{ fub_person_id: number; last_seen_assigned_user_id: number | null }>;
+  settingsRows?: Array<{ key: string; value_json: string }>;
 }
 
 function makeEnv(state: MockState): Env {
@@ -119,7 +145,7 @@ function makeEnv(state: MockState): Env {
           },
           all() {
             if (/FROM settings/i.test(sql)) {
-              return Promise.resolve({ results: [] });
+              return Promise.resolve({ results: state.settingsRows ?? [] });
             }
             if (
               /WITH first_occurrence_raw AS/i.test(sql) &&
@@ -303,7 +329,7 @@ describe("computeEngagementScore", () => {
 });
 
 describe("computeHandoffAgentWorkback", () => {
-  it("counts handoff cohort touch within 7d", async () => {
+  it("counts handoff cohort touch within 7d (schema v3 + diagnostics)", async () => {
     const state: MockState = {
       isas: [
         { fub_user_id: 100, name: "ISA Pat", active: 1 },
@@ -352,7 +378,11 @@ describe("computeHandoffAgentWorkback", () => {
       "2026-04-30T00:00:00Z",
       { entryKind: "handoff" },
     );
-    expect(r.schema_version).toBe(2);
+    expect(r.schema_version).toBe(3);
+    expect(r.workback_diagnostics?.percentile_interpolation).toBe("linear_inclusive");
+    expect(r.workback_diagnostics?.receiving_tier_cohort.confirmed).toBe(1);
+    expect(r.workback_diagnostics?.funnel_stage2_received_count).toBe(1);
+    expect(r.median_seconds_to_first_outbound_in_activity_window).toBe(7200);
     expect(r.cohort_total).toBe(1);
     expect(r.with_outbound_within_168h).toBe(1);
     expect(r.with_qualifying_call_within_168h).toBe(1);
@@ -362,14 +392,92 @@ describe("computeHandoffAgentWorkback", () => {
     expect(r.by_isa.some((x) => x.isa_user_id === 100 && x.touched_168h === 1)).toBe(
       true,
     );
-    expect(
-      r.by_agent.some(
-        (x) =>
-          x.isa_user_id === 200 &&
-          x.isa_name === "Agent Kim" &&
-          x.touched_168h === 1 &&
-          x.attribution_tier_primary === "confirmed",
-      ),
-    ).toBe(true);
+    const agentRow = r.by_agent.find((x) => x.isa_user_id === 200);
+    expect(agentRow).toBeDefined();
+    expect(agentRow!.touched_168h).toBe(1);
+    expect(agentRow!.isa_name).toBe("Agent Kim");
+    expect(agentRow!.attribution_tier_primary).toBe("confirmed");
+    expect(agentRow!.median_sec_to_first_outbound).toBe(7200);
+  });
+
+  it("aggregates unresolved assignee row (isa_user_id 0) with cohort outcomes", async () => {
+    const state: MockState = {
+      isas: [{ fub_user_id: 100, name: "ISA Pat", active: 1 }],
+      leads: [{ fub_person_id: 502, last_seen_assigned_user_id: 100 }],
+      tagEvents: [
+        {
+          tag: "ISA-HANDOFF",
+          fub_person_id: 502,
+          isa_user_id: 100,
+          occurred_at: "2026-04-21T10:00:00Z",
+        },
+      ],
+      transferEvents: [],
+      leadAssignments: [],
+      calls: [],
+      stageEvents: [],
+    };
+    const r = await computeHandoffAgentWorkback(
+      makeEnv(state),
+      "2026-04-20T00:00:00Z",
+      "2026-04-30T00:00:00Z",
+      { entryKind: "handoff" },
+    );
+    const un = r.by_agent.find((x) => x.isa_user_id === 0);
+    expect(un?.cohort).toBe(1);
+    expect(un?.outcome_fallout_no_agent).toBe(1);
+    expect(r.cohort_fallout_no_agent).toBe(1);
+    expect(r.workback_diagnostics?.receiving_tier_cohort.unresolved).toBe(1);
+    expect(r.workback_diagnostics?.funnel_stage2_received_count).toBe(0);
+  });
+
+  it("leaves activity-window median null when first outbound is outside the window", async () => {
+    const state: MockState = {
+      settingsRows: [
+        { key: "handoffWorkbackActivityWindowDays", value_json: JSON.stringify(1) },
+      ],
+      isas: [
+        { fub_user_id: 100, name: "ISA Pat", active: 1 },
+        { fub_user_id: 200, name: "Agent Kim", active: 1 },
+      ],
+      leads: [{ fub_person_id: 503, last_seen_assigned_user_id: null }],
+      tagEvents: [
+        {
+          tag: "ISA-HANDOFF",
+          fub_person_id: 503,
+          isa_user_id: 100,
+          occurred_at: "2026-04-21T10:00:00Z",
+        },
+      ],
+      transferEvents: [],
+      leadAssignments: [
+        {
+          id: 1,
+          fub_person_id: 503,
+          assigned_user_id: 200,
+          changed_at: "2026-04-21T10:15:00Z",
+        },
+      ],
+      calls: [
+        {
+          fub_person_id: 503,
+          called_at: "2026-04-23T12:00:00Z",
+          duration_seconds: 90,
+          is_incoming: 0,
+          user_id: 200,
+        },
+      ],
+      stageEvents: [],
+    };
+    const r = await computeHandoffAgentWorkback(
+      makeEnv(state),
+      "2026-04-20T00:00:00Z",
+      "2026-04-30T00:00:00Z",
+      { entryKind: "handoff" },
+    );
+    expect(r.median_seconds_to_first_outbound_in_activity_window).toBeNull();
+    expect(r.median_seconds_to_first_outbound).toBe(
+      Math.round((Date.parse("2026-04-23T12:00:00Z") - Date.parse("2026-04-21T10:00:00Z")) / 1000),
+    );
   });
 });

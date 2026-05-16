@@ -1,5 +1,11 @@
 """
 Handles the Deals endpoints for the Follow Up Boss API.
+
+@file follow_up_boss/deals.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging

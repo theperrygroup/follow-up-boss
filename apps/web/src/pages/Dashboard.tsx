@@ -1,3 +1,11 @@
+/**
+ * @file apps/web/src/pages/Dashboard.tsx
+ * @purpose Hephaestus ISA dashboard SPA module — UI, hooks, or tests colocated with components.
+ * @connections apps/web/src/lib/api.ts, apps/api Worker routes, @fub-isa/shared
+ * @owner ISA Dashboard / Cloudflare Pages
+ * @last-reviewed 2026-05-15
+ */
+
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { computeKpiPatternAlerts } from "@fub-isa/shared";
 import type {

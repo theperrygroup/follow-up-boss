@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/backfill-transfer-events-from-log.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (backfill-transfer-events-from-log.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import { backfillTransferEventsFromTagLog } from "../src/services/backfill-transfer-events-from-log.js";
 import { reconcileTransfers } from "../src/services/reconcile-transfers.js";

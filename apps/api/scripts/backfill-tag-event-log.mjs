@@ -1,4 +1,13 @@
 #!/usr/bin/env node
+
+/**
+ * @file apps/api/scripts/backfill-tag-event-log.mjs
+ * @purpose Node maintenance script for D1/FUB operations (run via npm script or wrangler context).
+ * @connections apps/api/migrations, wrangler.toml bindings, Worker env secrets
+ * @owner ISA Dashboard / Worker tooling
+ * @last-reviewed 2026-05-15
+ */
+
 /**
  * Bootstrap the append-only `tag_event_log` (migration 0008) from the
  * historical sources we already have in D1:

@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/src/routes/stats.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
 import { Hono } from "hono";
 import type { AppContext } from "../env.js";
 import { Db } from "../services/d1.js";
@@ -1135,7 +1143,9 @@ statsRoute.get("/transfer-handoff-funnel/cohort", async (c) => {
  * time-to-first-outbound-call, 24h/7d touch rates, non-ISA outbound proxy,
  * qualifying-call coverage, early stage moves, per-ISA and per-receiving-agent
  * rollups. Data is D1 `calls` + `lead_stage_events` (+ roster names); see
- * response field comments in `@fub-isa/shared/types`.
+ * response field comments in `@fub-isa/shared/types`. Current contract is
+ * `schema_version` **3** (diagnostics, activity-window median, linear p90); see
+ * [`docs/handoff-workback.md`](../../../../docs/handoff-workback.md).
  */
 statsRoute.get("/handoff-agent-workback", async (c) => {
   const url = new URL(c.req.url);

@@ -3,6 +3,12 @@ Test cases for critical issues requiring immediate fixes:
 1. Pond filtering regression (0 results instead of 334+ leads)
 2. Deep pagination limit (2000 offset limit)
 3. Enhanced methods implementation
+
+@file tests/test_critical_issues.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 from typing import Any, Optional

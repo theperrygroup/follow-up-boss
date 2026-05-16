@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/src/webhooks/handlers-comms.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
 import type { Context } from "hono";
 import type { AppContext } from "../env.js";
 import { Db } from "../services/d1.js";

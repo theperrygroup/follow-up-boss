@@ -1,4 +1,12 @@
 /**
+ * @file packages/shared/src/normalization.ts
+ * @purpose Convert raw per-bucket transfer counts into comparable daily-pace rates for charts and leaderboard.
+ * @connections apps/api stats services, apps/web pace charts, dashboard-config PaceGranularity
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Daily-pace normalization. Every chart that says "X transfers per day"
  * computes through this helper so hourly, daily, weekly, and monthly views
  * are directly comparable: the y-axis is always "transfers per day" and

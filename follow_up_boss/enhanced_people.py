@@ -3,6 +3,12 @@ Enhanced People API with advanced pagination and filtering capabilities.
 
 This module provides enhanced methods for extracting people data from Follow Up Boss,
 including deep pagination bypass, reliable pond filtering, and comprehensive data operations.
+
+@file follow_up_boss/enhanced_people.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging

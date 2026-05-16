@@ -45,6 +45,8 @@ Production URLs (see [`.cursorrules`](../.cursorrules)):
 2. SPA calls `GET /api/*` stats and settings routes with `credentials: "include"`.
 3. Worker reads D1 (tag history, transfer events, funnel tables, settings) and returns JSON.
 
+For **Handoff agent work-back** (`GET /api/stats/handoff-agent-workback`) — cohort, dual horizons (168h SLA vs activity window), receiving-agent tiers, schema v3 diagnostics, and FUB limitations — see [`docs/handoff-workback.md`](handoff-workback.md).
+
 ### Webhook write path
 
 1. FUB delivers signed payloads to Worker webhook routes.

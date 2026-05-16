@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0016_call_audits_six_metrics.sql
+-- @purpose D1 schema migration 0016 — call audits six metrics.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- Call QA v2: six Likert metrics (no accent-outcome enums). Adds acceptable band.
 -- Rebuilds table to replace computed_final_rating CHECK and drop legacy accent_* columns.
 

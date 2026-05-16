@@ -4,7 +4,7 @@ Items are grouped into **Maintenance**, **Technical debt**, and **Features**. Pr
 
 Seeded from [`memory-bank/progress.md`](../memory-bank/progress.md) and [`memory-bank/activeContext.md`](../memory-bank/activeContext.md). Dates in narrative history are not guaranteed current—use git and Cloudflare dashboards as source of truth.
 
-<!-- TODO: VERIFY owner=[Name] — Reconcile roadmap quarterly against progress.md. -->
+<!-- TODO[Hephaestus-docs]: VERIFY owner=[Name] — Reconcile roadmap quarterly against progress.md. -->
 
 ---
 

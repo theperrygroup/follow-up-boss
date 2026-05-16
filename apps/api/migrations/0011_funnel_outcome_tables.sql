@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0011_funnel_outcome_tables.sql
+-- @purpose D1 schema migration 0011 — funnel outcome tables.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- Transfer & handoff performance funnel: outcome ingestion tables.
 --
 -- See `apps/api/src/services/transfer-handoff-funnel.ts` and the ADR

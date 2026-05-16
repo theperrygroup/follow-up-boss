@@ -3,6 +3,12 @@ Enhanced API client for Follow Up Boss with session management and retry logic.
 
 This module provides a robust API client that handles authentication timeouts,
 implements retry logic, and manages connection pools for long-running operations.
+
+@file follow_up_boss/enhanced_client.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging

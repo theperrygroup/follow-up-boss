@@ -3,6 +3,12 @@ Direct test of the Follow Up Boss API for deals.
 
 This file tests the deals API directly without using the wrapper code
 to see the raw error message and identify the correct field name format.
+
+@file tests/test_fub_api_direct.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import base64

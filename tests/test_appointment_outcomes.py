@@ -1,6 +1,12 @@
 """
 
 Test the Appointment Outcomes API.
+
+@file tests/test_appointment_outcomes.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import os

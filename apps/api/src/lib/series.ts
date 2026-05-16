@@ -1,4 +1,12 @@
 /**
+ * @file apps/api/src/lib/series.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Numeric helpers for the dashboard's time-series math: rolling means,
  * percentile across same-index values, and ordinary least-squares slope.
  *

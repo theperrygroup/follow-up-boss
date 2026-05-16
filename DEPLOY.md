@@ -140,6 +140,8 @@ webhook traffic forward (no historical backfill in this train).
 After deploy, send a test outbound email and SMS in FUB and confirm D1 rows in
 `isa_outbound_messages` and `GET /api/stats/communication-volume` (authenticated).
 
+**Handoff work-back:** interpreting `GET /api/stats/handoff-agent-workback` (fixed 7d SLA vs activity window, receiving-agent tiers, schema v3 diagnostics) is documented in [`docs/handoff-workback.md`](../docs/handoff-workback.md). Operators should read the **data limitations** section before changing thresholds or coaching from this tab alone.
+
 > Note: FUB signs webhooks with `HMAC-SHA256(X-System-Key, base64(rawBody))`
 > and sends the lowercase hex digest in the `FUB-Signature` header (see
 > [docs](https://docs.followupboss.com/reference/webhooks-guide)). The Worker

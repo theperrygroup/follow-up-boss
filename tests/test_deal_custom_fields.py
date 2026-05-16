@@ -1,6 +1,12 @@
 """
 
 Test the Deal Custom Fields API.
+
+@file tests/test_deal_custom_fields.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import os

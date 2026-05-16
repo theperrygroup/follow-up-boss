@@ -1,3 +1,12 @@
+"""Hephaestus Python module documentation.
+
+@file tests/test_client_exceptions.py
+@purpose Hephaestus follow-up-boss package or pytest module — see docstrings on public APIs.
+@connections Follow Up Boss REST API, tests mirroring this module
+@owner Python SDK / Hephaestus
+@last-reviewed 2026-05-15
+"""
+
 from typing import Any, Dict, Optional
 
 import pytest

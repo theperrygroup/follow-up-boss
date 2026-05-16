@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/support/waitUntilHarness.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (waitUntilHarness.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import type { ExecutionContext } from "hono";
 
 /**

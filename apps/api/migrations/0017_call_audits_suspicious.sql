@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0017_call_audits_suspicious.sql
+-- @purpose D1 schema migration 0017 — call audits suspicious.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- Suspicious activity / metric gaming flags, ISA subject for rollups, penalty snapshots.
 
 ALTER TABLE call_audits ADD COLUMN audit_subject_isa_user_id INTEGER;

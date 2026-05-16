@@ -4,6 +4,12 @@ Webhook utilities for Follow Up Boss API.
 This module provides helper functions for parsing and processing webhook
 payloads from Follow Up Boss, including extracting person IDs from various
 payload formats and fetching related resources.
+
+@file follow_up_boss/webhook_utils.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import base64

@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/src/lib/suspicious-escalation.ts
+ * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
+ * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
+ * @owner ISA Dashboard / Cloudflare Worker
+ * @last-reviewed 2026-05-15
+ */
+
 import { rollingPenaltyFromRate7d } from "@fub-isa/shared/call-audit-score";
 
 export type SuspiciousEscalationStatus = "under_review" | "high_risk_manipulation" | null;

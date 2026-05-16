@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0005_tag_events_unique.sql
+-- @purpose D1 schema migration 0005 — tag events unique.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- 0005_tag_events_unique.sql
 -- Collapse duplicate (tag, fub_person_id) rows that crept in from concurrent
 -- peopleTagsCreated deliveries (two FUB webhook fires for the same tag a few

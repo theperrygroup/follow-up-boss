@@ -1,5 +1,11 @@
 """
 API bindings for Follow Up Boss Person Attachments endpoints.
+
+@file follow_up_boss/person_attachments.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import logging
@@ -159,7 +165,7 @@ class PersonAttachments:
             IOError: If there's an issue with the file object.
             NotImplementedError: This method needs specific API documentation.
         """
-        # TODO: Implementation requires specific API documentation on multipart upload format
+        # TODO[Hephaestus-docs]: Implementation requires specific API documentation on multipart upload format
         # The API appears to have specific requirements for file uploads that are not standard
         # We've attempted various approaches but received errors including:
         # - "Invalid fields in the request body: description, file"
@@ -188,7 +194,7 @@ class PersonAttachments:
             FollowUpBossApiException: If the API call fails.
             NotImplementedError: This method needs specific API documentation.
         """
-        # TODO: Implementation requires further API documentation
+        # TODO[Hephaestus-docs]: Implementation requires further API documentation
         endpoint = f"personAttachments/{attachment_id}"
         logger.warning(
             "Person attachment retrieval is not implemented due to API constraints."
@@ -218,7 +224,7 @@ class PersonAttachments:
             FollowUpBossApiException: If the API call fails.
             NotImplementedError: This method needs specific API documentation.
         """
-        # TODO: Implementation requires further API documentation
+        # TODO[Hephaestus-docs]: Implementation requires further API documentation
         endpoint = f"personAttachments/{attachment_id}"
         logger.warning(
             "Person attachment update is not implemented due to API constraints."
@@ -243,7 +249,7 @@ class PersonAttachments:
             FollowUpBossApiException: If the API call fails.
             NotImplementedError: This method needs specific API documentation.
         """
-        # TODO: Implementation requires further API documentation
+        # TODO[Hephaestus-docs]: Implementation requires further API documentation
         endpoint = f"personAttachments/{attachment_id}"
         logger.warning(
             "Person attachment deletion is not implemented due to API constraints."

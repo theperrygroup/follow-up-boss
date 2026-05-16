@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/stats-pace-metric.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (stats-pace-metric.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import type { Env } from "../src/env.js";
 import { computeIsaPace } from "../src/services/pace.js";

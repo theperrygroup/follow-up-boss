@@ -1,3 +1,11 @@
+/**
+ * @file apps/api/test/d1-upsert-lead.test.ts
+ * @purpose Vitest coverage for Hephaestus ISA Worker behavior (d1-upsert-lead.test.ts).
+ * @connections Implementation under apps/api/src mirrored by this test file
+ * @owner ISA Dashboard / Worker tests
+ * @last-reviewed 2026-05-15
+ */
+
 import { describe, expect, it } from "vitest";
 import { Db } from "../src/services/d1.js";
 import type { Env } from "../src/env.js";

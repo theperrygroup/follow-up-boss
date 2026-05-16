@@ -1,4 +1,12 @@
 /**
+ * @file packages/shared/src/performance-chart-math.ts
+ * @purpose Pure math for ISA pace chart Y-scale, performance condition badges, and trend confidence.
+ * @connections apps/web TransferPaceChart, packages/shared/types.ts PacePersonnelChange
+ * @owner ISA Dashboard / Shared types
+ * @last-reviewed 2026-05-15
+ */
+
+/**
  * Pure helpers for ISA performance pace chart (Y scaling, visual trend, badges).
  * Condition assignment uses data-sufficiency gates, relative slope vs Y-scale range,
  * grouped 6-bucket trend, and optional personnel-driven Power Change.

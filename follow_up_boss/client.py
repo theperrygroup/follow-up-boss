@@ -28,6 +28,12 @@ Usage:
         )
 
 For more information, see: https://docs.followupboss.com/reference#identification
+
+@file follow_up_boss/client.py
+@purpose Hephaestus follow-up-boss — see existing module prose above/below.
+@connections tests/ and follow_up_boss/ peers
+@owner Python SDK
+@last-reviewed 2026-05-15
 """
 
 import os
@@ -299,7 +305,7 @@ class FollowUpBossApiClient:
             headers.pop("Content-Type", None)
 
         # Debug output for request (useful for troubleshooting API issues)
-        # TODO: Consider making this configurable via environment variable or parameter
+        # TODO[Hephaestus-docs]: Consider making this configurable via environment variable or parameter
         print(f"\n=== API Request ===")
         print(f"Method: {method}")
         print(f"URL: {url}")
@@ -323,7 +329,7 @@ class FollowUpBossApiClient:
             )
 
             # Debug output for response (helps with API troubleshooting and development)
-            # TODO: Consider making this configurable via environment variable or parameter
+            # TODO[Hephaestus-docs]: Consider making this configurable via environment variable or parameter
             print(f"\n=== API Response ===")
             print(f"Status: {response.status_code}")
             print(f"Headers: {dict(response.headers)}")

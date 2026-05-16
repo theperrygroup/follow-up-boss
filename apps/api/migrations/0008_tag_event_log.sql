@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0008_tag_event_log.sql
+-- @purpose D1 schema migration 0008 — tag event log.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- 0008_tag_event_log.sql
 -- Append-only event log for ISA tag applications. Distinct from `tag_events`,
 -- which is now a CURRENT-STATE table (one row per (tag, fub_person_id),

@@ -1,3 +1,10 @@
+-- @file apps/api/migrations/0001_init.sql
+-- @purpose D1 schema migration 0001 — init.
+-- @connections Prior migrations in sequence; Worker code in apps/api/src that reads affected tables
+-- @owner D1 schema / ISA Dashboard
+-- @last-reviewed 2026-05-15
+--
+
 -- 0001_init.sql
 -- Schema for the FUB ISA dashboard.
 -- Times stored as ISO-8601 strings in UTC (e.g. "2026-04-25T20:34:00Z").
