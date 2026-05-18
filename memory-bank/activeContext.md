@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-18 — CI Python 3.8 matrix fix)
+
+- **Cause:** GitHub Actions run **26038344561** — `python (3.8)` failed at `pip install -e ".[dev]"` because **`setuptools>=82`** (Dependabot) requires Python **≥3.9**; dev/runtime floors (`pytest` 8.4+, `requests` 2.32.5, `python-dotenv` 1.2.1, lint tools) likewise have no 3.8 wheels.
+- **Fix:** [`pyproject.toml`](../pyproject.toml) — `build-system` **`setuptools>=61.2,<82`**; PEP 508 markers on **runtime** + **`[dev]`** optional-deps (3.8 gets `pytest<8.4`, `pytest-cov<7`, capped `requests`/`python-dotenv`; lint stack **3.9+** only).
+- **Checks:** local **`python3 -m pytest -q`** (**183** passed); **`npm run typecheck`**; **`npm test`** (**425** API). Push and confirm **python (3.8)** + **python (3.11)** green in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
+
 ## Note (2026-05-16 — Agent work-back routing insights charts)
 
 - **Web:** [`HandoffWorkbackAgentInsights.tsx`](apps/web/src/pages/handoff-workback/HandoffWorkbackAgentInsights.tsx) — volume vs quality scatter (cohort × success% or touched ≤7d), median quadrant lines, tier-colored bubbles; 100% stacked outcome bars sorted by fallout; min-cohort filter (default 3), hide unresolved, scope callout. Wired from [`HandoffWorkbackPage.tsx`](apps/web/src/pages/HandoffWorkbackPage.tsx). Vitest [`HandoffWorkbackAgentInsights.test.ts`](apps/web/src/pages/handoff-workback/HandoffWorkbackAgentInsights.test.ts) + page test.

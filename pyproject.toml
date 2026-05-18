@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=82.0.1", "wheel"]
+requires = ["setuptools>=61.2,<82", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -28,20 +28,27 @@ classifiers = [
 ]
 requires-python = ">=3.8"
 dependencies = [
-    "requests>=2.32.5",
-    "python-dotenv>=1.2.1",
+    # Dependabot floors; last PyPI wheels for 3.8 are one patch below 3.9+ releases.
+    "requests>=2.32.5; python_version>='3.9'",
+    "requests>=2.32.4,<2.32.5; python_version<'3.9'",
+    "python-dotenv>=1.2.1; python_version>='3.9'",
+    "python-dotenv>=1.0.1,<1.2; python_version<'3.9'",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.4.2",
-    "pytest-cov>=7.1.0",
-    "black>=25.11.0",
-    "isort>=6.1.0",
-    "mypy>=1.19.1",
-    "flake8>=7.3.0",
-    "pylint>=3.3.9",
-    "types-requests>=2.32.4.20260107",
+    # CI matrix 3.11+ / local 3.9+: current toolchain (Dependabot floors).
+    "pytest>=8.4.2; python_version>='3.9'",
+    "pytest-cov>=7.1.0; python_version>='3.9'",
+    "black>=25.11.0; python_version>='3.9'",
+    "isort>=6.1.0; python_version>='3.9'",
+    "mypy>=1.19.1; python_version>='3.9'",
+    "flake8>=7.3.0; python_version>='3.9'",
+    "pylint>=3.3.9; python_version>='3.9'",
+    "types-requests>=2.32.4.20260107; python_version>='3.9'",
+    # CI matrix 3.8: last pytest/pytest-cov releases that support 3.8 (lint tools omitted).
+    "pytest>=7.4.0,<8.4; python_version<'3.9'",
+    "pytest-cov>=4.1.0,<7; python_version<'3.9'",
 ]
 mcp = [
     "fastmcp>=0.1.0",

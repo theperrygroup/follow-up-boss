@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **CI — Python 3.8 matrix restore (2026-05-18):** Cap **`setuptools<82`** in [`pyproject.toml`](../pyproject.toml) `build-system` (setuptools 82 requires 3.9+). PEP 508 markers on runtime **`requests`** / **`python-dotenv`** and **`[dev]`** (3.8: `pytest<8.4`, `pytest-cov<7`; lint tools 3.9+ only). Fixes Actions run **26038344561** `pip install -e ".[dev]"` failure. Local **`pytest -q`** **183** passed; **`npm run typecheck`** + **`npm test`** **425**.
+
 - [x] **ISA Dashboard — Agent work-back routing insights (2026-05-16):** [`HandoffWorkbackAgentInsights.tsx`](apps/web/src/pages/handoff-workback/HandoffWorkbackAgentInsights.tsx) scatter + outcome stack + guardrails; page integration; Vitest **6** HandoffWorkback tests. **`npm run typecheck`**.
 
 - [x] **Docs — Documentation audit script + CI wiring (2026-05-16):** [`scripts/audit-documentation.mjs`](../scripts/audit-documentation.mjs) (tiered scan, `memory-bank/documentation-audit-*.md`); root **`npm run docs:audit`** / **`docs:check`**; [`docs/runbooks/documentation-audit.md`](../docs/runbooks/documentation-audit.md) + [`docs/README.md`](../docs/README.md) hub + [`docs/runbooks.md`](../docs/runbooks.md); [`docs/patterns/zero-assumption-documentation.md`](../docs/patterns/zero-assumption-documentation.md) Enforcement subsection; [`CONTRIBUTING.md`](../CONTRIBUTING.md) checklist; [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) step with **`continue-on-error: true`** until Tier 1 ratchet complete.
