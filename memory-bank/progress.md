@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **Cloudflare production sync (2026-05-18):** **`npm run migrate:remote`** — no pending migrations (remote **`0018`** verified). **`npm run deploy:api`** → **`fub-isa-api`** version **`571df3f8-1f1b-4488-b480-309511081bfc`**. **`npm run build:web`** + **`npm run deploy:web`** → **`https://0d122c67.fub-isa-web.pages.dev`** / **`https://isa-web.theperry.group`** (Source **`b252af2`**). Preflight: **`npm run typecheck`**; API Vitest **425**; web **43**; pytest **183**. Smoke: **`/healthz`** **200**; protected **`/api/*`** **401** without cookie; SPA **200**; bundle includes Handoff Workback insights strings. Git **`b252af2`**. **Operator:** logged-in pass on **`/handoff-workback`** + **`/live-activity`**.
+
 - [x] **CI — Python 3.8 matrix restore (2026-05-18):** Cap **`setuptools<82`** in [`pyproject.toml`](../pyproject.toml) `build-system` (setuptools 82 requires 3.9+). PEP 508 markers on runtime **`requests`** / **`python-dotenv`** and **`[dev]`** (3.8: `pytest<8.4`, `pytest-cov<7`; lint tools 3.9+ only). Fixes Actions run **26038344561** `pip install -e ".[dev]"` failure. Local **`pytest -q`** **183** passed; **`npm run typecheck`** + **`npm test`** **425**.
 
 - [x] **ISA Dashboard — Agent work-back routing insights (2026-05-16):** [`HandoffWorkbackAgentInsights.tsx`](apps/web/src/pages/handoff-workback/HandoffWorkbackAgentInsights.tsx) scatter + outcome stack + guardrails; page integration; Vitest **6** HandoffWorkback tests. **`npm run typecheck`**.

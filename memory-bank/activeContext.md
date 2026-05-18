@@ -2,6 +2,16 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-18 — Cloudflare production sync)
+
+- **Git at deploy time:** **`b252af2`** (includes agent work-back insights UI + handoff API updates; **`setuptools<82`** CI fix already on branch).
+- **D1:** **`npm run migrate:remote`** — no pending migrations; remote **`d1_migrations`** through **`0018_call_audits_transition_quality.sql`** verified.
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`571df3f8-1f1b-4488-b480-309511081bfc`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
+- **Pages:** **`npm run build:web`** + **`npm run deploy:web`** → **`https://0d122c67.fub-isa-web.pages.dev`** (project **`fub-isa-web`**; wrangler Source **`b252af2`**; custom domain **`https://isa-web.theperry.group`**). Production bundle **`index-qsYN5uiu.js`** includes **Volume vs quality** (Handoff Workback agent insights).
+- **Preflight:** **`npm ci`**; **`npm run typecheck`**; API Vitest **425**; web Vitest **43**; **`python3 -m pytest -q`** **183** passed.
+- **Smoke (curl):** Worker **`/healthz`** **200** `{"ok":true}`; same-origin **`/api/auth/me`**, **`/api/stats/isa-coaching-summaries`**, **`/api/stats/handoff-agent-workback`** without cookie **401** `auth_required`; SPA **`/`** **200** on custom domain and **`fub-isa-web.pages.dev`**.
+- **Operator:** Log in and spot-check **`/handoff-workback`** (scatter + outcome stack) and **`/live-activity`** (coaching cards, 30s–&lt;90s filter, infinite scroll).
+
 ## Note (2026-05-18 — CI Python 3.8 matrix fix)
 
 - **Cause:** GitHub Actions run **26038344561** — `python (3.8)` failed at `pip install -e ".[dev]"` because **`setuptools>=82`** (Dependabot) requires Python **≥3.9**; dev/runtime floors (`pytest` 8.4+, `requests` 2.32.5, `python-dotenv` 1.2.1, lint tools) likewise have no 3.8 wheels.
