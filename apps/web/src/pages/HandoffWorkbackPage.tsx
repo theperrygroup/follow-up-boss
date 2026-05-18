@@ -32,6 +32,7 @@ import { PlainInfoTooltip } from "../components/PlainInfoTooltip.js";
 import { api } from "../lib/api.js";
 import { getErrorMessage } from "../lib/errors.js";
 import { HandoffWorkbackDiagnosticsPanel } from "./handoff-workback/HandoffWorkbackDiagnosticsPanel.js";
+import { HandoffWorkbackAgentInsights } from "./handoff-workback/HandoffWorkbackAgentInsights.js";
 
 const TIP_COHORT_ENTERED =
   "Leads in the transfer + handoff cohort after first-occurrence tag dedup in the selected date range and ISA filter.";
@@ -767,6 +768,13 @@ export function HandoffWorkbackPage() {
               </ResponsiveContainer>
             </div>
           </section>
+
+          {workbackSchemaAtLeast(data, 2) ? (
+            <HandoffWorkbackAgentInsights
+              byAgent={data.by_agent}
+              richSchema={workbackSchemaAtLeast(data, 2)}
+            />
+          ) : null}
 
           <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
             <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-slate-400">

@@ -143,6 +143,10 @@ Before finishing an edit that touches documented surfaces:
 3. TODO/FIXME tags use the strict prefixes; placeholders use **`TODO[Hephaestus-docs]:`** (or agreed slug).
 4. File headers exist and **`@last-reviewed`** reflects reality.
 
+### Automated audit
+
+Run **`npm run docs:audit`** from the repo root (see [Documentation audit runbook](../runbooks/documentation-audit.md)). The script writes **`memory-bank/documentation-audit-YYYY-MM-DD.md`** and prints a tiered summary. When CI is configured to **fail** on Tier 1 gaps, a non-zero exit from that step blocks the merge until critical surfaces are addressed.
+
 **Optional later:** ESLint + `eslint-plugin-jsdoc` for `apps/*` — requires an explicit dependency decision; not required for this pattern to be normative.
 
 ---

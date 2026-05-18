@@ -20,6 +20,7 @@ Typical flow:
   - API: `npm test` (Vitest in `apps/api`).
   - Web: `npm --workspace apps/web run test`.
 - [ ] **Types** — `npm run typecheck` (both workspaces).
+- [ ] **Documentation audit** — When touching Tier 1 surfaces (`packages/shared`, `apps/api/src/routes`, `apps/api/migrations`, `follow_up_boss/`, or paths matching compliance keywords), run `npm run docs:audit` locally. If CI enforces the audit without `continue-on-error`, PRs must be green.
 - [ ] **Python style** — `black follow_up_boss tests` and `isort follow_up_boss tests` for library changes.
 - [ ] **Secrets** — Never commit API keys, hashes, or `.dev.vars`.
 - [ ] **Docs** — If you change routes, auth, webhooks, D1 schema, deploy workflows, or CI gates: update [`docs/architecture.md`](docs/architecture.md) and/or an ADR under [`docs/adr/`](docs/adr/README.md) in the same PR (or same-day follow-up with an issue link).

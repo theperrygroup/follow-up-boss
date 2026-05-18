@@ -8,6 +8,10 @@ For **first-time environment creation** (D1, secrets, webhook URLs), follow [`DE
 - `npx wrangler login` or `CLOUDFLARE_API_TOKEN` (+ `CLOUDFLARE_ACCOUNT_ID` where needed) on the operator machine.
 - Node **24** and npm **11** aligned with CI (see [`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 
+## Documentation quality audit
+
+- Run **`npm run docs:audit`** from repo root; see [Documentation audit](runbooks/documentation-audit.md) for tiers, report path, and CI behavior.
+
 ## Deploy (happy path)
 
 From repository root after merge to `main` and green CI:

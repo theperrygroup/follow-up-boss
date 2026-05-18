@@ -30,6 +30,11 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Documentation audit (Tier 1)
+        # Remove continue-on-error once Tier 1 is clean and merges should block on doc gaps.
+        continue-on-error: true
+        run: npm run docs:audit
+
       - name: Test API (Vitest)
         run: npm run test
 

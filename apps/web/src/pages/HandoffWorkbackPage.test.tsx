@@ -72,8 +72,8 @@ function makeV3Workback(): HandoffAgentWorkbackResponse {
       {
         isa_user_id: 200,
         isa_name: "Agent Z",
-        cohort: 2,
-        touched_168h: 2,
+        cohort: 8,
+        touched_168h: 8,
         median_sec_to_first_outbound: 3600,
         attribution_tier_primary: "confirmed",
         outbound_calls_after_entry: 4,
@@ -150,6 +150,24 @@ describe("HandoffWorkbackPage", () => {
     expect(screen.getAllByText(/Funnel stage 2 \(received\)/i).length).toBeGreaterThanOrEqual(1);
   });
 
+  it("renders agent routing insights charts when schema v2+", async () => {
+    render(
+      <MemoryRouter>
+        <HandoffWorkbackPage />
+      </MemoryRouter>,
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Agent routing insights/i }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText(/Volume vs quality/i)).toBeInTheDocument();
+    expect(screen.getByText(/Outcome mix \(100%\)/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/this transfer\/handoff cohort only/i),
+    ).toBeInTheDocument();
+  });
+
   it("surfaces ISA roster load errors without blocking workback", async () => {
     vi.mocked(api.isas).mockRejectedValue(new Error("network down"));
     render(
@@ -161,7 +179,9 @@ describe("HandoffWorkbackPage", () => {
       expect(screen.getByText(/ISA roster:/i)).toBeInTheDocument();
     });
     await waitFor(() => {
-      expect(screen.getByText(/Workback diagnostics/i)).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: /Workback diagnostics/i }),
+      ).toBeInTheDocument();
     });
   });
 });

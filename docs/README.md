@@ -13,6 +13,7 @@ The repository root [`README.md`](../README.md) is the primary landing page (pur
 | [Architecture overview](architecture.md) | System diagram, data flows, dependencies, auth, scalability |
 | [Architecture Decision Records](adr/README.md) | Numbered ADRs (canonical narrative still in [`memory-bank/decisions.md`](../memory-bank/decisions.md)) |
 | [Runbooks](runbooks.md) | Deploy, rollback, smoke checks, incidents |
+| [Documentation audit](runbooks/documentation-audit.md) | `npm run docs:audit`, Tier 1/2 output, report path, CI toggle |
 | [Roadmap and technical debt](roadmap.md) | Maintenance, debt, and feature backlog with priorities |
 | [Glossary and onboarding](glossary-onboarding.md) | Domain terms, env vars, 3-day ramp-up |
 | [Janus Chrome extension (spec)](readme-janus-extension.md) | Planned MV3 extension: ISA disposition enforcement, FUB overlay, proposed `/api/janus/*` contract with Hephaestus |

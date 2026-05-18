@@ -2,6 +2,15 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-16 — Agent work-back routing insights charts)
+
+- **Web:** [`HandoffWorkbackAgentInsights.tsx`](apps/web/src/pages/handoff-workback/HandoffWorkbackAgentInsights.tsx) — volume vs quality scatter (cohort × success% or touched ≤7d), median quadrant lines, tier-colored bubbles; 100% stacked outcome bars sorted by fallout; min-cohort filter (default 3), hide unresolved, scope callout. Wired from [`HandoffWorkbackPage.tsx`](apps/web/src/pages/HandoffWorkbackPage.tsx). Vitest [`HandoffWorkbackAgentInsights.test.ts`](apps/web/src/pages/handoff-workback/HandoffWorkbackAgentInsights.test.ts) + page test.
+
+## Note (2026-05-16 — Documentation audit wired)
+
+- **Tooling:** [`scripts/audit-documentation.mjs`](../scripts/audit-documentation.mjs); **`npm run docs:audit`** / **`npm run docs:check`** in root [`package.json`](../package.json). Report: **`memory-bank/documentation-audit-YYYY-MM-DD.md`**. Runbook: [`docs/runbooks/documentation-audit.md`](../docs/runbooks/documentation-audit.md). CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs the audit on the **node** job with **`continue-on-error: true`** until Tier 1 is clean; remove that flag to block merges on Tier 1 gaps.
+- **Checks:** **`npm run docs:audit`** (Tier 1 currently reports gaps — expected ratchet baseline).
+
 ## Note (2026-05-15 — Cloudflare production deploy)
 
 - **D1:** **`npm run migrate:remote`** — no pending migrations.
