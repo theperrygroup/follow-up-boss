@@ -16,7 +16,9 @@ The repository root [`README.md`](../README.md) is the primary landing page (pur
 | [Documentation audit](runbooks/documentation-audit.md) | `npm run docs:audit`, Tier 1/2 output, report path, CI toggle |
 | [Roadmap and technical debt](roadmap.md) | Maintenance, debt, and feature backlog with priorities |
 | [Glossary and onboarding](glossary-onboarding.md) | Domain terms, env vars, 3-day ramp-up |
+| [Webhook and Janus integration guide](webhook-and-janus-integration-guide.md) | Canonical reference: FUB `/webhooks/*` signing + events, Janus `POST /api/janus/sync` contract, auth, deploy checklist |
 | [Janus Chrome extension (spec)](readme-janus-extension.md) | Planned MV3 extension: ISA disposition enforcement, FUB overlay, proposed `/api/janus/*` contract with Hephaestus |
+| [Manage Janus (operator user guide)](manage-janus-user-guide.md) | How to use `/manage-janus`, issue webhook URL + per-ISA sync keys, rotate/revoke, verify ingest |
 | [ISA tags in FUB (user guide)](readme-isa-tags.md) | Which tags to apply when, spelling rules, accuracy / reconcile notes for the ISA dashboard |
 
 ## Related repo docs

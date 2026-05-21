@@ -1,0 +1,61 @@
+{
+  "subdomain": "theperry2",
+  "syncTimestamp": 1747776123456,
+  "status": "active",
+  "elapsedMs": 7234000,
+  "totalTouched": 47,
+  "dials": 38,
+  "transfers": 9,
+  "recycled": 12,
+  "agentBusy": 5,
+  "transferFailed": 3,
+  "connectRate": 84,
+  "transferRate": 24,
+  "dialsPerHour": 19,
+  "leads": {
+    "viewed": 45,
+    "working": 38,
+    "recycled": 12,
+    "transferOk": 7,
+    "agentBusy": 5,
+    "transferFailed": 3,
+    "handoff": 2
+  },
+  "log": [
+    {
+      "time": 1747776102000,
+      "leadName": "Jane Doe",
+      "leadId": "12345678",
+      "action": "Transfer OK",
+      "rawTag": "ISA_TRANSFER_SUCCESSFUL"
+    },
+    {
+      "time": 1747776081000,
+      "leadName": "John Smith",
+      "leadId": "87654321",
+      "action": "Working",
+      "rawTag": "ISA-WORKING"
+    },
+    {
+      "time": 1747776033000,
+      "leadName": "Maria Garcia",
+      "leadId": "55501234",
+      "action": "Agent Busy",
+      "rawTag": "ISA_ATTEMPTED_TRANSFER_REALTOR_UNAVAILABLE"
+    },
+    {
+      "time": 1747775994000,
+      "leadName": "Chen Wei",
+      "leadId": "44409876",
+      "action": "Recycle",
+      "rawTag": "ISA-RECYCLE"
+    },
+    {
+      "time": 1747775960000,
+      "leadName": "Unknown",
+      "leadId": "33312345",
+      "action": "Viewed",
+      "rawTag": "ISA-VIEWED"
+    }
+  ]
+}

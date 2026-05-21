@@ -364,6 +364,35 @@ function recentEventsCallFilterParam(
   return { callFilter: filter };
 }
 
+function parseIsaUserIdsFromUrl(): number[] {
+  if (typeof window === "undefined") return [];
+  const raw = new URLSearchParams(window.location.search).get("isa");
+  if (raw == null || raw.trim().length === 0) return [];
+  const ids: number[] = [];
+  for (const part of raw.split(",")) {
+    const n = Number.parseInt(part.trim(), 10);
+    if (Number.isInteger(n) && n > 0) ids.push(n);
+  }
+  return [...new Set(ids)].sort((a, b) => a - b);
+}
+
+function syncIsaFilterToUrl(ids: number[]): void {
+  if (typeof window === "undefined") return;
+  const params = new URLSearchParams(window.location.search);
+  if (ids.length === 0) params.delete("isa");
+  else params.set("isa", ids.join(","));
+  const qs = params.toString();
+  const path = window.location.pathname;
+  window.history.replaceState(null, "", qs.length > 0 ? `${path}?${qs}` : path);
+}
+
+function recentEventsIsaParam(
+  isaUserIds: number[],
+): { isaUserIds?: number[] } | Record<string, never> {
+  if (isaUserIds.length === 0) return {};
+  return { isaUserIds };
+}
+
 type IsaRosterState =
   | { kind: "pending" }
   | { kind: "ready"; rows: IsaRow[] }
@@ -385,6 +414,10 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
   const [page0HasMore, setPage0HasMore] = useState(false);
   const [lastAppendHasMore, setLastAppendHasMore] = useState(false);
   const [durationCallFilter, setDurationCallFilter] = useState<RecentEventsCallFilter>("all");
+  const [selectedIsaUserIds, setSelectedIsaUserIds] = useState<number[]>(() =>
+    parseIsaUserIdsFromUrl(),
+  );
+  const selectedIsaKey = selectedIsaUserIds.join(",");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -409,7 +442,9 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       .isas()
       .then((r) => {
         if (cancelled) return;
-        const rows = r.rows.filter((x) => x.active === 1);
+        const rows = r.rows.filter(
+          (x) => x.active === 1 && (x.departed_at == null || x.departed_at.length === 0),
+        );
         setIsaRosterState({ kind: "ready", rows });
       })
       .catch(() => {
@@ -534,6 +569,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     canLoadMore,
     displayRows,
     durationCallFilter,
+    selectedIsaUserIds,
     pageSize,
     historicalRange: committedRange,
   });
@@ -542,6 +578,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     canLoadMore,
     displayRows,
     durationCallFilter,
+    selectedIsaUserIds,
     pageSize,
     historicalRange: committedRange,
   };
@@ -552,6 +589,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       canLoadMore: more,
       displayRows: rows,
       durationCallFilter: durationFilter,
+      selectedIsaUserIds: isaIds,
       pageSize: ps,
       feedTab: tab,
       historicalRange,
@@ -569,6 +607,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
         beforeOccurredAt: last.occurred_at,
         beforeId: last.id,
         ...recentEventsCallFilterParam(durationFilter),
+        ...recentEventsIsaParam(isaIds),
         ...(tab === "historical" && historicalRange != null
           ? {
               fromOccurredAt: historicalRange.fromIso,
@@ -616,6 +655,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
         const r = await api.recentEvents({
           limit: pageSize,
           ...recentEventsCallFilterParam(durationCallFilter),
+          ...recentEventsIsaParam(selectedIsaUserIds),
         });
         if (!cancelled) {
           setHeadRows(r.rows);
@@ -640,7 +680,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [feedTab, pageSize, durationCallFilter]);
+  }, [feedTab, pageSize, durationCallFilter, selectedIsaKey]);
 
   useEffect(() => {
     if (feedTab !== "historical") return;
@@ -664,6 +704,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
           fromOccurredAt: committedRange.fromIso,
           toOccurredAt: committedRange.toIso,
           ...recentEventsCallFilterParam(durationCallFilter),
+          ...recentEventsIsaParam(selectedIsaUserIds),
         });
         if (!cancelled) {
           setHeadRows(r.rows);
@@ -680,7 +721,7 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
     return () => {
       cancelled = true;
     };
-  }, [feedTab, committedRange, pageSize, durationCallFilter]);
+  }, [feedTab, committedRange, pageSize, durationCallFilter, selectedIsaKey]);
 
   useEffect(() => {
     const root = listRef.current;
@@ -703,7 +744,26 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
       feedScrollObserverRef.current = null;
       io.disconnect();
     };
-  }, [loadMore, durationCallFilter, pageSize, loading, canLoadMore, feedTab, committedRange]);
+  }, [loadMore, durationCallFilter, selectedIsaKey, pageSize, loading, canLoadMore, feedTab, committedRange]);
+
+  const rosterForIsaChips =
+    isaRosterState.kind === "ready" ? isaRosterState.rows : [];
+
+  const toggleIsaFilter = (fubUserId: number) => {
+    setSelectedIsaUserIds((prev) => {
+      const set = new Set(prev);
+      if (set.has(fubUserId)) set.delete(fubUserId);
+      else set.add(fubUserId);
+      const next = [...set].sort((a, b) => a - b);
+      syncIsaFilterToUrl(next);
+      return next;
+    });
+  };
+
+  const clearIsaFilter = () => {
+    setSelectedIsaUserIds([]);
+    syncIsaFilterToUrl([]);
+  };
 
   const applyHistoricalPreset = (build: () => { fromIso: string; toIso: string }) => {
     const { fromIso, toIso } = build();
@@ -911,6 +971,42 @@ export function LiveFeed({ variant = "panel", limit: limitProp }: LiveFeedProps)
             <span className="text-xs text-slate-500">Loads on demand (no polling)</span>
           )}
         </div>
+        {rosterForIsaChips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[10px] font-medium uppercase tracking-wider text-slate-500">
+              ISA
+            </span>
+            {rosterForIsaChips.map((isa) => {
+              const selected = selectedIsaUserIds.includes(isa.fub_user_id);
+              const label = isa.name ?? `User #${isa.fub_user_id}`;
+              return (
+                <button
+                  key={isa.fub_user_id}
+                  type="button"
+                  aria-pressed={selected}
+                  title={`Filter to ${label}`}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                    selected
+                      ? "border-sky-500/60 bg-sky-900/50 text-sky-100"
+                      : "border-slate-700 bg-slate-900/80 text-slate-400 hover:border-slate-600 hover:text-slate-200"
+                  }`}
+                  onClick={() => toggleIsaFilter(isa.fub_user_id)}
+                >
+                  {label}
+                </button>
+              );
+            })}
+            {selectedIsaUserIds.length > 0 ? (
+              <button
+                type="button"
+                className="rounded-full border border-slate-700 px-2 py-0.5 text-[10px] text-slate-500 hover:text-slate-300"
+                onClick={clearIsaFilter}
+              >
+                Clear ISA filter
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {error && (

@@ -3,7 +3,7 @@
  * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
  * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
  * @owner ISA Dashboard / Cloudflare Worker
- * @last-reviewed 2026-05-15
+ * @last-reviewed 2026-05-19
  */
 
 import type { Context } from "hono";
@@ -228,12 +228,34 @@ export async function processPersonTagsChange(
   // `creditIsaUserIdForTag` attributes newly added tags to the assignee before
   // this payload (when known) so reassignment to a receiving agent in the
   // same update does not mis-credit ISA production KPIs.
-  const seenLog = new Set<IsaTag>();
+  // Refresh state + log for every ISA tag the lead currently carries.
+  //
+  // Both `tag_events` (state) and `tag_event_log` (immutable observations)
+  // are now updated on every snapshot, not only when the tag is a fresh
+  // add. This re-attributes the state row to the current assignee when a
+  // lead changes hands between ISAs (otherwise `tag_events.isa_user_id`
+  // would remain the original ISA forever, and the Live activity feed
+  // would hide the new ISA's work — the bug that affected Roland Mapalad).
+  //
+  // Safety against stale/out-of-order webhooks is enforced inside
+  // `Db.insertTagEvent` via `ON CONFLICT ... WHERE excluded.occurred_at >
+  // tag_events.occurred_at`, so older replays cannot regress the state.
+  //
+  // `tag_event_log` idempotency is provided by the partial unique index
+  // on `(tag, fub_person_id, event_id)` — a retried delivery with the
+  // same `eventId` is a no-op. Date-range KPIs read the log via
+  // `MIN(occurred_at) GROUP BY (tag, fub_person_id)` so re-applies cannot
+  // inflate the count: the first observation in the range wins.
+  //
+  // `creditIsaUserIdForTag` attributes newly-added tags to the assignee
+  // before this payload (when known), so reassignment to a receiving
+  // agent in the same update does not mis-credit ISA production KPIs.
+  const seenIsaTag = new Set<IsaTag>();
   for (const raw of rawTagList) {
     const tag = normalizeIsaTag(raw);
     if (tag == null) continue;
-    if (seenLog.has(tag)) continue;
-    seenLog.add(tag);
+    if (seenIsaTag.has(tag)) continue;
+    seenIsaTag.add(tag);
     const isaUserId = creditIsaUserIdForTag(
       tag,
       addedIsaTags,
@@ -249,15 +271,6 @@ export async function processPersonTagsChange(
       source: "webhook",
       raw: { eventId, person },
     });
-  }
-
-  for (const tag of addedIsaTags) {
-    const isaUserId = creditIsaUserIdForTag(
-      tag,
-      addedIsaTags,
-      previousAssignedUserId,
-      assignedUserId,
-    );
     await db.insertTagEvent({
       tag,
       fubPersonId,
@@ -265,17 +278,26 @@ export async function processPersonTagsChange(
       occurredAt,
       raw: { eventId, person },
     });
+  }
 
-    if (tag === "ISA_TRANSFER_SUCCESSFUL") {
-      const monitorMin = parseInt(env.MONITOR_WINDOW_MINUTES || "15", 10);
-      await db.openTransferEvent({
-        fubPersonId,
-        isaUserId,
-        transferredAt: occurredAt,
-        leadSnapshot: snapshotLead(person),
-        monitorUntil: isoPlusMinutes(monitorMin, new Date(occurredAt)),
-      });
-    }
+  // Opening a transfer event must remain gated on `addedIsaTags`: a
+  // snapshot-only observation of `ISA_TRANSFER_SUCCESSFUL` (the tag was
+  // already on the lead) must not open a duplicate monitor.
+  if (addedIsaTags.includes("ISA_TRANSFER_SUCCESSFUL")) {
+    const isaUserId = creditIsaUserIdForTag(
+      "ISA_TRANSFER_SUCCESSFUL",
+      addedIsaTags,
+      previousAssignedUserId,
+      assignedUserId,
+    );
+    const monitorMin = parseInt(env.MONITOR_WINDOW_MINUTES || "15", 10);
+    await db.openTransferEvent({
+      fubPersonId,
+      isaUserId,
+      transferredAt: occurredAt,
+      leadSnapshot: snapshotLead(person),
+      monitorUntil: isoPlusMinutes(monitorMin, new Date(occurredAt)),
+    });
   }
 }
 

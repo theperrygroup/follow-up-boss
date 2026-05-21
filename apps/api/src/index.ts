@@ -40,6 +40,9 @@ import {
   shouldRunSpeedLeadsSync,
   syncSpeedLeadsList,
 } from "./cron/syncSpeedLeadsList.js";
+import { runJanusRetention } from "./cron/janusRetention.js";
+import { janusRouter } from "./janus/router.js";
+import { agentsReadRoute } from "./janus/agents-read.js";
 import { accessGuard } from "./lib/access.js";
 import {
   cookieGuard,
@@ -85,6 +88,13 @@ app.post("/webhooks/peopleStageUpdated", handlePeopleStageUpdated);
 app.post("/api/auth/login", loginHandler);
 app.post("/api/auth/logout", logoutHandler);
 app.get("/api/auth/me", meHandler);
+
+// Janus ingest is mounted BEFORE the global cookieGuard so `POST /api/janus/sync`
+// can authenticate via per-ISA Bearer (the Chrome MV3 extension cannot send
+// the dashboard's HttpOnly cookie cross-origin). The router itself re-applies
+// `cookieGuard` to `/api/janus/agents*` so the admin endpoints still require
+// the dashboard cookie. See memory-bank/decisions.md (2026-05-20 entry).
+app.route("/api/janus", janusRouter);
 
 let warnedAccessDisabled = false;
 let warnedCookieAuthDisabled = false;
@@ -143,6 +153,7 @@ app.route("/api/ai", aiRoute);
 app.route("/api/admin", adminRoute);
 app.route("/api/settings", settingsRoute);
 app.route("/api/manager", managerRoute);
+app.route("/api/agents", agentsReadRoute);
 
 export default {
   fetch: app.fetch,
@@ -152,6 +163,22 @@ export default {
         runScheduledTeBackfill(env).catch((err) =>
           console.error("runScheduledTeBackfill failed", err),
         ),
+      );
+      // Same daily slot as the TE backfill: prune Janus audit log + history
+      // beyond the 30-day retention window. Independent of the TE backfill
+      // result; runs even if the TE backfill is gated off via env vars.
+      ctx.waitUntil(
+        runJanusRetention(env)
+          .then((r) =>
+            console.log(
+              JSON.stringify({
+                job: "runJanusRetention",
+                scheduledTime: event.scheduledTime,
+                ...r,
+              }),
+            ),
+          )
+          .catch((err) => console.error("runJanusRetention failed", err)),
       );
       return;
     }

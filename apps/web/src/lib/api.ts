@@ -15,6 +15,7 @@ import type {
   HandoffAgentWorkbackResponse,
   HeatmapMetric,
   HourlyHeatmapResponse,
+  IsaActivationHint,
   IsaRow,
   KpiSummary,
   LeaderboardResponse,
@@ -35,6 +36,12 @@ import type { IsaTag } from "@fub-isa/shared/tags";
 import type { CallAuditRating } from "@fub-isa/shared/call-audit-score";
 import type { SuspiciousPressureTier } from "@fub-isa/shared/call-audit-recency";
 import type { DashboardSettings } from "@fub-isa/shared/dashboard-config";
+import type {
+  JanusAgentLive,
+  JanusAgentPublic,
+  JanusSessionStatus,
+  JanusSyncPayload,
+} from "@fub-isa/shared/janus";
 
 export type IsaSuspiciousRollup = {
   auditSubjectIsaUserId: number;
@@ -85,6 +92,8 @@ export type RecentEventsParams = {
   beforeOccurredAt?: string;
   beforeId?: number;
   callFilter?: RecentEventsCallFilter;
+  /** Multi-select ISA filter — maps to `?isaUserIds=` on the Worker. */
+  isaUserIds?: number[];
   /** Both required by the API when either is used (historical window on `tag_events.occurred_at`). */
   fromOccurredAt?: string;
   toOccurredAt?: string;
@@ -182,6 +191,63 @@ export type CallAuditsBatchResponse = {
   isaSuspiciousRollups: Record<string, IsaSuspiciousRollup>;
 };
 
+export type JanusCreateAgentResponse = {
+  ok: true;
+  agent: JanusAgentPublic;
+  plaintextToken: string;
+  instructions: string;
+};
+
+export type JanusRotateAgentResponse = {
+  ok: true;
+  agent: JanusAgentPublic;
+  plaintextToken: string;
+  instructions: string;
+};
+
+export type JanusAgentDetailSnapshot = {
+  syncTimestamp: number;
+  receivedAt: string;
+  status: JanusSessionStatus;
+  elapsedMs: number;
+  totalTouched: number;
+  dials: number;
+  transfers: number;
+  recycled: number;
+  agentBusy: number;
+  transferFailed: number;
+  connectRate: number;
+  transferRate: number;
+  dialsPerHour: number;
+  leads: JanusSyncPayload["leads"];
+  log: JanusSyncPayload["log"];
+  subdomain: string;
+};
+
+export type JanusAgentDetailResponse = {
+  ok: true;
+  agent: {
+    id: string;
+    name: string;
+    subdomain: string | null;
+    status: "active" | "revoked";
+    createdAt: string;
+    lastSeenAt: string | null;
+  };
+  latest: JanusAgentDetailSnapshot | null;
+  history: Array<{
+    syncTimestamp: number;
+    receivedAt: string;
+    payload: unknown;
+  }>;
+};
+
+export type JanusLiveResponse = {
+  ok: true;
+  asOf: string;
+  agents: JanusAgentLive[];
+};
+
 function buildRecentEventsQuery(params: RecentEventsParams): string {
   const limit = params.limit ?? 50;
   const qs = new URLSearchParams();
@@ -202,6 +268,9 @@ function buildRecentEventsQuery(params: RecentEventsParams): string {
   }
   if (params.toOccurredAt != null && params.toOccurredAt.length > 0) {
     qs.set("toOccurredAt", params.toOccurredAt);
+  }
+  if (params.isaUserIds != null && params.isaUserIds.length > 0) {
+    qs.set("isaUserIds", params.isaUserIds.join(","));
   }
   return qs.toString();
 }
@@ -423,9 +492,12 @@ export const api = {
   },
   updateIsa(
     id: number,
-    patch: { active?: boolean; name?: string; email?: string },
+    patch: { active?: boolean; name?: string; email?: string; departed_at?: string | null },
   ): Promise<{ ok: boolean }> {
     return request("PUT", `/api/isas/${id}`, patch);
+  },
+  isaActivationHints(): Promise<{ rows: IsaActivationHint[] }> {
+    return get("/api/isas/activation-hints");
   },
   auth: {
     me(): Promise<{ email: string }> {
@@ -725,6 +797,29 @@ export const api = {
     },
     inferAppointments(): Promise<{ processed: number; showed: number; noShow: number }> {
       return request("POST", "/api/manager/infer-appointments");
+    },
+  },
+  janus: {
+    listAgents(): Promise<{ ok: true; agents: JanusAgentPublic[] }> {
+      return get("/api/janus/agents");
+    },
+    createAgent(body: {
+      name: string;
+      subdomain?: string;
+    }): Promise<JanusCreateAgentResponse> {
+      return request("POST", "/api/janus/agents", body);
+    },
+    rotateAgent(id: string): Promise<JanusRotateAgentResponse> {
+      return request("POST", `/api/janus/agents/${encodeURIComponent(id)}/rotate`);
+    },
+    revokeAgent(id: string): Promise<{ ok: true; agent: JanusAgentPublic }> {
+      return request("POST", `/api/janus/agents/${encodeURIComponent(id)}/revoke`);
+    },
+    agentDetail(id: string): Promise<JanusAgentDetailResponse> {
+      return get(`/api/agents/${encodeURIComponent(id)}`);
+    },
+    live(): Promise<JanusLiveResponse> {
+      return get("/api/agents/live");
     },
   },
 };

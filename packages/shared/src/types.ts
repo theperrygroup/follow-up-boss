@@ -25,7 +25,18 @@ export interface IsaRow {
   name: string | null;
   email: string | null;
   active: 0 | 1;
+  /** When set on an active row, ISA is departed: hidden from current-work feeds, kept in historical KPIs. */
+  departed_at: string | null;
   created_at: string;
+}
+
+/** `GET /api/isas/activation-hints` — inactive roster users with recent dashboard activity. */
+export interface IsaActivationHint {
+  fub_user_id: number;
+  name: string | null;
+  has_recent_calls_7d: boolean;
+  has_recent_tag_events_7d: boolean;
+  last_activity_at: string | null;
 }
 
 /** D1 `leads` row keyed by FUB person id; assignment + tag_state_json live here. */

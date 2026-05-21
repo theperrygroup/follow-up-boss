@@ -11,6 +11,42 @@
 
 ---
 
+### 2026-05-20: Janus extension ingest — Bearer for /sync, cookie for everything else
+
+**Decided:** Mount [`janusRouter`](../apps/api/src/janus/router.ts) at **`/api/janus`** **before** the global `cookieGuard` in [`apps/api/src/index.ts`](../apps/api/src/index.ts) so **`POST /api/janus/sync`** authenticates via per-ISA Bearer (`Authorization: Bearer <plaintext>`). The same router re-applies `cookieGuard` to its own `/agents/*` admin sub-tree (defense-in-depth) and the read endpoints `/api/agents/*` are mounted **after** the global cookieGuard. Bearer plaintext is generated as `janus_<base64url(32)>`, persisted as **SHA-256 hash + first-12-char prefix** in [`janus_agent_keys`](../apps/api/migrations/0020_janus_ingest.sql); plaintext is shown **once** at create / rotate. Sync handler synchronously upserts [`janus_snapshots_latest`](../apps/api/migrations/0020_janus_ingest.sql) and defers history `INSERT OR IGNORE` (idempotent on `(agent_id, sync_timestamp)`), `last_seen_at` touch, and `janus_sync_log` write to `c.executionCtx.waitUntil(...)` so the operator-facing 200 is fast. Daily retention (30-day window) prunes `janus_sync_log` and `janus_snapshots_history` only — never agents, keys, or `janus_snapshots_latest` — and piggybacks on the existing **`0 12 * * *`** cron slot in [`wrangler.toml`](../apps/api/wrangler.toml). Validator is hand-rolled (project does not already use Zod) and is the **single source of validation truth** for the frozen v1.12.1 contract; types live in [`@fub-isa/shared/janus`](../packages/shared/src/janus.ts).
+
+**Reason:** The Janus Chrome MV3 service worker cannot send the dashboard's HttpOnly cookie cross-origin, so `/api/janus/sync` MUST accept a Bearer-only request. Cookie-auth still gates every operator surface (admin CRUD + read endpoints), so a leaked Bearer compromises a single ISA's snapshot stream and nothing else. SHA-256-only storage matches the existing `cookieAuth.ts` posture (no plaintext secrets at rest); the 12-char prefix lets D1 do an indexed lookup before the constant-time hash compare. `INSERT OR IGNORE` on `(agent_id, sync_timestamp)` makes the 1-minute extension cadence safe to retry without duplicate rows. Existing daily cron slot avoids a new `[triggers]` entry per the prompt's "match the project's existing cron registration pattern" rule.
+
+**Rejected alternatives:** (1) Reusing the FUB HMAC verifier — the FUB pipeline is signed with the operator's `X-System-Key` and does not fit a per-ISA token model. (2) Storing tokens in a KV namespace — adds a new binding; D1 already has the schema and the prefix lookup is cheap. (3) Putting the Bearer middleware behind the global cookieGuard — would 401 every extension POST in production. (4) A new `[triggers] crons` entry at `15 9 * * *` — adds operator surface; the existing daily slot is sufficient. (5) Adding `JANUS_LOG_ACTIONS` to `tags.ts` — keeping it co-located in `janus.ts` keeps the FUB tag enum isolated from the extension's display-string contract.
+
+**Do not suggest:** Removing the order **`app.route("/api/janus", janusRouter)` before `app.use("/api/*", cookieGuard)`** in [`apps/api/src/index.ts`](../apps/api/src/index.ts) (would break ingest). Re-adding the wildcard CORS override inside the route handler — global `corsMiddleware` already echoes wildcard while `PUBLIC_WEB_ORIGIN="*"`; the override would be clobbered on the way out. Storing or logging the plaintext Bearer in D1, response bodies, or `janus_sync_log.error`. Pruning `janus_snapshots_latest`, `janus_agents`, or `janus_agent_keys` from the retention cron — those are operator-controlled. Modifying `apps/api/src/webhooks/*` or the Janus extension repo (locked at v1.12.1) when extending this surface.
+
+---
+
+### 2026-05-19: `isas.departed_at` — hide leavers from current work, keep historical KPIs
+
+**Decided:** Add nullable `isas.departed_at` (migration 0019). Roster semantics: `active=0` = not an ISA (auto-upsert gate unchanged); `active=1` AND `departed_at IS NULL` = current ISA; `active=1` AND `departed_at` set = departed (manual operator action in Manage ISAs). **Current-work** queries (`GET /api/events/recent`, default `GET /api/isas`) add `AND departed_at IS NULL`. **Historical** KPI/leaderboard queries keep `WHERE active = 1` only so departed ISAs remain in stats. Live activity adds optional `?isaUserIds=` multi-filter. `GET /api/isas/activation-hints` surfaces inactive users with 7d calls/tag_events for operator activation.
+
+**Reason:** Operators need to filter Live activity by ISA; new ISAs need a visible “activate me” prompt; departing ISAs must disappear from the live feed without erasing leaderboard history when someone leaves FUB.
+
+**Rejected alternatives:** Auto-depart from FUB user `status=Inactive` (deferred — manual gate matches manual activation); flipping `active=0` on departure (would drop historical KPI rows); call-first Live activity feed (out of scope).
+
+**Do not suggest:** Auto-clearing `departed_at` on FUB sync (`upsertIsa` must not touch `departed_at`); applying `departed_at` filter to leaderboard/historical SQL without an explicit product change.
+
+---
+
+### 2026-05-19: tag_events is a re-attributable state row, not a first-occurrence record
+
+**Decided:** [`processPersonTagsChange`](apps/api/src/webhooks/handlers.ts) now calls `Db.insertTagEvent` for **every current ISA tag** the webhook reports the lead carries (snapshot-style), not only for tags newly added in that payload. `Db.insertTagEvent`'s existing `ON CONFLICT(tag, fub_person_id) DO UPDATE SET ... WHERE excluded.occurred_at > tag_events.occurred_at` guards stale/out-of-order replays. `openTransferEvent` remains gated on `addedIsaTags` so re-applies of `ISA_TRANSFER_SUCCESSFUL` do not open duplicate monitor windows. A one-time backfill ([`backfill-tag-events-reattribute.mjs`](apps/api/scripts/backfill-tag-events-reattribute.mjs)) re-stamps existing `tag_events` rows from the latest `tag_event_log` row per `(tag, fub_person_id)` when the log credits a different active-roster ISA at a strictly newer timestamp.
+
+**Reason:** The Live activity feed [`GET /api/events/recent`](apps/api/src/routes/events.ts) INNER JOINs `tag_events.isa_user_id` to `isas.active = 1`. When a lead changes hands (new ISA picks it up after the tag is already present from a previous ISA), the prior "only insert for newly-added tags" rule left `tag_events.isa_user_id` pinned to the original ISA forever, hiding the new ISA's ongoing work from the operator-facing feed (Roland Mapalad regression, 2026-05-19). Re-attributing on every snapshot is the correct semantic for a "state of the lead right now" table; first-occurrence semantics already live in `tag_event_log` (migration 0008) which is the source for date-range KPIs (`MIN(occurred_at) GROUP BY (tag, fub_person_id)`).
+
+**Rejected alternatives:** Switching Live activity to read from `tag_event_log` (larger query change, duplicates per pair, harder to gate on "currently tagged"); only updating `isa_user_id` without `occurred_at` (leaves Roland's row sunk below recent activity in the DESC sort); broadening `creditIsaUserIdForTag` to always return `assignedUserId` (loses the 2026-04-26 invariant that newly-added tags credit the previous assignee so a receiving agent does not inherit ISA production KPIs).
+
+**Do not suggest:** Reverting `insertTagEvent` to the `addedIsaTags`-only loop, or moving `openTransferEvent` outside the `addedIsaTags` gate (would double-open monitors). Do not rely on `tag_events.occurred_at` as a "first application" timestamp — that contract belongs to `tag_event_log`.
+
+---
+
 ### 2026-05-15: Handoff Workback full recalibration — schema v3 + funnel parity
 
 **Decided:** Ship **`schema_version` 3** for `GET /api/stats/handoff-agent-workback` with **`workback_diagnostics`** (receiving-tier cohort counts, `funnel_stage2_received_count`, `percentile_interpolation: "linear_inclusive"`), **`median_seconds_to_first_outbound_in_activity_window`** (distinct from the any-delay median), and **linear P90** on sorted first-outbound deltas. Align **funnel `evaluatePerson` stage 2** with **`resolveReceivingAgentForWorkback`** (live: snapshot assignee on TE when anchor id null; handoff: inferred lead assignee when no in-window assignment). **Unresolved** `by_agent` row (`isa_user_id: 0`) rolls up **outcomes + volume** for cohort parity. Document the contract in **`docs/handoff-workback.md`** and surface diagnostics in the SPA.

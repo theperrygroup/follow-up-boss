@@ -10,12 +10,16 @@ const typesPath = fileURLToPath(
 const indexPath = fileURLToPath(
   new URL("../../packages/shared/src/index.ts", import.meta.url),
 );
+const janusPath = fileURLToPath(
+  new URL("../../packages/shared/src/janus.ts", import.meta.url),
+);
 
 export default defineConfig({
   resolve: {
     alias: [
       { find: /^@fub-isa\/shared\/tags$/, replacement: tagsPath },
       { find: /^@fub-isa\/shared\/types$/, replacement: typesPath },
+      { find: /^@fub-isa\/shared\/janus$/, replacement: janusPath },
       { find: /^@fub-isa\/shared$/, replacement: indexPath },
     ],
   },

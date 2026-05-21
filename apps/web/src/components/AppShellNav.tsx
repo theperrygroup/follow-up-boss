@@ -42,6 +42,12 @@ export function AppShellNav() {
         <NavLink to="/manager" className={({ isActive }) => navClass(isActive)}>
           Manager View
         </NavLink>
+        <NavLink
+          to="/manage-janus"
+          className={({ isActive }) => navClass(isActive)}
+        >
+          Manage Janus
+        </NavLink>
       </div>
     </nav>
   );

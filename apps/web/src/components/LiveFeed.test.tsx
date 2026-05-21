@@ -244,4 +244,54 @@ describe("LiveFeed", () => {
     },
     20_000,
   );
+
+  it(
+    "ISA chip filter refetches with isaUserIds and updates URL",
+    async () => {
+      const user = userEvent.setup();
+      isas.mockResolvedValue({
+        rows: [
+          {
+            fub_user_id: 428,
+            name: "Roland Mapalad",
+            email: null,
+            active: 1,
+            departed_at: null,
+            created_at: "2026-01-01T00:00:00Z",
+          },
+          {
+            fub_user_id: 335,
+            name: "Other ISA",
+            email: null,
+            active: 1,
+            departed_at: null,
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+      });
+
+      render(<LiveFeed />);
+      await waitFor(() => expect(isas).toHaveBeenCalled(), { timeout: 15_000 });
+
+      const rolandChip = await screen.findByRole(
+        "button",
+        { name: "Roland Mapalad" },
+        { timeout: 15_000 },
+      );
+      await user.click(rolandChip);
+
+      await waitFor(
+        () => {
+          const hit = recentEvents.mock.calls.some((c) => {
+            const p = c[0] as { isaUserIds?: number[] };
+            return Array.isArray(p.isaUserIds) && p.isaUserIds.includes(428);
+          });
+          expect(hit).toBe(true);
+          expect(window.location.search).toContain("isa=428");
+        },
+        { timeout: 15_000 },
+      );
+    },
+    20_000,
+  );
 });

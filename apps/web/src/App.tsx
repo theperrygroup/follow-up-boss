@@ -12,6 +12,7 @@ import { Dashboard } from "./pages/Dashboard.js";
 import { HandoffWorkbackPage } from "./pages/HandoffWorkbackPage.js";
 import { IsaLiveHudPage } from "./pages/IsaLiveHudPage.js";
 import { ManagerDashboard } from "./pages/ManagerDashboard.js";
+import { ManageJanusPage } from "./pages/ManageJanusPage.js";
 
 export function App() {
   return (
@@ -22,6 +23,7 @@ export function App() {
         <Route path="/handoff-workback" element={<HandoffWorkbackPage />} />
         <Route path="/live-activity" element={<IsaLiveHudPage />} />
         <Route path="/manager" element={<ManagerDashboard />} />
+        <Route path="/manage-janus" element={<ManageJanusPage />} />
       </Routes>
     </>
   );

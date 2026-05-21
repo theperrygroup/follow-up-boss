@@ -93,10 +93,23 @@ export interface CookieUser {
   email: string;
 }
 
+/**
+ * Authenticated Janus extension agent (set by `requireJanusBearer` for
+ * `POST /api/janus/sync`). Distinct from {@link CookieUser} — Janus uses
+ * a Bearer token because the Chrome MV3 service worker cannot send the
+ * dashboard's HttpOnly cookies cross-origin.
+ */
+export interface JanusAgentIdentity {
+  id: string;
+  name: string;
+  subdomain: string | null;
+}
+
 export type AppContext = {
   Bindings: Env;
   Variables: {
     accessIdentity?: AccessIdentity;
     user?: CookieUser;
+    janusAgent?: JanusAgentIdentity;
   };
 };

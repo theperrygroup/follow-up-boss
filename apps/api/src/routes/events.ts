@@ -3,7 +3,7 @@
  * @purpose Hephaestus ISA Worker module — see implementation and imports for HTTP/D1/FUB behavior.
  * @connections apps/api/src/index.ts, apps/web (consumers of JSON contracts), D1 migrations as applicable
  * @owner ISA Dashboard / Cloudflare Worker
- * @last-reviewed 2026-05-15
+ * @last-reviewed 2026-05-19
  */
 
 import { Hono } from "hono";
@@ -44,6 +44,38 @@ const SQL_CALL_RECORDING = `COALESCE(
 const SQL_EFFECTIVE_DURATION = "COALESCE(c_isa.duration_sec, c_any.duration_sec)";
 
 const SQL_TE_OCCURRED_RANGE = `datetime(te.occurred_at) >= datetime(?) AND datetime(te.occurred_at) <= datetime(?)`;
+
+const MAX_ISA_USER_IDS_FILTER = 25;
+
+/**
+ * Parses `?isaUserIds=1,2,3` for Live activity multi-ISA filtering.
+ */
+export function parseIsaUserIdsParam(
+  raw: string | null,
+): { ok: true; ids: number[] } | { ok: false; error: "invalid_isa_user_ids" } {
+  if (raw == null || raw.trim().length === 0) {
+    return { ok: true, ids: [] };
+  }
+  const parts = raw.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
+  if (parts.length === 0) {
+    return { ok: true, ids: [] };
+  }
+  if (parts.length > MAX_ISA_USER_IDS_FILTER) {
+    return { ok: false, error: "invalid_isa_user_ids" };
+  }
+  const ids: number[] = [];
+  for (const part of parts) {
+    if (!/^\d+$/.test(part)) {
+      return { ok: false, error: "invalid_isa_user_ids" };
+    }
+    const n = Number.parseInt(part, 10);
+    if (!Number.isInteger(n) || n <= 0) {
+      return { ok: false, error: "invalid_isa_user_ids" };
+    }
+    ids.push(n);
+  }
+  return { ok: true, ids: [...new Set(ids)] };
+}
 
 function parseRecentEventsRange(
   fromRaw: string,
@@ -105,6 +137,12 @@ eventsRoute.get("/recent", async (c) => {
   const conversationFilter = callFilterRaw === "conversation";
   const outbound30_90Filter = callFilterRaw === "outbound_30_90";
 
+  const isaUserIdsParsed = parseIsaUserIdsParam(url.searchParams.get("isaUserIds"));
+  if (!isaUserIdsParsed.ok) {
+    return c.json({ error: isaUserIdsParsed.error }, 400);
+  }
+  const isaUserIds = isaUserIdsParsed.ids;
+
   const lookback = `-${RECENT_EVENTS_CALL_LOOKBACK_DAYS} days`;
 
   const whereParts: string[] = [];
@@ -133,6 +171,12 @@ eventsRoute.get("/recent", async (c) => {
     );
   }
 
+  if (isaUserIds.length > 0) {
+    const placeholders = isaUserIds.map(() => "?").join(", ");
+    whereParts.push(`te.isa_user_id IN (${placeholders})`);
+    bindAfterLookback.push(...isaUserIds);
+  }
+
   if (hasCursor) {
     whereParts.push(`((te.occurred_at < ?) OR (te.occurred_at = ? AND te.id < ?))`);
     bindAfterLookback.push(beforeOccurredAt, beforeOccurredAt, beforeId);
@@ -149,7 +193,7 @@ eventsRoute.get("/recent", async (c) => {
             COALESCE(c_isa.recording_url, c_any.recording_url) AS last_outbound_recording_url,
             COALESCE(c_isa.call_transcript, c_any.call_transcript) AS last_outbound_transcript
      FROM tag_events te
-     INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1
+     INNER JOIN isas i ON i.fub_user_id = te.isa_user_id AND i.active = 1 AND i.departed_at IS NULL
      LEFT JOIN leads l ON l.fub_person_id = te.fub_person_id
      LEFT JOIN (
        SELECT

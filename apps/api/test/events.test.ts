@@ -16,7 +16,7 @@ import {
   RECENT_EVENTS_TRANSCRIPT_MAX_CHARS,
   capRecentEventTranscript,
 } from "../src/lib/recent-events-call-fields.js";
-import { eventsRoute } from "../src/routes/events.js";
+import { eventsRoute, parseIsaUserIdsParam } from "../src/routes/events.js";
 
 interface QueryCapture {
   sql: string;
@@ -198,6 +198,42 @@ describe("GET /api/events/recent", () => {
     const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
     expect(q?.sql).toMatch(/INNER JOIN isas i ON/i);
     expect(q?.sql).toMatch(/i\.active\s*=\s*1/i);
+    expect(q?.sql).toMatch(/i\.departed_at\s+IS\s+NULL/i);
+  });
+
+  it("adds isaUserIds IN filter and binds after duration filters", async () => {
+    const { env, queries } = makeEnv([]);
+
+    await eventsRoute.request(
+      "http://local/recent?limit=10&isaUserIds=428,335&callFilter=conversation",
+      {},
+      env,
+    );
+
+    const q = queries.find((x) => x.sql.includes("FROM tag_events te"));
+    expect(q?.sql).toMatch(/te\.isa_user_id IN \(\?, \?\)/i);
+    expect(q?.params).toEqual([
+      ...tailBind,
+      RECENT_EVENTS_CONVERSATION_MIN_SEC,
+      RECENT_EVENTS_CONVERSATION_MAX_SEC,
+      428,
+      335,
+      11,
+    ]);
+  });
+
+  it("returns 400 for invalid isaUserIds", async () => {
+    const { env, queries } = makeEnv([]);
+
+    const res = await eventsRoute.request(
+      "http://local/recent?limit=10&isaUserIds=abc",
+      {},
+      env,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe("invalid_isa_user_ids");
+    expect(queries.length).toBe(0);
   });
 
   it("adds conversation duration filter and binds when callFilter=conversation", async () => {
@@ -422,6 +458,23 @@ describe("GET /api/events/recent", () => {
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string };
     expect(body.error).toBe("invalid_occurred_at_range");
+  });
+});
+
+describe("parseIsaUserIdsParam", () => {
+  it("parses comma-separated positive integers", () => {
+    expect(parseIsaUserIdsParam("428,335")).toEqual({ ok: true, ids: [428, 335] });
+  });
+
+  it("dedupes duplicate ids", () => {
+    expect(parseIsaUserIdsParam("1,1,2")).toEqual({ ok: true, ids: [1, 2] });
+  });
+
+  it("rejects non-numeric tokens", () => {
+    expect(parseIsaUserIdsParam("428,abc")).toEqual({
+      ok: false,
+      error: "invalid_isa_user_ids",
+    });
   });
 });
 
