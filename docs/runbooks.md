@@ -6,6 +6,24 @@ For **first-time environment creation** (D1, secrets, webhook URLs), follow [`DE
 
 - Cloudflare access to the account that owns Worker `fub-isa-api`, Pages project `fub-isa-web`, and D1 `fub-isa`.
 - `npx wrangler login` or `CLOUDFLARE_API_TOKEN` (+ `CLOUDFLARE_ACCOUNT_ID` where needed) on the operator machine.
+
+### Cloudflare MCP in Cursor (Hephaestus account)
+
+Project MCP config: [`.cursor/mcp.json`](../.cursor/mcp.json) registers `cloudflare-bindings`, `cloudflare-builds`, `cloudflare-observability`, and `cloudflare-docs` (plus the Cloudflare marketplace plugin).
+
+**Use the TPG account**, not a personal/side account:
+
+| Resource | Value |
+|----------|--------|
+| Account ID | `2b2afe6fab9768426c7b7c2b97a02d94` |
+| Worker | `fub-isa-api` |
+| D1 name / id | `fub-isa` / `f8eb1d84-8ddc-4140-9e63-3cc075d4296f` |
+
+After OAuth, in chat or MCP tools: `accounts_list` → `set_active_account` with `activeAccountIdParam` = account ID above → `d1_databases_list` must include **`fub-isa`** → `workers_list` must include **`fub-isa-api`**.
+
+If MCP shows a different account (e.g. only unrelated D1 DBs, zero Workers), disconnect the three account-scoped servers in **Cursor Settings → MCP**, re-authenticate, and pick the TPG org. MCP OAuth is independent of `wrangler login` — configure both.
+
+**Wrangler CLI** (deploy/migrate): from `apps/api`, `npx wrangler whoami` must succeed; use the same account ID in `CLOUDFLARE_ACCOUNT_ID` when using an API token.
 - Node **24** and npm **11** aligned with CI (see [`CONTRIBUTING.md`](../CONTRIBUTING.md)).
 
 ## Documentation quality audit
