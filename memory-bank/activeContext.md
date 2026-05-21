@@ -2,6 +2,14 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-20 — GitHub sync + Janus production runtime)
+
+- **Git:** Local **`main`** = **`origin/main`** at **`1ab810b`** (`docs(Hephaestus): Cloudflare MCP operator notes in runbooks`). Working tree clean. Fork **`johnbarry-tpg/follow-up-boss`** (redirects to **Project_Hephaestus**) is source of truth; **`upstream`** (`theperrygroup`) out of scope.
+- **D1:** **`npm run migrate:remote`** applied **`0020_janus_ingest.sql`** to remote **`fub-isa`** (was pending; **0019** and earlier already applied).
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`4c775842-8b05-4bf0-91e3-e76cd8d22071`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
+- **Pages:** No redeploy this pass (docs-only git delta **`1ab810b`**; Manage Janus SPA already on **`69522c9`** deploy). Operator: logged-in **`/manage-janus`** smoke when extension **`host_permissions`** are bumped.
+- **Outstanding (extension, out of repo):** Janus Chrome manifest must whitelist prod API/SPA hosts before extension sync hits prod.
+
 ## Note (2026-05-20 — Manage Janus admin page SPA)
 
 - **Web:** [`ManageJanusPage.tsx`](apps/web/src/pages/ManageJanusPage.tsx) at **`/manage-janus`** — setup card (webhook URL copy via [`janusSetup.ts`](apps/web/src/lib/janusSetup.ts)), create agent form, “Syncing today” strip (`api.janus.live`), roster table with Active/Revoked/All + rotate/revoke/details. [`JanusTokenRevealDialog.tsx`](apps/web/src/components/janus/JanusTokenRevealDialog.tsx) shows plaintext key once (ack required). Nav link in [`AppShellNav.tsx`](apps/web/src/components/AppShellNav.tsx). API client: `api.janus.*` in [`api.ts`](apps/web/src/lib/api.ts). Vitest [`ManageJanusPage.test.tsx`](apps/web/src/pages/ManageJanusPage.test.tsx) (**5**). Cookie auth only — no ISA self-service.
@@ -25,7 +33,7 @@
 - **Cron retention:** [`runJanusRetention`](../apps/api/src/cron/janusRetention.ts) — 30-day window, prunes `janus_sync_log` + `janus_snapshots_history` only; piggybacks on the existing `0 12 * * *` cron slot in [`wrangler.toml`](../apps/api/wrangler.toml) — no new triggers entry.
 - **Tests:** **42** new Vitest cases under `apps/api/test/janus-*.test.ts` + helper [`janus-mock-d1.ts`](../apps/api/test/janus-mock-d1.ts). Coverage: validator happy + 11 negatives, auth (missing / wrong-scheme / short / hash mismatch / revoked key / revoked agent), idempotency (1 history row after duplicate POST), latest upsert (newer `syncTimestamp` replaces), audit log on validation failure, admin create/rotate/revoke/list (plaintext-once + post-rotate `/sync` rejects old key), read endpoints (live sort + 30-row history + 404), retention (preserves agents/keys/latest), and **two full-Worker integration cases under `ENVIRONMENT=production`** that prove the `/api/janus/sync` Bearer route survives the global `cookieGuard` (mount-order invariant) and that `/api/janus/agents` correctly 401s without a cookie.
 - **Preflight:** **`npm --workspace apps/api run typecheck`** clean; **`npm run typecheck`** (api + web) clean; **`npm --workspace apps/api run test`** **489** total (54 files) — **+42** Janus, **0** regressions.
-- **Deploy follow-up (operator):** **`npm run migrate:remote`** to apply **`0020_janus_ingest.sql`** before deploying the Worker that selects from these tables; **`npm run deploy:api`**. The Janus extension manifest's `host_permissions` will need a follow-up bump to whitelist `https://fub-isa-api.tpg-cloudflare.workers.dev/*` and/or `https://isa-web.theperry.group/*` — out of scope for this backend pass.
+- **Deploy (2026-05-20):** **`npm run migrate:remote`** applied **`0020_janus_ingest.sql`**; **`npm run deploy:api`** → version **`4c775842-8b05-4bf0-91e3-e76cd8d22071`**. Extension **`host_permissions`** bump still required before prod extension sync (out of repo).
 
 ## Note (2026-05-19 — Live ISA filter + departed roster retention)
 
