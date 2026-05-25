@@ -2,13 +2,17 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
-## Note (2026-05-20 — GitHub sync + Janus production runtime)
+## Note (2026-05-21 — Full Cloudflare production deploy + verification)
 
-- **Git:** Local **`main`** = **`origin/main`** at **`1ab810b`** (`docs(Hephaestus): Cloudflare MCP operator notes in runbooks`). Working tree clean. Fork **`johnbarry-tpg/follow-up-boss`** (redirects to **Project_Hephaestus**) is source of truth; **`upstream`** (`theperrygroup`) out of scope.
-- **D1:** **`npm run migrate:remote`** applied **`0020_janus_ingest.sql`** to remote **`fub-isa`** (was pending; **0019** and earlier already applied).
-- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** version **`4c775842-8b05-4bf0-91e3-e76cd8d22071`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
-- **Pages:** No redeploy this pass (docs-only git delta **`1ab810b`**; Manage Janus SPA already on **`69522c9`** deploy). Operator: logged-in **`/manage-janus`** smoke when extension **`host_permissions`** are bumped.
-- **Outstanding (extension, out of repo):** Janus Chrome manifest must whitelist prod API/SPA hosts before extension sync hits prod.
+- **Git:** **`52524b2`** on **`main`** (Janus ingest + Manage Janus SPA + departed ISAs + tag re-attribution stack).
+- **Preflight:** **`npm ci`**; **`npm run typecheck`**; API Vitest **490**; web Vitest **52**; **`python3 -m pytest -q`** **183** passed (**165** deselected).
+- **D1:** **`npm run migrate:remote`** — no pending migrations ( **`0020_janus_ingest.sql`** already applied); verified five **`janus_*`** tables on remote **`fub-isa`**; **`d1_migrations`** top = **`0020_janus_ingest.sql`**.
+- **Worker:** **`npm run deploy:api`** → **`fub-isa-api`** Current Version ID **`9afddaaa-e170-4aad-ad92-72b86c955ba4`** at **`https://fub-isa-api.tpg-cloudflare.workers.dev`**; route **`isa-web.theperry.group/api/*`** unchanged.
+- **Pages:** **`npm run build:web`** (bundle **`index-H7itY-fW.js`**, includes **`manage-janus`**) + **`npm run deploy:web`** with **`CLOUDFLARE_*`** exported from **`apps/api/.env`** → preview **`https://19eda46e.fub-isa-web.pages.dev`**; custom domain **`https://isa-web.theperry.group`**.
+- **Backfill:** **`backfill:tag-events-reattribute`** dry-run **0** candidates (skip **`--apply`**).
+- **Smoke (curl):** Worker **`/healthz`** **200** `{"ok":true}`; unauthenticated **`/api/*`** and Janus admin **401**; authenticated **`/api/auth/me`** **200** (`john.barry@theperry.group`); **`/api/isas`**, **`/api/events/recent`**, **`/api/events/recent?isaUserIds=428`**, **`/api/isas/activation-hints`**, **`/api/janus/agents`**, **`/api/agents/live`**, **`/api/stats/handoff-agent-workback`**, **`/api/stats/isa-coaching-summaries`**, **`/api/manager/overview`** all **200** with session cookie; Janus **`POST /api/janus/sync`** no/bad Bearer **401**; SPA roots **200** on custom domain, **`fub-isa-web.pages.dev`**, and preview host.
+- **Operator (browser, pending):** Logged-in pass on **`/live-activity`** (ISA chips + **`?isa=`**), **Manage ISAs** (departed/restore), **`/manage-janus`**, **`/handoff-workback`**.
+- **Outstanding (extension, out of repo):** Janus Chrome manifest **`host_permissions`** must whitelist prod Worker/SPA hosts before extension sync hits prod.
 
 ## Note (2026-05-20 — Manage Janus admin page SPA)
 
@@ -1465,7 +1469,7 @@ Lockout recovery / credential rotation playbook (use any time):
 
 ## Notes for Next Session
 
-- **`origin`:** [johnbarry-tpg/follow-up-boss](https://github.com/johnbarry-tpg/follow-up-boss) (private) — default `git push` / `git pull`.
+- **`origin`:** [johnbarry-tpg/Project_Hephaestus](https://github.com/johnbarry-tpg/Project_Hephaestus) (private; renamed from `follow-up-boss`) — default `git push` / `git pull`.
 - **`upstream`:** [theperrygroup/follow-up-boss](https://github.com/theperrygroup/follow-up-boss) — use `git fetch upstream` and merge or PR when syncing with the org copy.
 - README and `pyproject.toml` URLs still point at **theperrygroup/follow-up-boss** (public package metadata); change only if you intentionally want PyPI/docs to reference the personal repo.
 - Internal codename remains **Hephaestus**; PyPI name remains **follow-up-boss**.

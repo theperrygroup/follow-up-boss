@@ -11,6 +11,18 @@
 
 ---
 
+### 2026-05-25: Canonical Git remote — Project_Hephaestus private fork, org upstream
+
+**Decided:** Set **`origin`** to [johnbarry-tpg/Project_Hephaestus](https://github.com/johnbarry-tpg/Project_Hephaestus) (private fork; GitHub rename from `follow-up-boss`). Keep **`upstream`** as [theperrygroup/follow-up-boss](https://github.com/theperrygroup/follow-up-boss) for org sync via PR until `main` is merged there. Leave [README.md](../README.md), [CONTRIBUTING.md](../CONTRIBUTING.md), and [pyproject.toml](../pyproject.toml) URLs on the org repo for public PyPI/package metadata.
+
+**Reason:** The personal repo was renamed; stale `origin` URL broke `git fetch`. The org `main` branch lags the Hephaestus ISA monorepo by ~207 commits; the private fork is the day-to-day source of truth while org admins review the upstream PR.
+
+**Rejected alternatives:** Pointing `origin` at the org repo (no push access from this account); changing PyPI/README URLs to the private fork before org merge (would confuse public package consumers).
+
+**Do not suggest:** Reverting `origin` to `johnbarry-tpg/follow-up-boss` (404). Direct `git push upstream main` without org admin merge rights.
+
+---
+
 ### 2026-05-20: Janus extension ingest — Bearer for /sync, cookie for everything else
 
 **Decided:** Mount [`janusRouter`](../apps/api/src/janus/router.ts) at **`/api/janus`** **before** the global `cookieGuard` in [`apps/api/src/index.ts`](../apps/api/src/index.ts) so **`POST /api/janus/sync`** authenticates via per-ISA Bearer (`Authorization: Bearer <plaintext>`). The same router re-applies `cookieGuard` to its own `/agents/*` admin sub-tree (defense-in-depth) and the read endpoints `/api/agents/*` are mounted **after** the global cookieGuard. Bearer plaintext is generated as `janus_<base64url(32)>`, persisted as **SHA-256 hash + first-12-char prefix** in [`janus_agent_keys`](../apps/api/migrations/0020_janus_ingest.sql); plaintext is shown **once** at create / rotate. Sync handler synchronously upserts [`janus_snapshots_latest`](../apps/api/migrations/0020_janus_ingest.sql) and defers history `INSERT OR IGNORE` (idempotent on `(agent_id, sync_timestamp)`), `last_seen_at` touch, and `janus_sync_log` write to `c.executionCtx.waitUntil(...)` so the operator-facing 200 is fast. Daily retention (30-day window) prunes `janus_sync_log` and `janus_snapshots_history` only — never agents, keys, or `janus_snapshots_latest` — and piggybacks on the existing **`0 12 * * *`** cron slot in [`wrangler.toml`](../apps/api/wrangler.toml). Validator is hand-rolled (project does not already use Zod) and is the **single source of validation truth** for the frozen v1.12.1 contract; types live in [`@fub-isa/shared/janus`](../packages/shared/src/janus.ts).
