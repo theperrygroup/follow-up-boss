@@ -2,6 +2,12 @@
 
 **Codename:** Hephaestus (Python SDK) + ISA Live Transfer Dashboard (TypeScript / Cloudflare)
 
+## Note (2026-05-25 — Git / GitHub sync)
+
+- **Git:** **`f99f2ea`** on **`main`**; **`origin`** → [johnbarry-tpg/Project_Hephaestus](https://github.com/johnbarry-tpg/Project_Hephaestus); **`upstream`** → [theperrygroup/follow-up-boss](https://github.com/theperrygroup/follow-up-boss). Working tree clean; **`git fetch origin`** succeeds.
+- **Fork PR head:** Recreated **`johnbarry-tpg/follow-up-boss`** (GitHub fork of org repo) and force-pushed **`main`** to **`f99f2ea`** for cross-repo PR ( **`Project_Hephaestus`** is not a fork parent).
+- **Org sync:** Open PR [#1](https://github.com/theperrygroup/follow-up-boss/pull/1) — **207+ commits** vs org **`e0bf545`**; awaits org admin merge. README/pyproject URLs unchanged until merge.
+
 ## Note (2026-05-21 — Full Cloudflare production deploy + verification)
 
 - **Git:** **`52524b2`** on **`main`** (Janus ingest + Manage Janus SPA + departed ISAs + tag re-attribution stack).

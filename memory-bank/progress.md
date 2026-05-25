@@ -4,6 +4,8 @@
 
 ## Done
 
+- [x] **Git / GitHub sync (2026-05-25):** **`origin`** → **`Project_Hephaestus`**; committed memory-bank deploy log + remote ADR (**`f99f2ea`**); pushed **`origin/main`**. Recreated fork **`johnbarry-tpg/follow-up-boss`** + opened org PR [#1](https://github.com/theperrygroup/follow-up-boss/pull/1).
+
 - [x] **Full Cloudflare production deploy + verification (2026-05-21):** Git **`52524b2`**. Preflight: **`npm ci`**; typecheck; API Vitest **490**; web **52**; pytest **183**. **`npm run migrate:remote`** — no pending (**0020** already on remote; five **`janus_*`** tables verified). **`npm run deploy:api`** → **`9afddaaa-e170-4aad-ad92-72b86c955ba4`**. **`npm run build:web`** + **`npm run deploy:web`** (export **`CLOUDFLARE_*`** from **`apps/api/.env`**) → **`https://19eda46e.fub-isa-web.pages.dev`** / **`https://isa-web.theperry.group`**. Re-attribution backfill dry-run **0**. Smoke: **`/healthz`** **200**; protected **`/api/*`** **401** without cookie; authed core + stats + manager + Janus routes **200**; SPA **200**. **Operator:** browser pass on live-activity / Manage ISAs / manage-janus / handoff-workback.
 
 - [x] **GitHub sync + Janus runtime (2026-05-20):** Committed/pushed runbooks MCP operator section (**`1ab810b`**). Removed stray **`.coverage 3`**. **`npm run migrate:remote`** applied **`0020_janus_ingest.sql`**; **`npm run deploy:api`** → **`4c775842-8b05-4bf0-91e3-e76cd8d22071`**. Superseded by **2026-05-21** full deploy above for current Worker/Pages versions.
