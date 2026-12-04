@@ -39,11 +39,42 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-# Default configuration values loaded from environment variables
-API_KEY = os.getenv("FOLLOW_UP_BOSS_API_KEY")  # Primary API key for authentication
 BASE_URL = "https://api.followupboss.com/v1"  # Follow Up Boss API base URL
-X_SYSTEM = os.getenv("X_SYSTEM")  # System identifier for rate limit benefits
-X_SYSTEM_KEY = os.getenv("X_SYSTEM_KEY")  # System key for enhanced API access
+
+# Environment variables behind the module attributes API_KEY, X_SYSTEM and
+# X_SYSTEM_KEY. Their values are read only when a client is built or when one of
+# these attributes is accessed, never at import, so no key is kept in a module
+# global or in a default argument value.
+_ENV_VARIABLES: Dict[str, str] = {
+    "API_KEY": "FOLLOW_UP_BOSS_API_KEY",  # Primary API key for authentication
+    "X_SYSTEM": "X_SYSTEM",  # System identifier for rate limit benefits
+    "X_SYSTEM_KEY": "X_SYSTEM_KEY",  # System key for enhanced API access
+}
+
+
+def __getattr__(name: str) -> Optional[str]:
+    """
+    Return API_KEY, X_SYSTEM or X_SYSTEM_KEY from the environment (PEP 562).
+
+    These names are not module globals, so their values never appear in
+    ``help()``, pydoc or a function signature. ``from follow_up_boss.client
+    import API_KEY`` still works and returns the current value of the
+    environment variable.
+
+    Args:
+        name: The module attribute that the normal lookup did not find.
+
+    Returns:
+        The current value of the matching environment variable, or None when
+        the variable is not set.
+
+    Raises:
+        AttributeError: If ``name`` is not API_KEY, X_SYSTEM or X_SYSTEM_KEY.
+    """
+    env_name = _ENV_VARIABLES.get(name)
+    if env_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return os.getenv(env_name)
 
 
 class FollowUpBossApiException(Exception):
@@ -119,27 +150,42 @@ class FollowUpBossApiClient:
 
     def __init__(
         self,
-        api_key: Optional[str] = API_KEY,
+        api_key: Optional[str] = None,
         base_url: str = BASE_URL,
-        x_system: Optional[str] = X_SYSTEM,
-        x_system_key: Optional[str] = X_SYSTEM_KEY,
+        x_system: Optional[str] = None,
+        x_system_key: Optional[str] = None,
         custom_headers: Optional[Dict[str, str]] = None,
     ) -> None:
         """
         Initializes the FollowUpBossApiClient.
 
         Args:
-            api_key: The API key for authentication.
+            api_key: The API key for authentication. When None, it is read from
+                the FOLLOW_UP_BOSS_API_KEY environment variable when the client is
+                built.
             base_url: The base URL for the API.
-            x_system: The X-System header value for system registration.
+            x_system: The X-System header value for system registration. When None,
+                it is read from the X_SYSTEM environment variable when the client is
+                built.
             x_system_key: The X-System-Key header value for system registration.
+                When None, it is read from the X_SYSTEM_KEY environment variable
+                when the client is built.
             custom_headers: Additional custom headers to include in all requests.
                            These headers will be merged with default headers.
                            Custom headers take precedence over defaults (except for critical auth headers).
 
         Raises:
-            ValueError: If the API key is not provided.
+            ValueError: If the API key is not passed and FOLLOW_UP_BOSS_API_KEY is
+                not set.
         """
+        # Read the environment when the client is built, never at import, so that
+        # no key becomes a default argument value.
+        if api_key is None:
+            api_key = os.getenv("FOLLOW_UP_BOSS_API_KEY")
+        if x_system is None:
+            x_system = os.getenv("X_SYSTEM")
+        if x_system_key is None:
+            x_system_key = os.getenv("X_SYSTEM_KEY")
         if not api_key:
             raise ValueError(
                 "API key not found. Please set FOLLOW_UP_BOSS_API_KEY in your .env file or pass it to the client."

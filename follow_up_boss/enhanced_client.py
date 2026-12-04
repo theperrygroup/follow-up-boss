@@ -16,19 +16,47 @@ from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from .client import (
-    API_KEY,
-    BASE_URL,
-    X_SYSTEM,
-    X_SYSTEM_KEY,
-    FollowUpBossApiClient,
-    FollowUpBossApiException,
-)
+from .client import BASE_URL, FollowUpBossApiClient, FollowUpBossApiException
 
 # Ensure environment variables are loaded
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+
+# Environment variables behind the module attributes API_KEY, X_SYSTEM and
+# X_SYSTEM_KEY. Their values are read only when a client is built or when one of
+# these attributes is accessed, never at import, so no key is kept in a module
+# global or in a default argument value.
+_ENV_VARIABLES: Dict[str, str] = {
+    "API_KEY": "FOLLOW_UP_BOSS_API_KEY",
+    "X_SYSTEM": "X_SYSTEM",
+    "X_SYSTEM_KEY": "X_SYSTEM_KEY",
+}
+
+
+def __getattr__(name: str) -> Optional[str]:
+    """
+    Return API_KEY, X_SYSTEM or X_SYSTEM_KEY from the environment (PEP 562).
+
+    These names are not module globals, so their values never appear in
+    ``help()``, pydoc or a function signature. ``from
+    follow_up_boss.enhanced_client import API_KEY`` still works and returns the
+    current value of the environment variable.
+
+    Args:
+        name: The module attribute that the normal lookup did not find.
+
+    Returns:
+        The current value of the matching environment variable, or None when
+        the variable is not set.
+
+    Raises:
+        AttributeError: If ``name`` is not API_KEY, X_SYSTEM or X_SYSTEM_KEY.
+    """
+    env_name = _ENV_VARIABLES.get(name)
+    if env_name is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return os.getenv(env_name)
 
 
 class AuthenticationError(FollowUpBossApiException):
@@ -127,18 +155,29 @@ class RobustApiClient(FollowUpBossApiClient):
         Initialize the robust API client.
 
         Args:
-            api_key: The API key for authentication.
-            base_url: The base URL for the API.
-            x_system: The X-System header value.
-            x_system_key: The X-System-Key header value.
+            api_key: The API key for authentication. When None or empty, it is
+                read from the FOLLOW_UP_BOSS_API_KEY environment variable when the
+                client is built.
+            base_url: The base URL for the API. When None or empty, BASE_URL is
+                used.
+            x_system: The X-System header value. When None or empty, it is read
+                from the X_SYSTEM environment variable when the client is built.
+            x_system_key: The X-System-Key header value. When None or empty, it is
+                read from the X_SYSTEM_KEY environment variable when the client is
+                built.
             max_retries: Maximum number of retry attempts.
             backoff_factor: Factor for exponential backoff.
             timeout: Request timeout in seconds.
             pool_connections: Number of connection pools.
             pool_maxsize: Maximum size of connection pool.
+
+        Raises:
+            ValueError: If the API key is not passed and FOLLOW_UP_BOSS_API_KEY is
+                not set.
         """
-        # Use default values from client.py if None provided
-        final_api_key = api_key or API_KEY
+        # Read the environment when the client is built, never at import, so that
+        # no key is kept in a module global.
+        final_api_key = api_key or os.getenv("FOLLOW_UP_BOSS_API_KEY")
 
         # Validate API key explicitly
         if not final_api_key:
@@ -150,8 +189,8 @@ class RobustApiClient(FollowUpBossApiClient):
         super().__init__(
             api_key=final_api_key,
             base_url=base_url or BASE_URL,
-            x_system=x_system or X_SYSTEM,
-            x_system_key=x_system_key or X_SYSTEM_KEY,
+            x_system=x_system or os.getenv("X_SYSTEM"),
+            x_system_key=x_system_key or os.getenv("X_SYSTEM_KEY"),
         )
 
         # Retry configuration

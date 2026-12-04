@@ -68,7 +68,7 @@ from .webhook_utils import (
 )
 from .webhooks import Webhooks
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 __all__ = [
     # Core API
     "FollowUpBossApiClient",

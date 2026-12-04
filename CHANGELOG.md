@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-04
+
+### Security
+- API keys are read from the environment when a client is built, not when the module is imported
+- `FollowUpBossApiClient` defaults `api_key`, `x_system` and `x_system_key` to `None`, so `inspect.signature()`, `help()` and `pydoc` no longer show keys (fixes #2)
+- `API_KEY`, `X_SYSTEM` and `X_SYSTEM_KEY` are no longer module globals of `follow_up_boss.client` and `follow_up_boss.enhanced_client`; they stay importable through a module `__getattr__` that reads the environment at access time
+
+### Changed
+- An explicit `x_system=None` or `x_system_key=None` passed to `FollowUpBossApiClient` now reads `X_SYSTEM` or `X_SYSTEM_KEY` from the environment, the same as the default (in 0.4.0 it sent no `X-System` or `X-System-Key` header)
+- `test_missing_api_key_error` controls the environment instead of patching a module constant
+
 ## [0.4.0] - 2024-10-30
 
 ### Fixed
