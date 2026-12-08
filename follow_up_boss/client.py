@@ -34,19 +34,12 @@ import logging
 import os
 import re
 from typing import Any, Dict, Optional, Union, cast
-from urllib.parse import urlsplit
 
 import requests
 
 logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.followupboss.com/v1"  # Follow Up Boss API base URL
-
-
-def _safe_request_target(url: str) -> str:
-    """Return the URL path without query string, fragment, or credentials."""
-    parsed = urlsplit(url)
-    return parsed.path or "/"
 
 
 # Environment variables behind the module attributes API_KEY, X_SYSTEM and
@@ -371,8 +364,7 @@ class FollowUpBossApiClient:
         if files:
             headers.pop("Content-Type", None)
 
-        safe_path = _safe_request_target(url)
-        logger.debug("Follow Up Boss API request: %s %s", method, safe_path)
+        logger.debug("Follow Up Boss API request: %s", method)
 
         try:
             response = requests.request(
@@ -388,9 +380,8 @@ class FollowUpBossApiClient:
             )
 
             logger.debug(
-                "Follow Up Boss API response: %s %s -> %s",
+                "Follow Up Boss API response: %s -> %s",
                 method,
-                safe_path,
                 response.status_code,
             )
 
@@ -403,9 +394,8 @@ class FollowUpBossApiClient:
             error_response = getattr(http_err, "response", None)
             error_status = getattr(error_response, "status_code", None)
             logger.debug(
-                "Follow Up Boss API HTTP error: %s %s -> %s",
+                "Follow Up Boss API HTTP error: %s -> %s",
                 method,
-                safe_path,
                 error_status,
             )
             mapped_error: FollowUpBossApiException
@@ -458,9 +448,8 @@ class FollowUpBossApiClient:
             raise mapped_error from http_err
         except requests.exceptions.RequestException as req_err:
             logger.debug(
-                "Follow Up Boss API request exception: %s %s (%s)",
+                "Follow Up Boss API request exception: %s (%s)",
                 method,
-                safe_path,
                 type(req_err).__name__,
             )
             raise FollowUpBossApiException(message=str(req_err)) from req_err

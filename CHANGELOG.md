@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - Removed all `print()` stdout/stderr dumps of request/response headers (including `X-System` and `X-System-Key`), query parameters, payloads, and response bodies from `FollowUpBossApiClient._request`
-- Replaced `_request` print output (and redacted `RobustApiClient._request` logging) with `logging.getLogger(__name__)` at `DEBUG`, logging only safe non-secret metadata (HTTP method, URL path without query string, and status code) and attaching `logging.NullHandler()` to the `follow_up_boss` package logger
+- Replaced `_request` print output (and redacted `RobustApiClient._request` logging) with `logging.getLogger(__name__)` at `DEBUG`, logging only safe non-secret metadata (HTTP method, status code, duration, and exception class name) and attaching `logging.NullHandler()` to the `follow_up_boss` package logger
 - Stopped logging contact email/phone PII on errors in `People.find_person_id` and `Users.find_user_by_email`
 - Stopped logging full request payloads at `DEBUG` in `Deals.create_deal` and `Tasks.create_task`
 

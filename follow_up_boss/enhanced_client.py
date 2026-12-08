@@ -15,12 +15,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
-from .client import (
-    BASE_URL,
-    FollowUpBossApiClient,
-    FollowUpBossApiException,
-    _safe_request_target,
-)
+from .client import BASE_URL, FollowUpBossApiClient, FollowUpBossApiException
 
 logger = logging.getLogger(__name__)
 
@@ -334,8 +329,7 @@ class RobustApiClient(FollowUpBossApiClient):
         if files:
             headers.pop("Content-Type", None)
 
-        safe_path = _safe_request_target(url)
-        logger.debug("Follow Up Boss API request: %s %s", method, safe_path)
+        logger.debug("Follow Up Boss API request: %s", method)
 
         try:
             self.request_count += 1
@@ -360,9 +354,8 @@ class RobustApiClient(FollowUpBossApiClient):
             request_duration = self.last_request_time - start_time
 
             logger.debug(
-                "Follow Up Boss API response: %s %s -> %s (%.2fs)",
+                "Follow Up Boss API response: %s -> %s (%.2fs)",
                 method,
-                safe_path,
                 response.status_code,
                 request_duration,
             )
@@ -380,9 +373,8 @@ class RobustApiClient(FollowUpBossApiClient):
             error_response = getattr(http_err, "response", None)
             error_status = getattr(error_response, "status_code", None)
             logger.error(
-                "Follow Up Boss API HTTP error: %s %s -> %s",
+                "Follow Up Boss API HTTP error: %s -> %s",
                 method,
-                safe_path,
                 error_status,
             )
 
@@ -447,9 +439,8 @@ class RobustApiClient(FollowUpBossApiClient):
         except requests.exceptions.RequestException as req_err:
             self.error_count += 1
             logger.error(
-                "Follow Up Boss API request exception: %s %s (%s)",
+                "Follow Up Boss API request exception: %s (%s)",
                 method,
-                safe_path,
                 type(req_err).__name__,
             )
             raise FollowUpBossApiException(message=str(req_err)) from req_err

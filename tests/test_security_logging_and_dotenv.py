@@ -234,7 +234,10 @@ class TestRequestSilenceAndSafeLogging:
         ):
             response = client._request(
                 "POST",
-                "people?email=url-query@example.com&token=url-secret-tok",
+                (
+                    "people/path-pii@example.com"
+                    "?email=url-query@example.com&token=url-secret-tok"
+                ),
                 params={
                     "email": "param-query@example.com",
                     "token": "param-secret-tok",
@@ -248,7 +251,7 @@ class TestRequestSilenceAndSafeLogging:
         assert captured.err == ""
 
         messages = [r.getMessage() for r in caplog.records]
-        assert any("POST" in m and "/v1/people" in m for m in messages)
+        assert any("POST" in m for m in messages)
         assert any("200" in m for m in messages)
 
         leaked = _record_contains_any(
@@ -261,6 +264,7 @@ class TestRequestSilenceAndSafeLogging:
                 "X-System-Key",
                 "Authorization",
                 "sentinel-custom-tok",
+                "path-pii@example.com",
                 "url-query@example.com",
                 "url-secret-tok",
                 "param-query@example.com",
