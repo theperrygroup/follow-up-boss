@@ -59,7 +59,7 @@ client.people.delete(person_id)
 
 ## Environment Variables
 
-You can also configure the client using environment variables:
+You can also configure the client using environment variables (note: starting in `0.5.0`, the library does not load `.env` files automatically; load `.env` in your application before constructing the client if needed):
 
 ```bash
 FOLLOW_UP_BOSS_API_KEY=your_api_key
@@ -287,7 +287,7 @@ client = FollowUpBossApiClient(api_key="...")
 try:
     client._get("people", {"limit": 1})
 except FollowUpBossRateLimitError as e:
-    # backoff/retry using e.status_code and rate limit info
+    # backoff/retry using e.status_code, e.retry_after, and rate limit info
     pass
 except FollowUpBossAuthError as e:
     # refresh credentials

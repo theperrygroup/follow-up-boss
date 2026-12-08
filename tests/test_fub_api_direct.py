@@ -17,10 +17,14 @@ import requests
 logging.basicConfig(level=logging.DEBUG)
 logger = logging.getLogger(__name__)
 
-# Load API key from .env file
-from dotenv import load_dotenv
+# Load API key from .env file when python-dotenv is installed
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    load_dotenv = None
 
-load_dotenv()
+if load_dotenv is not None:
+    load_dotenv()
 
 # API credentials
 API_KEY = os.getenv("FOLLOW_UP_BOSS_API_KEY")

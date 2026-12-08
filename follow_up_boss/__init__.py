@@ -4,6 +4,8 @@ Follow Up Boss API Client
 This module provides a comprehensive Python SDK for the Follow Up Boss API.
 """
 
+import logging
+
 from .action_plans import ActionPlans
 from .appointment_outcomes import AppointmentOutcomes
 from .appointment_types import AppointmentTypes
@@ -68,7 +70,9 @@ from .webhook_utils import (
 )
 from .webhooks import Webhooks
 
-__version__ = "0.4.1"
+logging.getLogger(__name__).addHandler(logging.NullHandler())
+
+__version__ = "0.5.0"
 __all__ = [
     # Core API
     "FollowUpBossApiClient",

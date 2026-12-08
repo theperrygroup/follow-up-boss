@@ -7,15 +7,20 @@ from typing import Any, Dict, List
 from unittest.mock import MagicMock, Mock
 
 import pytest
-from dotenv import load_dotenv
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover - optional for local integration tests
+    load_dotenv = None
 
 from follow_up_boss.client import FollowUpBossApiClient
 from follow_up_boss.enhanced_client import ConnectionManager, RobustApiClient
 from follow_up_boss.enhanced_people import EnhancedPeople
 from follow_up_boss.pagination import PondFilterPaginator, SmartPaginator
 
-# Load environment variables from .env file
-load_dotenv()
+# Load environment variables from .env file when python-dotenv is installed
+if load_dotenv is not None:
+    load_dotenv()
 
 
 @pytest.fixture(scope="session")

@@ -3,13 +3,13 @@ Follow Up Boss API Client.
 
 This module provides a comprehensive client for interacting with the Follow Up Boss API.
 The client includes support for custom headers, system registration, error handling,
-and comprehensive debugging capabilities.
+and opt-in standard-library debug logging.
 
 Key Features:
     - Custom headers support for API requests
     - X-System registration for higher rate limits
     - Enhanced error messages with context-specific guidance
-    - Automatic retry logic and robust error handling
+    - Explicit error handling and rate-limit metadata (use RobustApiClient for retries)
     - Support for all HTTP methods (GET, POST, PUT, DELETE)
     - File upload capabilities
     - Security measures to prevent header injection
@@ -30,16 +30,24 @@ Usage:
 For more information, see: https://docs.followupboss.com/reference#identification
 """
 
+import logging
 import os
 import re
-from typing import Any, Dict, Optional, TypedDict, Union, cast
+from typing import Any, Dict, Optional, Union, cast
+from urllib.parse import urlsplit
 
 import requests
-from dotenv import load_dotenv
 
-load_dotenv()
+logger = logging.getLogger(__name__)
 
 BASE_URL = "https://api.followupboss.com/v1"  # Follow Up Boss API base URL
+
+
+def _safe_request_target(url: str) -> str:
+    """Return the URL path without query string, fragment, or credentials."""
+    parsed = urlsplit(url)
+    return parsed.path or "/"
+
 
 # Environment variables behind the module attributes API_KEY, X_SYSTEM and
 # X_SYSTEM_KEY. Their values are read only when a client is built or when one of
@@ -121,7 +129,26 @@ class FollowUpBossAuthError(FollowUpBossApiException):
 
 
 class FollowUpBossRateLimitError(FollowUpBossApiException):
-    """Rate limit exceeded (e.g., 429)."""
+    """Rate limit exceeded (e.g., 429).
+
+    Attributes:
+        retry_after: Optional value of the HTTP ``Retry-After`` response
+            header (delta-seconds or HTTP-date string), or ``None`` if absent.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        status_code: Optional[int] = None,
+        response_data: Optional[Dict[str, Any]] = None,
+        retry_after: Optional[str] = None,
+    ) -> None:
+        super().__init__(
+            message=message,
+            status_code=status_code,
+            response_data=response_data,
+        )
+        self.retry_after = retry_after
 
 
 class FollowUpBossValidationError(FollowUpBossApiException):
@@ -344,16 +371,8 @@ class FollowUpBossApiClient:
         if files:
             headers.pop("Content-Type", None)
 
-        # Debug output for request (useful for troubleshooting API issues)
-        # TODO: Consider making this configurable via environment variable or parameter
-        print(f"\n=== API Request ===")
-        print(f"Method: {method}")
-        print(f"URL: {url}")
-        print(f"Headers: {headers}")
-        print(f"Params: {params}")
-        print(f"JSON: {json}")
-        print(f"Data: {data}")
-        print(f"Files: {files}")
+        safe_path = _safe_request_target(url)
+        logger.debug("Follow Up Boss API request: %s %s", method, safe_path)
 
         try:
             response = requests.request(
@@ -368,17 +387,12 @@ class FollowUpBossApiClient:
                 timeout=30,  # Adding a timeout for requests
             )
 
-            # Debug output for response (helps with API troubleshooting and development)
-            # TODO: Consider making this configurable via environment variable or parameter
-            print(f"\n=== API Response ===")
-            print(f"Status: {response.status_code}")
-            print(f"Headers: {dict(response.headers)}")
-            try:
-                # Attempt to parse and display JSON response for structured data
-                print(f"Response JSON: {response.json()}")
-            except Exception:
-                # Fall back to raw text for non-JSON responses or parsing errors
-                print(f"Response Text: {response.text}")
+            logger.debug(
+                "Follow Up Boss API response: %s %s -> %s",
+                method,
+                safe_path,
+                response.status_code,
+            )
 
             # Capture rate limit metadata for programmatic access
             self._last_rate_limit = self._extract_rate_limit_info(response)
@@ -386,60 +400,69 @@ class FollowUpBossApiClient:
             response.raise_for_status()  # Raise HTTPError for bad responses (4xx or 5xx)
             return response
         except requests.exceptions.HTTPError as http_err:
-            error_message = f"HTTP error occurred: {http_err}"
+            error_response = getattr(http_err, "response", None)
+            error_status = getattr(error_response, "status_code", None)
+            logger.debug(
+                "Follow Up Boss API HTTP error: %s %s -> %s",
+                method,
+                safe_path,
+                error_status,
+            )
+            mapped_error: FollowUpBossApiException
             try:
-                error_content = http_err.response.content.decode(
-                    "utf-8", errors="replace"
-                )
-                print(f"{error_message}")
-                print(f"Response content: {error_content}")
+                if error_response is None:
+                    raise ValueError("Missing HTTP response")
+                error_content = error_response.content.decode("utf-8", errors="replace")
 
                 # Try to parse JSON error response if available
                 try:
-                    error_data = http_err.response.json()
-                    error_detail = error_data.get("title", error_content)
-                    if (
-                        "errors" in error_data
-                        and isinstance(error_data["errors"], list)
-                        and error_data["errors"]
-                    ):
-                        details = [
-                            str(err.get("detail", err)) for err in error_data["errors"]
-                        ]
-                        error_detail += ": " + ", ".join(details)
+                    error_data = error_response.json()
+                    if isinstance(error_data, dict):
+                        error_detail = error_data.get("title", error_content)
+                        if (
+                            "errors" in error_data
+                            and isinstance(error_data["errors"], list)
+                            and error_data["errors"]
+                        ):
+                            details = [
+                                (
+                                    str(err.get("detail", err))
+                                    if isinstance(err, dict)
+                                    else str(err)
+                                )
+                                for err in error_data["errors"]
+                            ]
+                            error_detail += ": " + ", ".join(details)
 
-                    # Enhance the error message with context-specific guidance
-                    enhanced_error = self._enhance_error_message(
-                        error_detail, endpoint, json
-                    )
-
-                    raise self._map_exception(http_err, enhanced_error, error_data)
+                        # Enhance the error message with context-specific guidance
+                        enhanced_error = self._enhance_error_message(
+                            error_detail, endpoint, json
+                        )
+                        mapped_error = self._map_exception(
+                            http_err, enhanced_error, error_data
+                        )
+                    else:
+                        enhanced_error = self._enhance_error_message(
+                            error_content, endpoint, json
+                        )
+                        mapped_error = self._map_exception(http_err, enhanced_error)
                 except ValueError:
                     # If not JSON, just use the content as error message
                     enhanced_error = self._enhance_error_message(
                         error_content, endpoint, json
                     )
-                    raise self._map_exception(http_err, enhanced_error)
+                    mapped_error = self._map_exception(http_err, enhanced_error)
             except Exception:
                 # Fallback when we can't parse the response content or JSON
-                # This handles cases where the response is malformed or unexpected
-                status_code = None
-
-                # Attempt to extract HTTP status code from the error message string
-                # Error messages typically start with status code (e.g., "404 Client Error")
-                error_str = str(http_err)
-                if error_str.startswith(("4", "5")) and " " in error_str:
-                    try:
-                        # Extract the first part of the error string as status code
-                        status_code = int(error_str.split(" ")[0])
-                    except (ValueError, IndexError):
-                        # If parsing fails, leave status_code as None
-                        pass
-
-                # Raise with whatever information we could extract
-                raise self._map_exception(http_err, str(http_err))
+                mapped_error = self._map_exception(http_err, str(http_err))
+            raise mapped_error from http_err
         except requests.exceptions.RequestException as req_err:
-            print(f"Request exception occurred: {req_err}")
+            logger.debug(
+                "Follow Up Boss API request exception: %s %s (%s)",
+                method,
+                safe_path,
+                type(req_err).__name__,
+            )
             raise FollowUpBossApiException(message=str(req_err)) from req_err
 
     def _extract_rate_limit_info(
@@ -477,6 +500,21 @@ class FollowUpBossApiClient:
             info["reset"] = res
         return info or None
 
+    def _extract_retry_after(
+        self, response: Optional[requests.Response]
+    ) -> Optional[str]:
+        """Extract the Retry-After header value from an HTTP response, if present."""
+        if response is None:
+            return None
+        headers = getattr(response, "headers", None)
+        if not headers or not hasattr(headers, "items"):
+            return None
+        for key, value in headers.items():
+            if str(key).lower() == "retry-after":
+                stripped = str(value).strip()
+                return stripped or None
+        return None
+
     def _map_exception(
         self,
         http_err: requests.exceptions.HTTPError,
@@ -495,8 +533,10 @@ class FollowUpBossApiClient:
             An instance of a specific FollowUpBossApiException subclass.
         """
         status_code: Optional[int] = None
+        response = getattr(http_err, "response", None)
         try:
-            status_code = http_err.response.status_code
+            if response is not None:
+                status_code = response.status_code
         except Exception:
             pass
 
@@ -509,8 +549,12 @@ class FollowUpBossApiClient:
                 message=message, status_code=status_code, response_data=response_data
             )
         if status_code == 429:
+            retry_after = self._extract_retry_after(response)
             return FollowUpBossRateLimitError(
-                message=message, status_code=status_code, response_data=response_data
+                message=message,
+                status_code=status_code,
+                response_data=response_data,
+                retry_after=retry_after,
             )
         if status_code in (400, 422):
             return FollowUpBossValidationError(

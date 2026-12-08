@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.5.0] - 2026-12-08
+
+### BREAKING CHANGES
+- **Removed import-time `load_dotenv()` side effects and `python-dotenv` runtime dependency**: importing `follow_up_boss`, `follow_up_boss.client`, or `follow_up_boss.enhanced_client` no longer searches for or loads `.env` files into `os.environ` (closes #4).
+  - **Migration**: pass credentials directly via constructor arguments (`FollowUpBossApiClient(api_key=..., x_system=..., x_system_key=...)`) or export `FOLLOW_UP_BOSS_API_KEY`, `X_SYSTEM`, and `X_SYSTEM_KEY` in the process environment before building a client. Applications that want `.env` loading should install `python-dotenv` themselves and call `load_dotenv()` explicitly at application startup.
+
+### Security
+- Removed all `print()` stdout/stderr dumps of request/response headers (including `X-System` and `X-System-Key`), query parameters, payloads, and response bodies from `FollowUpBossApiClient._request`
+- Replaced `_request` print output (and redacted `RobustApiClient._request` logging) with `logging.getLogger(__name__)` at `DEBUG`, logging only safe non-secret metadata (HTTP method, URL path without query string, and status code) and attaching `logging.NullHandler()` to the `follow_up_boss` package logger
+- Stopped logging contact email/phone PII on errors in `People.find_person_id` and `Users.find_user_by_email`
+- Stopped logging full request payloads at `DEBUG` in `Deals.create_deal` and `Tasks.create_task`
+
+### Added
+- `FollowUpBossRateLimitError.retry_after`: optional attribute populated from the HTTP `Retry-After` header on `429` responses (defaults to `None` when absent)
+
+### Fixed
+- Corrected the `follow_up_boss.client` module docstring so it no longer claims automatic retry logic on `FollowUpBossApiClient` (directing callers to `RobustApiClient` for retries)
+- Fixed an exception-handling bug in `FollowUpBossApiClient._request` where parsed `response_data` and enhanced error messages were swallowed before raising mapped `FollowUpBossApiException` subclasses
+
 ## [0.4.1] - 2026-12-04
 
 ### Security
