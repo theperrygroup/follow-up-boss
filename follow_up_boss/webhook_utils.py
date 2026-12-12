@@ -233,7 +233,9 @@ def _extract_from_resource_fetch(
 
     except Exception as e:
         logger.warning(
-            f"Failed to fetch resource for person ID extraction: {e}",
+            "Failed to fetch resource for person ID extraction (%s, status=%s)",
+            type(e).__name__,
+            getattr(e, "status_code", None),
             extra={"event_name": event_name, "resource_id": resource_id},
         )
 
@@ -313,7 +315,9 @@ def get_resource_by_collection(
 
     except Exception as e:
         logger.error(
-            f"Error fetching resource: {e}",
+            "Error fetching resource (%s, status=%s)",
+            type(e).__name__,
+            getattr(e, "status_code", None),
             extra={"collection": collection, "resource_id": resource_id},
         )
         return None

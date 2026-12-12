@@ -75,10 +75,17 @@ class PersonAttachments:
                         "personAttachments", data=data_payload, files=files_payload
                     )
             except FileNotFoundError:
-                logger.error(f"File not found: {file_path}")
+                logger.error(
+                    "Attachment file not found (person_id=%s)",
+                    person_id,
+                )
                 raise
             except IOError as e:
-                logger.error(f"IOError opening file {file_path}: {e}")
+                logger.error(
+                    "IOError opening attachment file (person_id=%s, error=%s)",
+                    person_id,
+                    type(e).__name__,
+                )
                 raise
         elif file_object and file_name:  # Should be true if file_path was not provided
             files_payload = {"file": (file_name, file_object)}

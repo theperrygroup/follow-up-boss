@@ -1,14 +1,19 @@
 import os
 
 import pytest
-from dotenv import load_dotenv
+
+try:
+    from dotenv import load_dotenv
+except ImportError:
+    load_dotenv = None
 
 from follow_up_boss.client import FollowUpBossApiClient, FollowUpBossApiException
 from follow_up_boss.people import People
 from follow_up_boss.people_relationships import PeopleRelationships
 
-# Load environment variables from .env file
-load_dotenv()
+# Load environment variables from .env file when python-dotenv is installed
+if load_dotenv is not None:
+    load_dotenv()
 
 pytestmark = pytest.mark.integration  # Mark all tests in this module as integration
 

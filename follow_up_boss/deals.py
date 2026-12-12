@@ -275,7 +275,11 @@ class Deals:
             payload["teamCommission"] = float(teamCommission)
 
         payload.update({k: v for k, v in kwargs.items() if v is not None})
-        logger.debug(f"DEALS.CREATE_DEAL: Final payload before POST: {payload}")
+        logger.debug(
+            "Creating deal (stage_id=%s, field_count=%d)",
+            stage_id,
+            len(payload),
+        )
 
         response = self._client._post("deals", json_data=payload)
 

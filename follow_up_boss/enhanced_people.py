@@ -89,7 +89,11 @@ class EnhancedPeople(People):
             return all_people
 
         except Exception as e:
-            logger.error(f"Failed to extract all people: {e}")
+            logger.error(
+                "Failed to extract all people (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             raise
 
     def get_by_pond(self, pond_id: int, **kwargs: Any) -> List[Dict[str, Any]]:
@@ -132,7 +136,12 @@ class EnhancedPeople(People):
             return pond_people
 
         except Exception as e:
-            logger.error(f"❌ Emergency pond extraction failed for pond {pond_id}: {e}")
+            logger.error(
+                "Emergency pond extraction failed for pond %s (%s, status=%s)",
+                pond_id,
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             raise
 
     def _emergency_local_pond_filtering(
@@ -166,7 +175,11 @@ class EnhancedPeople(People):
                 f"📥 Retrieved {len(all_people)} total people for local filtering"
             )
         except Exception as e:
-            logger.error(f"❌ Failed to fetch all people: {e}")
+            logger.error(
+                "Failed to fetch all people (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             raise
 
         # Step 2: Enhanced pond data retrieval for each person
@@ -198,7 +211,10 @@ class EnhancedPeople(People):
 
                 except Exception as e:
                     logger.warning(
-                        f"⚠️ Failed to enhance person {person.get('id', 'unknown')}: {e}"
+                        "Failed to enhance person %s (%s, status=%s)",
+                        person.get("id", "unknown"),
+                        type(e).__name__,
+                        getattr(e, "status_code", None),
                     )
                     # Use original data as fallback
                     enhanced_people.append(person)
@@ -241,7 +257,12 @@ class EnhancedPeople(People):
             response = self._client._get(f"people/{person_id}")
             return response.get("person", response)  # type: ignore[no-any-return]
         except Exception as e:
-            logger.debug(f"Failed to get detailed person data for {person_id}: {e}")
+            logger.debug(
+                "Failed to get detailed person data for %s (%s, status=%s)",
+                person_id,
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             return None
 
     def get_pond_members_comprehensive(self, pond_id: int) -> List[Dict[str, Any]]:
@@ -269,7 +290,11 @@ class EnhancedPeople(People):
                 logger.info(f"✅ Local filtering found {len(local_results)} people")
                 return local_results
         except Exception as e:
-            logger.warning(f"⚠️ Local filtering failed: {e}")
+            logger.warning(
+                "Local filtering failed (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
 
         # Strategy 2: Direct pond API attempt (likely to fail but worth trying)
         try:
@@ -292,7 +317,11 @@ class EnhancedPeople(People):
                 return verified_people
 
         except Exception as e:
-            logger.warning(f"⚠️ Direct pond API failed: {e}")
+            logger.warning(
+                "Direct pond API failed (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
 
         # Strategy 3: Alternative endpoint attempts
         logger.info("🔄 Trying alternative endpoints...")
@@ -317,10 +346,12 @@ class EnhancedPeople(People):
             {"endpoint": "people", "params": {"filter": f"pond:{pond_id}"}},
         ]
 
-        for approach in alternative_approaches:
+        for approach_index, approach in enumerate(alternative_approaches, start=1):
             try:
                 logger.info(
-                    f"🔄 Trying endpoint: {approach['endpoint']} with params: {approach['params']}"
+                    "Trying alternative pond endpoint #%d (pond_id=%s)",
+                    approach_index,
+                    pond_id,
                 )
                 response = self._client._get(
                     approach["endpoint"], params=approach["params"]  # type: ignore[arg-type]
@@ -341,7 +372,11 @@ class EnhancedPeople(People):
                         return verified_people
 
             except Exception as e:
-                logger.debug(f"Alternative approach failed: {e}")
+                logger.debug(
+                    "Alternative approach failed (%s, status=%s)",
+                    type(e).__name__,
+                    getattr(e, "status_code", None),
+                )
                 continue
 
         logger.warning(f"⚠️ All alternative approaches failed for pond {pond_id}")
@@ -402,7 +437,9 @@ class EnhancedPeople(People):
 
         except Exception as e:
             logger.warning(
-                f"⚠️ NextLink strategy failed, falling back to smart pagination: {e}"
+                "NextLink strategy failed, falling back to smart pagination (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
             )
             return self.get_all(**filters)
 
@@ -454,7 +491,11 @@ class EnhancedPeople(People):
             return all_people
 
         except Exception as e:
-            logger.error(f"Failed to extract people concurrently: {e}")
+            logger.error(
+                "Failed to extract people concurrently (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             raise
 
     def get_with_progress(
@@ -507,7 +548,11 @@ class EnhancedPeople(People):
                         break
 
                 except Exception as e:
-                    logger.warning(f"Strategy failed: {e}")
+                    logger.warning(
+                        "Strategy failed (%s, status=%s)",
+                        type(e).__name__,
+                        getattr(e, "status_code", None),
+                    )
                     continue
 
             extraction_time = time.time() - start_time
@@ -523,7 +568,11 @@ class EnhancedPeople(People):
             return all_people
 
         except Exception as e:
-            logger.error(f"Failed to extract people with progress tracking: {e}")
+            logger.error(
+                "Failed to extract people with progress tracking (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             raise
 
     def extract_pond_sample(
@@ -580,7 +629,11 @@ class EnhancedPeople(People):
             return pond_members
 
         except Exception as e:
-            logger.error(f"❌ Emergency sample extraction failed: {e}")
+            logger.error(
+                "Emergency sample extraction failed (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             raise
 
     def verify_pond_extraction(
@@ -707,11 +760,20 @@ class EnhancedPeople(People):
                     "Manual investigation required."
                 )
 
-            logger.info(f"🔍 Emergency verification complete: {verification_results}")
+            logger.info(
+                "Emergency verification complete for pond %s (passed=%s, api_issue_count=%d)",
+                pond_id,
+                verification_results["verification_passed"],
+                len(verification_results["api_issues_detected"]),
+            )
             return verification_results
 
         except Exception as e:
-            logger.error(f"❌ Emergency verification failed: {e}")
+            logger.error(
+                "Emergency verification failed (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             verification_results["error"] = str(e)
             verification_results["recommendation"] = (
                 "Emergency verification failed - check system connectivity"

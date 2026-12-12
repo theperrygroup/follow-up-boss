@@ -16,13 +16,13 @@ Usage:
     Basic usage:
         client = FollowUpBossApiClient(api_key="your_api_key")
         users = Users(client)
-        
+
         # Get current user information
         current_user = users.get_current_user()
-        
+
         # List all users in the organization
         all_users = users.list_users()
-        
+
         # Get specific user details
         user = users.retrieve_user(user_id=12345)
 """
@@ -140,8 +140,11 @@ class Users:
             return None
 
         except Exception as e:
+            status_code = getattr(e, "status_code", None)
             logger.error(
-                f"Error searching for user by email: {e}", extra={"email": email}
+                "Error searching for user by email (%s, status=%s)",
+                type(e).__name__,
+                status_code,
             )
             return None
 

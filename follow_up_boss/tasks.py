@@ -114,7 +114,11 @@ class Tasks:
             kwargs.pop("description")
 
         payload.update(kwargs)
-        logger.debug(f"TASKS.CREATE_TASK: Final payload for POST /tasks: {payload}")
+        logger.debug(
+            "Creating task (person_id=%s, field_count=%d)",
+            person_id,
+            len(payload),
+        )
         return self.client._post("tasks", json_data=payload)
 
     def retrieve_task(self, task_id: int) -> Union[Dict[str, Any], str]:

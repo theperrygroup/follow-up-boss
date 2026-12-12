@@ -12,14 +12,10 @@ from functools import wraps
 from typing import Any, Callable, Dict, List, Optional, TypeVar, Union
 
 import requests
-from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from .client import BASE_URL, FollowUpBossApiClient, FollowUpBossApiException
-
-# Ensure environment variables are loaded
-load_dotenv()
 
 logger = logging.getLogger(__name__)
 
@@ -333,10 +329,7 @@ class RobustApiClient(FollowUpBossApiClient):
         if files:
             headers.pop("Content-Type", None)
 
-        # Debug output
-        logger.debug(f"Making {method} request to {url}")
-        logger.debug(f"Params: {params}")
-        logger.debug(f"Headers: {headers}")
+        logger.debug("Follow Up Boss API request: %s", method)
 
         try:
             self.request_count += 1
@@ -360,8 +353,12 @@ class RobustApiClient(FollowUpBossApiClient):
             self.last_request_time = time.time()
             request_duration = self.last_request_time - start_time
 
-            logger.debug(f"Request completed in {request_duration:.2f}s")
-            logger.debug(f"Response status: {response.status_code}")
+            logger.debug(
+                "Follow Up Boss API response: %s -> %s (%.2fs)",
+                method,
+                response.status_code,
+                request_duration,
+            )
 
             # Check for authentication errors
             if response.status_code == 401:
@@ -373,19 +370,22 @@ class RobustApiClient(FollowUpBossApiClient):
         except requests.exceptions.HTTPError as http_err:
             self.error_count += 1
 
-            # Enhanced error handling
-            error_message = f"HTTP error occurred: {http_err}"
+            error_response = getattr(http_err, "response", None)
+            error_status = getattr(error_response, "status_code", None)
+            logger.error(
+                "Follow Up Boss API HTTP error: %s -> %s",
+                method,
+                error_status,
+            )
 
             try:
-                error_content = http_err.response.content.decode(
-                    "utf-8", errors="replace"
-                )
-                logger.error(f"{error_message}")
-                logger.error(f"Response content: {error_content}")
+                if error_response is None:
+                    raise ValueError("Missing HTTP response")
+                error_content = error_response.content.decode("utf-8", errors="replace")
 
                 # Try to parse JSON error response
                 try:
-                    error_data = http_err.response.json()
+                    error_data = error_response.json()
                     error_detail = error_data.get("title", error_content)
 
                     if "errors" in error_data and isinstance(
@@ -438,7 +438,11 @@ class RobustApiClient(FollowUpBossApiClient):
 
         except requests.exceptions.RequestException as req_err:
             self.error_count += 1
-            logger.error(f"Request exception occurred: {req_err}")
+            logger.error(
+                "Follow Up Boss API request exception: %s (%s)",
+                method,
+                type(req_err).__name__,
+            )
             raise FollowUpBossApiException(message=str(req_err)) from req_err
 
     def get_session_stats(self) -> Dict[str, Any]:
