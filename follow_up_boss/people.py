@@ -580,9 +580,13 @@ class People:
             return None
 
         except Exception as e:
+            lookup_type = "email" if email else "phone"
+            status_code = getattr(e, "status_code", None)
             logger.error(
-                f"Error searching for person: {e}",
-                extra={"email": email, "phone": phone},
+                "Error searching for person by %s (%s, status=%s)",
+                lookup_type,
+                type(e).__name__,
+                status_code,
             )
             return None
 
@@ -651,7 +655,9 @@ class People:
 
         except Exception as e:
             logger.warning(
-                f"Could not get person creation time: {e}",
+                "Could not get person creation time for person_id=%s (%s)",
+                person_id,
+                type(e).__name__,
                 extra={"person_id": person_id},
             )
             return None

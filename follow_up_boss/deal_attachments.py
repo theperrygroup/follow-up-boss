@@ -9,7 +9,6 @@ from typing import IO, Any, Dict, Optional, Union
 # Corrected import based on the new api_client.py structure
 from .client import FollowUpBossApiClient, FollowUpBossApiException
 
-# load_dotenv is handled by ApiClient, no need to call it here directly if ApiClient manages API key loading.
 logger = logging.getLogger(__name__)
 
 
