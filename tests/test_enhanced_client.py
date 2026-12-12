@@ -398,18 +398,30 @@ class TestErrorScenarios:
         with pytest.raises(ValueError, match="API key not found"):
             RobustApiClient(api_key=None)
 
-    def test_authentication_error_detection_in_request(self):
-        """Test authentication error detection in actual requests."""
+    @patch("follow_up_boss.enhanced_client.time.sleep")
+    @patch("requests.Session")
+    def test_authentication_error_detection_in_request(
+        self, mock_session_class, mock_sleep
+    ):
+        """Test authentication error detection across retries with every session mocked."""
+        mock_session = Mock()
+        mock_session_class.return_value = mock_session
+
+        mock_response = Mock()
+        mock_response.status_code = 401
+        mock_session.request.return_value = mock_response
+
         client = RobustApiClient(api_key="test_key")
 
-        # Mock an authentication error response
-        with patch.object(client.session, "request") as mock_request:
-            mock_response = Mock()
-            mock_response.status_code = 401
-            mock_request.return_value = mock_response
+        with pytest.raises(AuthenticationError, match="Authentication failed"):
+            client._request("GET", "test_endpoint")
 
-            with pytest.raises(AuthenticationError, match="Authentication failed"):
-                client._request("GET", "test_endpoint")
+        assert mock_session.request.call_count == client.max_retries + 1
+        assert mock_session_class.call_count == client.max_retries + 1
+        assert client.session_timeout_count == client.max_retries
+        sleep_args = [call.args[0] for call in mock_sleep.call_args_list]
+        for expected_backoff in (1.0, 2.0, 4.0):
+            assert expected_backoff in sleep_args
 
 
 @pytest.mark.unit

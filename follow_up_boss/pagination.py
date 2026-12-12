@@ -187,7 +187,9 @@ class NextLinkStrategy(PaginationStrategy):
         while request_count < max_requests:
             try:
                 logger.debug(
-                    f"NextLink request #{request_count + 1} with params: {params}"
+                    "NextLink request #%d (param_count=%d)",
+                    request_count + 1,
+                    len(params),
                 )
                 response = self.client._get(self.endpoint, params=params)
                 yield response
@@ -224,7 +226,7 @@ class NextLinkStrategy(PaginationStrategy):
                         break
 
                 # Parse nextLink and update parameters
-                logger.info(f"Following nextLink: {next_link}")
+                logger.info("Following nextLink for request #%d", request_count + 1)
                 new_params = self._parse_next_link(next_link)
 
                 # Preserve original non-pagination parameters
@@ -244,7 +246,11 @@ class NextLinkStrategy(PaginationStrategy):
                     time.sleep(2)
                     continue
                 else:
-                    logger.error(f"NextLink strategy failed: {e}")
+                    logger.error(
+                        "NextLink strategy failed (%s, status=%s)",
+                        type(e).__name__,
+                        getattr(e, "status_code", None),
+                    )
                     raise
 
         if request_count >= max_requests:
@@ -288,7 +294,7 @@ class NextLinkStrategy(PaginationStrategy):
         )
 
         if next_link:
-            logger.debug(f"Found nextLink: {next_link}")
+            logger.debug("Found nextLink in response metadata")
 
         return next_link
 
@@ -321,11 +327,14 @@ class NextLinkStrategy(PaginationStrategy):
                 else:
                     result[k] = v
 
-            logger.debug(f"Parsed nextLink params: {result}")
+            logger.debug(
+                "Parsed nextLink query parameters (param_count=%d)",
+                len(result),
+            )
             return result
 
         except Exception as e:
-            logger.error(f"Failed to parse nextLink URL: {next_link}, error: {e}")
+            logger.error("Failed to parse nextLink URL (%s)", type(e).__name__)
             return {}
 
 
@@ -403,7 +412,12 @@ class SmartPaginator:
 
             except Exception as e:
                 strategy_name = getattr(strategy_class, "__name__", str(strategy_class))
-                logger.warning(f"Strategy {strategy_name} failed: {e}")
+                logger.warning(
+                    "Strategy %s failed (%s, status=%s)",
+                    strategy_name,
+                    type(e).__name__,
+                    getattr(e, "status_code", None),
+                )
                 continue
 
         if not all_items:
@@ -432,7 +446,12 @@ class SmartPaginator:
                 response = self.client._get(self.endpoint, params=params)
                 return self._extract_items(response)
             except Exception as e:
-                logger.warning(f"Failed to fetch chunk at offset {offset}: {e}")
+                logger.warning(
+                    "Failed to fetch chunk at offset %s (%s, status=%s)",
+                    offset,
+                    type(e).__name__,
+                    getattr(e, "status_code", None),
+                )
                 return []
 
         # First, determine the total number of items if possible
@@ -565,7 +584,11 @@ class PondFilterPaginator(SmartPaginator):
                         f"⚠️ API filtering returned {len(results)} but verification failed"
                     )
             except Exception as e:
-                logger.warning(f"API filtering strategy failed: {e}")
+                logger.warning(
+                    "API filtering strategy failed (%s, status=%s)",
+                    type(e).__name__,
+                    getattr(e, "status_code", None),
+                )
 
         # STRATEGY 2: Local filtering fallback
         logger.info(f"🔄 Using local filtering fallback for pond {self.pond_id}")
@@ -633,7 +656,11 @@ class PondFilterPaginator(SmartPaginator):
             )
 
         except Exception as e:
-            logger.error(f"❌ Pond parameter test failed: {e}")
+            logger.error(
+                "Pond parameter test failed (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             test_result["error"] = str(e)
 
         return test_result
@@ -694,7 +721,11 @@ class PondFilterPaginator(SmartPaginator):
             )
 
         except Exception as e:
-            logger.error(f"❌ Failed to fetch all people for local filtering: {e}")
+            logger.error(
+                "Failed to fetch all people for local filtering (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
             return []
 
         # Filter by pond locally with progress tracking
@@ -755,7 +786,11 @@ class PondFilterPaginator(SmartPaginator):
                 return verified_people
 
         except Exception as e:
-            logger.error(f"❌ Sample extraction failed: {e}")
+            logger.error(
+                "Sample extraction failed (%s, status=%s)",
+                type(e).__name__,
+                getattr(e, "status_code", None),
+            )
 
         return []
 

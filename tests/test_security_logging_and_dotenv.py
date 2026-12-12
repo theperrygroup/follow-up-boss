@@ -30,9 +30,20 @@ from follow_up_boss.client import (
 )
 from follow_up_boss.deals import Deals
 from follow_up_boss.enhanced_client import RobustApiClient
+from follow_up_boss.enhanced_people import EnhancedPeople
+from follow_up_boss.pagination import (
+    NextLinkStrategy,
+    PondFilterPaginator,
+    SmartPaginator,
+)
 from follow_up_boss.people import People
+from follow_up_boss.person_attachments import PersonAttachments
 from follow_up_boss.tasks import Tasks
 from follow_up_boss.users import Users
+from follow_up_boss.webhook_utils import (
+    extract_person_id_from_payload,
+    get_resource_by_collection,
+)
 
 REPO_ROOT = str(Path(__file__).resolve().parent.parent)
 
@@ -620,3 +631,244 @@ class TestRateLimitRetryAfterAndDocstring:
 
     def test_package_version_bumped(self) -> None:
         assert follow_up_boss.__version__ == "0.5.0"
+
+
+@pytest.mark.unit
+class TestNoSensitiveLoggingInPaginationAndHelpers:
+    """Pagination, enhanced people, webhook, and attachment logs emit safe metadata."""
+
+    def test_nextlink_mocked_400_json_detail_no_title_redacts_logs_and_keeps_error_data(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        client = FollowUpBossApiClient(api_key="sentinel-api-key")
+        filter_sentinel = "filter-sentinel@example.com"
+        tag_sentinel = "secret-tag-sentinel"
+        detail_sentinel = "sensitive-400-detail-no-title-sentinel"
+        stub = _StubResponse(
+            status_code=400,
+            body={"detail": detail_sentinel},
+            url=f"https://api.followupboss.com/v1/people?email={filter_sentinel}",
+        )
+        strategy = NextLinkStrategy(
+            client,
+            "people",
+            params={"email": filter_sentinel, "tag": tag_sentinel},
+        )
+
+        with (
+            patch("requests.request", return_value=stub),
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+            pytest.raises(FollowUpBossValidationError) as exc_info,
+        ):
+            list(strategy.paginate())
+
+        # Caller-facing structured error data remains intact.
+        assert exc_info.value.status_code == 400
+        assert exc_info.value.response_data == {"detail": detail_sentinel}
+        assert detail_sentinel in str(exc_info.value)
+
+        assert any(r.levelno == logging.ERROR for r in caplog.records)
+        leaked = _record_contains_any(
+            caplog.records,
+            [
+                "sentinel-api-key",
+                filter_sentinel,
+                tag_sentinel,
+                detail_sentinel,
+            ],
+        )
+        assert leaked == [], f"Sensitive values leaked in NextLink 400 logs: {leaked}"
+
+    def test_nextlink_follow_and_parse_error_redact_link_and_params(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        filter_sentinel = "nextlink-filter@example.com"
+        cursor_sentinel = "cursor-token-sentinel-999"
+        link_email_sentinel = "nextlink-query@example.com"
+        parse_err_sentinel = "parse-failure-detail-sentinel"
+        next_link_url = (
+            "https://api.followupboss.com/v1/people"
+            f"?next={cursor_sentinel}&email={link_email_sentinel}&limit=2"
+        )
+
+        client = FollowUpBossApiClient(api_key="sentinel-api-key")
+        page_one = _StubResponse(
+            status_code=200,
+            body={
+                "people": [{"id": 1}, {"id": 2}],
+                "_metadata": {"nextLink": next_link_url},
+            },
+        )
+        page_two = _StubResponse(
+            status_code=200,
+            body={"people": [{"id": 3}], "_metadata": {}},
+        )
+        strategy = NextLinkStrategy(
+            client,
+            "people",
+            params={"email": filter_sentinel, "limit": 2},
+        )
+
+        with (
+            patch("requests.request", side_effect=[page_one, page_two]),
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+        ):
+            pages = list(strategy.paginate())
+
+        assert len(pages) == 2
+
+        with (
+            patch(
+                "urllib.parse.urlparse",
+                side_effect=ValueError(parse_err_sentinel),
+            ),
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+        ):
+            parsed = strategy._parse_next_link(next_link_url)
+
+        assert parsed == {}
+        leaked = _record_contains_any(
+            caplog.records,
+            [
+                filter_sentinel,
+                cursor_sentinel,
+                link_email_sentinel,
+                next_link_url,
+                parse_err_sentinel,
+            ],
+        )
+        assert leaked == [], f"NextLink URL/params leaked into logs: {leaked}"
+
+    def test_smart_and_pond_paginator_fallbacks_preserve_error_without_logging_body(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        filter_sentinel = "paginator-filter@example.com"
+        err_body_sentinel = "paginator-server-detail-sentinel"
+        stub_400 = _StubResponse(
+            status_code=400,
+            body={"detail": err_body_sentinel},
+        )
+
+        client = FollowUpBossApiClient(api_key="sentinel-api-key")
+        smart = SmartPaginator(client, "people", params={"email": filter_sentinel})
+        with (
+            patch("requests.request", return_value=stub_400),
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+            pytest.raises(RuntimeError, match="All pagination strategies failed"),
+        ):
+            smart.paginate_all()
+
+        # Concurrent chunk error path
+        total_stub = _StubResponse(
+            status_code=200,
+            body={"people": [{"id": 1}], "_metadata": {"total": 1}},
+        )
+        with (
+            patch("requests.request", side_effect=[total_stub, stub_400]),
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+        ):
+            items = smart.paginate_concurrent(max_workers=1)
+        assert items == []
+
+        # PondFilterPaginator preserves error text in test_result without logging it.
+        pond = PondFilterPaginator(
+            client, pond_id=134, params={"email": filter_sentinel}
+        )
+        with (
+            patch("requests.request", return_value=stub_400),
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+        ):
+            test_result = pond._test_pond_parameter()
+            local_result = pond._fetch_and_filter_locally()
+            sample_result = pond._extract_via_sampling()
+
+        assert test_result["works"] is False
+        assert err_body_sentinel in str(test_result["error"])
+        assert local_result == []
+        assert sample_result == []
+
+        leaked = _record_contains_any(
+            caplog.records,
+            [filter_sentinel, err_body_sentinel],
+        )
+        assert leaked == [], f"Paginator fallback leaked sensitive data: {leaked}"
+
+    def test_enhanced_people_and_verification_logs_redact_exception_bodies(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        filter_sentinel = "enhanced-filter@example.com"
+        err_body_sentinel = "enhanced-error-body-sentinel"
+        api_err = FollowUpBossValidationError(
+            message=f"Validation failed: {err_body_sentinel}",
+            status_code=400,
+            response_data={"detail": err_body_sentinel},
+        )
+
+        mock_client = Mock(spec=FollowUpBossApiClient)
+        mock_client._get.side_effect = api_err
+        enhanced = EnhancedPeople(mock_client)
+
+        with (
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+            pytest.raises(RuntimeError),
+        ):
+            enhanced.get_all_people_with_nextlink(email=filter_sentinel)
+
+        with caplog.at_level(logging.DEBUG, logger="follow_up_boss"):
+            assert enhanced._get_person_with_pond_data(42) is None
+            assert enhanced._try_alternative_pond_endpoints(134) == []
+
+        # verify_pond_extraction keeps structured api_issues_detected without logs.
+        with (
+            patch.object(enhanced, "extract_pond_sample", return_value=[{"id": 1}]),
+            patch.object(
+                enhanced, "get_pond_members_comprehensive", return_value=[{"id": 1}]
+            ),
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+        ):
+            verification = enhanced.verify_pond_extraction(134)
+
+        assert any(
+            err_body_sentinel in issue for issue in verification["api_issues_detected"]
+        )
+        leaked = _record_contains_any(
+            caplog.records,
+            [filter_sentinel, err_body_sentinel],
+        )
+        assert leaked == [], f"EnhancedPeople leaked sensitive data: {leaked}"
+
+    def test_webhook_utils_and_attachments_redact_exception_and_path_sentinels(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        webhook_err_sentinel = "webhook-secret-error-body-sentinel"
+        path_sentinel = "/tmp/private-client-ssn-sentinel-does-not-exist.pdf"
+
+        mock_client = Mock(spec=FollowUpBossApiClient)
+        mock_client._get.side_effect = FollowUpBossValidationError(
+            message=webhook_err_sentinel,
+            status_code=400,
+            response_data={"detail": webhook_err_sentinel},
+        )
+
+        with caplog.at_level(logging.DEBUG, logger="follow_up_boss"):
+            person_id = extract_person_id_from_payload(
+                {"event": "notesCreated", "resourceIds": [777]},
+                client=mock_client,
+            )
+            resource = get_resource_by_collection(mock_client, "notes", 777)
+
+        assert person_id is None
+        assert resource is None
+
+        attachments = PersonAttachments(mock_client)
+        with (
+            caplog.at_level(logging.DEBUG, logger="follow_up_boss"),
+            pytest.raises(FileNotFoundError),
+        ):
+            attachments.add_attachment(person_id=42, file_path=path_sentinel)
+
+        leaked = _record_contains_any(
+            caplog.records,
+            [webhook_err_sentinel, path_sentinel, "private-client-ssn-sentinel"],
+        )
+        assert leaked == [], f"Webhook/attachment logs leaked sensitive data: {leaked}"
